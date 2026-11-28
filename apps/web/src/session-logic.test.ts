@@ -191,6 +191,11 @@ describe("V2 session presentation", () => {
         ...retryItem,
         status: "completed",
         completedAt: now,
+        failure: {
+          ...retryItem.failure,
+          message: "This request's maximum cost exceeds your available credits.",
+          code: "402",
+        },
       }),
     ).toMatchObject({ label: "Provider recovered (2/10 retries)" });
     expect(

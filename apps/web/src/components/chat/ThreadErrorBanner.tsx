@@ -1,3 +1,5 @@
+import { isAldoCloud } from "../../aldo/api";
+import { providerBillingCopy } from "../../aldo/providerBilling";
 import type { OrchestrationV2ProviderFailureClass } from "@t3tools/contracts";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
@@ -92,6 +94,8 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
 }) {
   const gt = useGT();
   if (!error) return null;
+  const message = getThreadErrorBannerMessage(error);
+  const billing = isAldoCloud ? providerBillingCopy(message, errorCode, m) : null;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
   const variant = errorClass === "usage_limit" || chatGptLimit ? "warning" : "error";
@@ -117,8 +121,10 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
                 </p>
               ) : null}
             </div>
+          ) : billing ? (
+            billing.detail
           ) : (
-            <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
+            <ExpandableText text={error} collapsedText={message} />
           )}
         </AlertDescription>
         {(chatGptLimit || onDismiss) && (
