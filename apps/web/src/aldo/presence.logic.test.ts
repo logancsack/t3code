@@ -381,6 +381,28 @@ describe("presenceBoard working and coming up", () => {
     });
     expect(board(advanced).coming.rows[0]!.detail).toBe("Waiting for Windows · position 1");
   });
+  it("lists green pull requests with a scheduled automatic merge in Coming up with Hold when supported", () => {
+    const pr = pullRequest({
+      number: 449,
+      stage: "green",
+      mergesAt: ahead(8),
+      held: false,
+      threadTitle: "Home cleanup",
+    });
+    const b = board(home({ pullRequests: [pr] }));
+    expect(b.coming.rows).toHaveLength(1);
+    expect(b.coming.rows[0]).toMatchObject({
+      key: "merge-soon:acme/shop#449",
+      title: "Home cleanup",
+      detail: "Merges #449 · in 8 min",
+      holdPullRequest: pr,
+    });
+    // Without `held` field (older server that cannot hold merges), row still shows without holdPullRequest.
+    const { held: _omitted, ...legacyPr } = pr;
+    expect(
+      board(home({ pullRequests: [legacyPr] })).coming.rows[0]!.holdPullRequest,
+    ).toBeUndefined();
+  });
   it("says a thread with no word for an hour instead of working", () => {
     const b = board(
       home({

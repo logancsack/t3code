@@ -36,6 +36,7 @@ import {
 } from "./clearDismissed";
 import { boardFor, elapsed } from "./home.logic";
 import { useAldoHomeReadAt } from "./homeFeed";
+import { setAldoMergeHold } from "./mergeHold";
 import { setAldoUnderTheHood } from "./simpleMode";
 import { parseAldoPlans } from "./plans.logic";
 import {
@@ -515,6 +516,26 @@ function IndexRow(props: {
   );
 }
 
+/** Stops an imminent automatic merge from Coming up (moves the PR to Needs you). */
+function HoldMergeButton(props: { readonly pr: NonNullable<PresenceRow["holdPullRequest"]> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      aria-label={`Hold merge #${props.pr.number}`}
+      className="min-h-11 shrink-0 rounded-lg px-2.5 font-medium text-[13px] text-muted-foreground outline-none hover:bg-foreground/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+      onClick={async () => {
+        setBusy(true);
+        await setAldoMergeHold(props.pr, true);
+        setBusy(false);
+      }}
+    >
+      {busy ? "Holding…" : "Hold"}
+    </button>
+  );
+}
+
 /** A working row's line: the step it's on, live, as its card says it; else what Aldo's read has. */
 function LiveDetail(props: { readonly target: AldoHomeTarget; readonly fallback: string }) {
   const work = useAldoLiveWork(props.target);
@@ -597,6 +618,7 @@ function ItemRow(props: {
           ) : (
             <div className={cn(ROW, "min-w-0 flex-1 hover:bg-transparent")}>{body}</div>
           )}
+          {row.holdPullRequest ? <HoldMergeButton pr={row.holdPullRequest} /> : null}
           {onRestore ? (
             <button
               type="button"
