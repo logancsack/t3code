@@ -126,7 +126,7 @@ export function askedOnCard(
           a.status === "sending" ||
           ((a.status === "approved" || a.status === "discarded") &&
             a.decidedAt !== null &&
-            Date.parse(a.decidedAt) >= waitAt - 5_000)),
+            Date.parse(a.decidedAt) >= waitAt)),
     )
   )
     return true;
@@ -134,7 +134,7 @@ export function askedOnCard(
     (home.payments ?? []).some(
       (p) =>
         sameTarget(p.thread, c.thread) &&
-        (p.status === "pending_approval" || Date.parse(p.updatedAt) >= waitAt - 5_000),
+        (p.status === "pending_approval" || Date.parse(p.updatedAt) >= waitAt),
     )
   )
     return true;
@@ -142,8 +142,7 @@ export function askedOnCard(
     parseAldoPlans(home.plans).some(
       (p) =>
         sameTarget(p.thread, c.thread) &&
-        (p.status === "proposed" ||
-          (p.startedAt !== null && Date.parse(p.startedAt) >= waitAt - 5_000)),
+        (p.status === "proposed" || (p.startedAt !== null && Date.parse(p.startedAt) >= waitAt)),
     )
   )
     return true;

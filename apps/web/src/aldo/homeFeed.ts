@@ -525,21 +525,27 @@ export async function sendAldoApproval(
   options: { readonly afterAccepted?: boolean } = {},
 ): ReturnType<typeof decideAldoApproval> {
   const at = new Date().toISOString();
-  const holdTurnAskFor = (target: AldoHomeTarget | null | undefined, keep: boolean) => {
-    if (!target || !serverHome) return;
-    const conv = serverHome.conversations.find(
-      (c) => sameTarget(c.thread, target) && isTurnAsk(c.pending),
-    );
-    if (!conv) return;
-    const ask = holdAldoAnswer(conv);
-    if (ask !== null && keep) keepAldoAnswer(conv, ask);
+  // Capture the turn-ask associated with this approval before sending so a newer
+  // question arriving while the request is in flight is never suppressed.
+  const target = approval.thread;
+  const capturedConv =
+    target && serverHome
+      ? serverHome.conversations.find((c) => sameTarget(c.thread, target) && isTurnAsk(c.pending))
+      : undefined;
+  const capturedAsk = capturedConv ? askOf(capturedConv) : null;
+  const holdCapturedTurnAsk = (keep: boolean) => {
+    if (!capturedConv || capturedAsk === null) return;
+    const latest = serverHome?.conversations.find((c) => c.ref === capturedConv.ref);
+    if (latest && askOf(latest) !== capturedAsk) return;
+    const ask = holdAldoAnswer(capturedConv);
+    if (ask !== null && keep) keepAldoAnswer(capturedConv, ask);
   };
   if (!options.afterAccepted) {
     approvalHolds = {
       ...approvalHolds,
       [approval.id]: { status: heldStatus(approval, decision), result: null, at },
     };
-    holdTurnAskFor(approval.thread, false);
+    holdCapturedTurnAsk(false);
     publish();
   }
   try {
@@ -562,7 +568,7 @@ export async function sendAldoApproval(
         ...(sent.approval.reason ? { reason: sent.approval.reason } : {}),
       },
     };
-    holdTurnAskFor(sent.approval.thread ?? approval.thread, true);
+    holdCapturedTurnAsk(true);
     publish();
     return sent;
   } catch (cause) {

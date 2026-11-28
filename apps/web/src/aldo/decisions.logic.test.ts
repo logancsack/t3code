@@ -341,11 +341,12 @@ describe("aldoDecisions", () => {
     });
     expect(aldoDecisions(afterApprove, NOW)).toEqual([]);
 
-    // A genuinely newer turn-ask after the approval was decided DOES show.
+    // A genuinely newer turn-ask even 2 seconds after the approval was decided DOES show.
+    const twoSecondsLater = new Date(Date.parse(ago(1)) + 2_000).toISOString();
     const newerAsk = {
       ...turnAsk,
-      at: ago(0),
-      stateAt: ago(0),
+      at: twoSecondsLater,
+      stateAt: twoSecondsLater,
       pending: { ...question.pending!, requestId: "ask:turn-ovh-2" },
     };
     expect(
