@@ -62,9 +62,25 @@ export function ApprovalsSection(props: {
   );
 }
 
+/** Keep settled approval rows to one quiet line unless there's an error, warning, or spending-limit change. */
+function settledNote(a: AldoApproval): string | null {
+  if (!a.result) return null;
+  const trimmed = a.result
+    .trim()
+    .replace(
+      /^(?:Approved(?:\.\s*I['’]ll go ahead exactly as asked)?|Declined(?:\.\s*I won['’]t do it)?|Discarded|Skipped|Sent|Added|Started)\.?\s*/i,
+      "",
+    )
+    .trim();
+  if (!trimmed) return null;
+  if (a.status === "approved" && !a.failed && !/spending limit/i.test(trimmed)) return null;
+  return trimmed;
+}
+
 /** An approval that isn't waiting any more: how it went, in a line. */
 export function DecidedApproval(props: { readonly approval: AldoApproval; readonly now: number }) {
   const a = props.approval;
+  const note = settledNote(a);
   return (
     <li role="status" className="flex list-none items-start gap-2.5 rounded-lg px-2 py-1.5">
       <Badge variant={a.status === "approved" ? "success" : "outline"} size="sm">
@@ -72,7 +88,7 @@ export function DecidedApproval(props: { readonly approval: AldoApproval; readon
       </Badge>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm">{a.title}</p>
-        {a.result ? <p className="line-clamp-2 text-muted-foreground text-xs">{a.result}</p> : null}
+        {note ? <p className="line-clamp-2 text-muted-foreground text-xs">{note}</p> : null}
         {a.reason ? (
           <p className="line-clamp-2 text-muted-foreground text-xs">You said: {a.reason}</p>
         ) : null}

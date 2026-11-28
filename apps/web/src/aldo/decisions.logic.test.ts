@@ -316,6 +316,66 @@ describe("aldoDecisions", () => {
     expect(board.needsYou.length + 3).toBe(boardFor(read.conversations, NOW).needsYou.length);
   });
 
+  it("keeps a thread's duplicate turn-ask hidden right after its approval or computer request is decided, until a newer question arrives", () => {
+    const ovhThread = at("ovh");
+    const turnAsk = {
+      ...question,
+      ref: "ovh",
+      thread: ovhThread,
+      at: ago(3),
+      stateAt: ago(3),
+      pending: { ...question.pending!, requestId: "ask:turn-ovh" },
+    };
+    // Just approved after the turn-ask arrived: duplicate question must stay hidden.
+    const afterApprove = home({
+      approvals: [
+        approval("ap-ovh", {
+          kind: "confirm",
+          thread: ovhThread,
+          status: "approved",
+          createdAt: ago(4),
+          decidedAt: ago(1),
+        }),
+      ],
+      conversations: [turnAsk],
+    });
+    expect(aldoDecisions(afterApprove, NOW)).toEqual([]);
+
+    // A genuinely newer turn-ask even 2 seconds after the approval was decided DOES show.
+    const twoSecondsLater = new Date(Date.parse(ago(1)) + 2_000).toISOString();
+    const newerAsk = {
+      ...turnAsk,
+      at: twoSecondsLater,
+      stateAt: twoSecondsLater,
+      pending: { ...question.pending!, requestId: "ask:turn-ovh-2" },
+    };
+    expect(
+      aldoDecisions({ ...afterApprove, conversations: [newerAsk] }, NOW).map((d) => d.key),
+    ).toEqual(["question:ovh:ask:turn-ovh-2"]);
+
+    // A thread with a pending computer request also suppresses its duplicate turn-ask.
+    const withComputer = home({
+      conversations: [
+        {
+          ...turnAsk,
+          computers: [
+            {
+              computer: "win-1",
+              status: "asked",
+              askedAt: ago(3),
+              why: "Run Excel",
+              creditsPerHour: 38.4,
+              disposable: false,
+              concurrentLimit: 1,
+              decisionKey: "dk-1",
+            },
+          ],
+        },
+      ],
+    });
+    expect(aldoDecisions(withComputer, NOW)).toEqual([]);
+  });
+
   it("lists a thread in simple mode by what it asks itself: a pause or a computer request", () => {
     const read = home({
       approvals: [approval("ap-p", { kind: "confirm", thread: at("p") })],

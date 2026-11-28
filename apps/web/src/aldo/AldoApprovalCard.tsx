@@ -6,6 +6,7 @@ import { Badge } from "../components/ui/badge";
 import { toastManager } from "../components/ui/toast";
 import { requestConfirmDialog } from "../confirmDialog";
 import { ApprovalChoices } from "./AldoApprovalChoices";
+import { aldoApprovalRulesChanged } from "./AldoApprovalRules";
 import { ApprovalBody, toastAldoRule } from "./AldoApprovals";
 import { ThreadLink } from "./AldoHomeInbox";
 import { FOCUS, SECONDARY } from "./surface";
@@ -87,14 +88,11 @@ export function ApprovalCard(props: ApprovalCardProps) {
         rule,
         approval: decided,
       } = await sendAldoApproval(a, decision, reason, spendLimit, { afterAccepted: true });
-      if (rule) toastAldoRule(message, rule);
-      else {
-        const expected = decision === "discard" ? "discarded" : "approved";
-        if (decided.status === "pending") setError(message);
-        toastManager.add({
-          type: decided.status === expected ? "success" : "warning",
-          title: message,
-        });
+      if (rule) {
+        aldoApprovalRulesChanged();
+        if (!props.inline) toastAldoRule(message, rule);
+      } else if (decided.status === "pending") {
+        setError(message);
       }
     } catch (cause) {
       // A card that changed since it was shown comes back as it is now, to look at again.
@@ -102,12 +100,14 @@ export function ApprovalCard(props: ApprovalCardProps) {
         cause instanceof AldoApiError &&
         (cause.body as { decisionChanged?: boolean })?.decisionChanged;
       setError(refresh ? null : messageOf(cause));
-      const changed = cause instanceof AldoApiError && cause.status === 409;
-      toastManager.add({
-        type: changed ? "warning" : "error",
-        title: changed ? "Look again" : "Couldn't do that",
-        description: messageOf(cause),
-      });
+      if (!props.inline) {
+        const changed = cause instanceof AldoApiError && cause.status === 409;
+        toastManager.add({
+          type: changed ? "warning" : "error",
+          title: changed ? "Look again" : "Couldn't do that",
+          description: messageOf(cause),
+        });
+      }
     } finally {
       acting.current = false;
       setBusy(null);

@@ -4,7 +4,8 @@ import { plainCardText } from "./plainCardText";
 import { useRef, useState } from "react";
 import { cn } from "~/lib/utils";
 import { answerAldoComputer } from "./workspaceApi";
-import { refreshAldoHome } from "./homeFeed";
+import { holdAldoAnswer, keepAldoAnswer, refreshAldoHome } from "./homeFeed";
+import { isTurnAsk } from "./home.logic";
 import { requestAldoDirectoryRefresh } from "./directory";
 import { addAldoReceipt } from "./receipts";
 import type { ComputerRequest } from "./needsYou.logic";
@@ -28,6 +29,10 @@ export function AldoComputerRequest({ request }: { readonly request: ComputerReq
         request.conversation.thread.threadId,
         request.computer.decisionKey,
       );
+      if (isTurnAsk(request.conversation.pending)) {
+        const ask = holdAldoAnswer(request.conversation);
+        if (ask !== null) keepAldoAnswer(request.conversation, ask);
+      }
       addAldoReceipt({
         key: request.key,
         at: request.at,

@@ -9,6 +9,7 @@
 
 import { useDecisionUpdates } from "./decisionUpdates";
 import { toastManager } from "../components/ui/toast";
+import { aldoApprovalRulesChanged } from "./AldoApprovalRules";
 import { toastAldoRule } from "./AldoApprovals";
 import { AldoApiError } from "./api";
 import {
@@ -137,8 +138,10 @@ export async function decideAldoOutcome(
         undefined,
         { afterAccepted: true },
       );
-      // A rule it became can be undone from its toast, however quiet the card is.
-      if (rule) toastAldoRule(message, rule);
+      if (rule) {
+        aldoApprovalRulesChanged();
+        if (!options.quiet) toastAldoRule(message, rule);
+      }
       // An approval decided before (elsewhere, or it expired or was withdrawn) is answered as it stands.
       if (approval.status === "pending") return { outcome: "failed", said: message };
       const asked = choice.decision === "discard" ? "discarded" : "approved";
@@ -213,7 +216,8 @@ export async function decideAldoOutcome(
       cause.status === 409 &&
       (decision.kind === "question" || decision.kind === "approval" || decision.kind === "plan");
     if (threadSaidNo && !(await stillOpen(decision))) return movedOn(messageOf(cause));
-    toastManager.add({ type: "error", title: "Couldn't do that", description: messageOf(cause) });
+    if (!options.quiet)
+      toastManager.add({ type: "error", title: "Couldn't do that", description: messageOf(cause) });
     return { outcome: "failed", said: messageOf(cause) };
   } finally {
     void refreshAldoHome();
