@@ -7,6 +7,9 @@ import type { AldoHomeUpdate } from "./homeUpdate.logic";
 vi.mock("./AldoWorkstream", () => ({
   threadLink: (_: unknown, children: ReactNode) => <a href="/aldo-demo/work">{children}</a>,
 }));
+vi.mock("./AldoQuoted", () => ({
+  AgentMarkdown: ({ text }: { text: string }) => <p>{text}</p>,
+}));
 const update: AldoHomeUpdate = {
   id: "report-1",
   title: "Agent practices",
@@ -23,18 +26,22 @@ const root = createRoot(container);
 afterEach(async () => {
   await act(async () => root.render(null));
 });
-it("keeps one result together and reveals reported evidence only when Details is opened", async () => {
-  await act(async () => root.render(<AldoUpdateCard update={update} />));
+it("renders only the short reply by default, without checkmarks or Details clutter, and reveals a longer answer only when toggled", async () => {
+  await act(async () =>
+    root.render(
+      <AldoUpdateCard update={{ ...update, answer: "Full details of the safeguards." }} />,
+    ),
+  );
   expect(container.querySelectorAll("article")).toHaveLength(1);
   expect(container.querySelector("article > p")?.textContent).toBe(update.summary);
-  expect(container.querySelector("a")?.textContent).toBe("Open work ↗");
-  const details = container.querySelector("details")!;
-  expect(details.open).toBe(false);
-  await act(async () => details.querySelector("summary")!.click());
-  expect(details.open).toBe(true);
-  expect(details.textContent).toContain("Reported checksType checking and lint passed.");
-  expect(details.textContent).toContain("Not checkedFirst live model comparison");
-  await act(async () => details.querySelector("summary")!.click());
-  expect(details.open).toBe(false);
-  expect(container.querySelectorAll("article")).toHaveLength(1);
+  expect(container.querySelector("details")).toBeNull();
+  expect(container.textContent).not.toContain("Open work");
+  expect(container.textContent).not.toContain("Type checking and lint passed.");
+  expect(container.textContent).not.toContain("Full details of the safeguards.");
+  const toggle = container.querySelector<HTMLButtonElement>("button")!;
+  expect(toggle.textContent).toContain("Read more");
+  await act(async () => toggle.click());
+  expect(container.textContent).toContain("Full details of the safeguards.");
+  await act(async () => toggle.click());
+  expect(container.textContent).not.toContain("Full details of the safeguards.");
 });

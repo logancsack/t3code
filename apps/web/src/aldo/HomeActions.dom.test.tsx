@@ -14,7 +14,11 @@ vi.mock("./AldoBrief", () => ({ DecisionIcon: () => null, confirmQuickChoice: as
 vi.mock("./AldoLiveCard", () => ({ AldoOpenContext: createContext(null) }));
 vi.mock("./AldoHomeInbox", async (original) => ({
   ...(await original<typeof import("./AldoHomeInbox")>()),
-  ThreadLink: ({ children }: { children: ReactNode }) => <a href="#thread">{children}</a>,
+  ThreadLink: ({ children, label }: { children: ReactNode; label?: string }) => (
+    <a aria-label={label} href="#thread">
+      {children}
+    </a>
+  ),
   askAldoAbout: vi.fn(),
 }));
 vi.mock("./AldoFrame", () => ({ AldoFrame: () => null }));
@@ -160,14 +164,14 @@ it("a thread that only waits is no card: with nothing to ask, nothing is shown",
   );
 });
 
-it("a turn's own ask is its question, answered with a tap, its notes behind View result", async () => {
+it("a turn's own ask is its question, answered with a tap, without extra link or Details clutter", async () => {
   await mount("question", undefined, "turn-ask");
   expect(el.querySelector("h4")?.textContent).toBe(
     "Which account should the live model comparisons use?",
   );
   expect(el.textContent).not.toMatch(JARGON);
   expect(el.querySelector("input")).toBeNull();
-  expect(el.textContent).toContain("View result");
+  expect(el.querySelector('a[aria-label="Open the thread"]')).not.toBeNull();
   await act(async () => button("Aldo's included model usageRecommended").click());
   expect(sent()).toEqual({
     action: "answer",
@@ -494,19 +498,14 @@ it("uses the current Home-written failure summary with the retry card", async ()
     );
     expect(el.textContent).toContain(summary);
     expect(el.textContent).not.toContain("I couldn’t finish this attempt.");
-    expect(el.querySelector("details")?.textContent).toContain(
-      "The saved draft is ready to retry.",
-    );
-    expect(el.querySelector("details a")?.getAttribute("href")).toBe(
-      "https://github.com/acme/guide/pull/7",
-    );
+    expect(el.querySelector("details")).toBeNull();
   } finally {
     await act(async () => useAldoAssistant.setState({ entries: previous }));
   }
 });
 
 it.each(["272 deterministic reliability checks passed.", "I’ve prepared the draft."])(
-  "keeps supplementary notes in Details beside the real question and choices: %s",
+  "keeps supplementary notes off the question card so only the question and choices show: %s",
   async (note) => {
     const found = decisions.find((d) => d.kind === "question")!;
     if (found.kind !== "question") throw new Error("Question fixture missing");
@@ -524,17 +523,8 @@ it.each(["272 deterministic reliability checks passed.", "I’ve prepared the dr
       ),
     );
     expect(el.textContent).toContain(question);
-    const details = el.querySelector("details")!;
-    expect(details.open).toBe(false);
-    expect(
-      [...el.querySelectorAll("p")]
-        .filter((p) => !p.closest("details"))
-        .map((p) => p.textContent)
-        .join(" "),
-    ).not.toContain(note);
-    await act(async () => details.querySelector("summary")!.click());
-    expect(details.open).toBe(true);
-    expect(details.textContent).toContain(note);
+    expect(el.querySelector("details")).toBeNull();
+    expect(el.textContent).not.toContain(note);
     const label = found.pending.questions[0]!.options[0]!.label.replace(/\s*\(recommended\)/i, "");
     expect([...el.querySelectorAll("button")].some((b) => b.textContent?.includes(label))).toBe(
       true,

@@ -238,13 +238,12 @@ it("offers no Hold where Aldo can't hold a merge, and Merge now asks before it m
   });
 });
 
-it("sends what failed to Aldo's composer, and shows nothing when nothing finished is on its way", async () => {
+it("shows failing check links without Ask Aldo clutter, and shows nothing when nothing finished is on its way", async () => {
   await act(async () => root.render(<AldoFinished home={busyDay(false)} now={NOW} />));
   await openRow(0);
   expect(container.textContent).toContain("2 of 13 checks fail.");
   expect(container.querySelector("a[href$='/pull/611/checks']")).not.toBeNull();
-  await act(async () => button("Ask Aldo about it")!.click());
-  expect(backend.ask).toHaveBeenCalledWith("Handle 429s");
+  expect(button("Ask Aldo about it")).toBeUndefined();
 
   await act(async () => root.render(<AldoFinished home={homeOf([])} now={NOW} />));
   expect(container.innerHTML).toBe("");

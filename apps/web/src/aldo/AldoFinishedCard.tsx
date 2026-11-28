@@ -18,7 +18,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PullRequestGlyph } from "../components/pullRequest/pullRequestIcons";
 import { cn } from "~/lib/utils";
 import { confirmQuickChoice } from "./AldoBrief";
-import { askAldoAbout, ThreadLink } from "./AldoHomeInbox";
+import { ThreadLink } from "./AldoHomeInbox";
 import { ResultGlyph } from "./AldoResultMark";
 import { decideAldoOutcome } from "./decide";
 import { type AldoDecision } from "./decisions.logic";
@@ -35,7 +35,6 @@ import { refreshAldoHome } from "./homeFeed";
 import { setAldoMergeHold } from "./mergeHold";
 import { completeAldo } from "./presenceReactions";
 import { FOCUS, ICON_BUTTON, PRIMARY, SECONDARY, SURFACE } from "./surface";
-import AldoTaskResult from "./AldoTaskResult";
 
 /** A pull request's page on its host, at its checks or its changes (GitHub's tabs; elsewhere, the page). */
 function pullRequestPage(url: string, tab: "checks" | "files"): string {
@@ -243,7 +242,6 @@ export default function ResultCard(props: {
           {c.summary}
         </p>
       ) : null}
-      {c.result ? <AldoTaskResult result={c.result} compact /> : null}
       <ul className="flex flex-col gap-2 text-[13px] leading-5">
         {evidence.map((item) => (
           <li key={item.key} className="flex items-start gap-2.5">
@@ -343,7 +341,6 @@ function Actions(props: {
 }) {
   const { pr } = props;
   const tone = props.result.state.tone;
-  const title = props.result.conversation.title;
   const look = (tab: "checks" | "files", label: string) => (
     <a href={pullRequestPage(pr.url, tab)} target="_blank" rel="noreferrer" className={SECONDARY}>
       {label}
@@ -373,13 +370,6 @@ function Actions(props: {
       <ThreadLink target={props.result.conversation.thread} className={PRIMARY}>
         Open
       </ThreadLink>
-      <button
-        type="button"
-        className={cn(FOCUS, "col-span-2 min-h-11 rounded-full text-sm text-muted-foreground")}
-        onClick={() => askAldoAbout(title)}
-      >
-        Ask Aldo about it
-      </button>
     </div>
   );
 }

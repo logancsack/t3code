@@ -81,7 +81,7 @@ import { useAldoArrive } from "./arrive";
 import { sameTarget } from "./home.logic";
 import { voicePresenceState } from "./presence.logic";
 import { acknowledgeAldo, setAldoReading } from "./presenceReactions";
-import { dedupeLiveCards, interleave, scheduledEvents, type AldoFeedEvent } from "./feed.logic";
+import { dedupeLiveCards, interleave, type AldoFeedEvent } from "./feed.logic";
 import { type AldoPlaceable } from "./decisions.logic";
 import { useAldoFirstViewHold } from "./firstView";
 import { AldoCallCard } from "./AldoCallCard";
@@ -711,12 +711,7 @@ export function AldoConversation(
       );
     return interleave(
       visible,
-      [
-        ...feed,
-        ...scheduledEvents(
-          entries.flatMap((e) => (e.kind === "message" && e.role === "assistant" ? [e] : [])),
-        ),
-      ],
+      feed,
       ({ entry }) => (entry.kind === "action" ? null : entry.at),
       props.decisions,
     ).map((item) => (item.kind === "entry" ? { ...item, ...item.entry } : item));
@@ -831,6 +826,7 @@ function ConversationEntry({
   readonly decisionThreads?: ReadonlyArray<AldoOpenTarget> | undefined;
 }) {
   if (entry.kind === "action") {
+    if (!live && !entry.failed) return null;
     const label = (
       <span
         className={cn(

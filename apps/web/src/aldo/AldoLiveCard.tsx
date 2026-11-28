@@ -51,7 +51,7 @@ import {
   isWorkingNow,
 } from "./home.logic";
 import { FOCUS, INSET, PRIMARY, SECONDARY, SURFACE } from "./surface";
-import { clockAt, stalledOf, threadCardOf } from "./threadCard.logic";
+import { stalledOf, threadCardOf } from "./threadCard.logic";
 
 /**
  * Opens a thread Aldo's conversation shows (the home screen and the bar give
@@ -249,50 +249,6 @@ function LiveLine(props: { readonly work: AldoLiveWork }) {
   );
 }
 
-/** A thread that's finished, settled where its card was: a line, as finished work is everywhere in the conversation. */
-function SettledRow(props: { readonly conversation: AldoHomeConversation; readonly now: number }) {
-  const open = useContext(AldoOpenContext);
-  const c = props.conversation;
-  const className = cn(
-    FOCUS,
-    "group flex min-h-10 w-full max-w-[94%] items-center gap-2.5 self-start rounded-md text-left text-[14px] text-muted-foreground leading-5 sm:min-h-8",
-  );
-  const body = (
-    <>
-      <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center">
-        <span className="size-1.5 rounded-full bg-muted-foreground/60" />
-      </span>
-      <span className="min-w-0 flex-1 text-foreground/85">
-        <span className="block truncate group-hover:underline">{c.title}</span>
-        <span className="block text-[12px] text-muted-foreground">
-          {c.progress?.label && !/^(?:Reported complete|Reply received)$/i.test(c.progress.label)
-            ? c.progress.label
-            : "Done"}
-        </span>
-      </span>
-      <span className="shrink-0 text-[12px] tabular-nums">
-        {clockAt(c.stateAt ?? c.at, props.now)}
-      </span>
-    </>
-  );
-  const key = `${c.thread.environmentId}:${c.thread.threadId}`;
-  return open ? (
-    <button
-      type="button"
-      className={className}
-      data-aldo-live-card=""
-      data-aldo-thread-card={key}
-      onClick={(event) => open(c.thread, event.currentTarget)}
-    >
-      {body}
-    </button>
-  ) : (
-    <ThreadLink target={c.thread} className={className}>
-      {body}
-    </ThreadLink>
-  );
-}
-
 /**
  * A thread, live, as one card that changes in place: its title and, while it
  * works, the step it's on in one line ("Running tests"), with what it's doing
@@ -335,8 +291,8 @@ export function AldoThreadCard(props: {
   const conversation = home?.conversations.find((c) => sameTarget(c.thread, props.target));
   if (!home || !conversation) return props.fallback;
   const c = conversation;
-  if (c.state === "done" && !c.result && !queuedComputer(c))
-    return <SettledRow conversation={c} now={now} />;
+  // Once a task finishes, keep Home focused on the user's messages and Aldo's reply.
+  if (c.state === "done" && !queuedComputer(c)) return null;
   const view = threadCardOf(home, c, now);
   const stalled = stalledOf(home, c, now);
   const kind = needsYouKind(c);

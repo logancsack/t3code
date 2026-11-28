@@ -307,15 +307,15 @@ it("shows a placed group's cards where they were placed, and the rest at the end
       c.getAttribute("data-aldo-decision"),
     ),
   ).toEqual([second]);
-  // The heading, and going through them with Aldo, are the end's alone; both are open, each first in its group.
+  // Cards stay compact without section header or walkthrough chrome.
   expect(placed.querySelector("h3")).toBeNull();
-  expect(end.querySelector("h3")?.textContent).toBe("Needs you");
-  expect(end.textContent).toContain("Go through them with Aldo");
+  expect(end.querySelector("h3")).toBeNull();
+  expect(end.textContent).not.toContain("Go through them with Aldo");
   expect(placed.textContent).toContain("Approve the plan");
   expect(end.textContent).toContain("Which colour?");
 });
 
-it("keeps the way through them all at the end once each is placed above", async () => {
+it("renders nothing at the end once every decision card is already placed inline", async () => {
   const { aldoChatDecisions } = await import("./decisions.logic");
   const home = useAldoHomeFeed.getState().home!;
   const keys = aldoChatDecisions(home, now).map((d) => d.key);
@@ -329,5 +329,5 @@ it("keeps the way through them all at the end once each is placed above", async 
   );
   const end = container.querySelector("[data-end]")!;
   expect(end.querySelectorAll("[data-aldo-decision]")).toHaveLength(0);
-  expect(end.textContent).toBe("Go through the two that need you with Aldo");
+  expect(end.textContent).toBe("");
 });

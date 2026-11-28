@@ -11,14 +11,13 @@
 // Open, it waits at the conversation's end; started, it says what it started
 // with where it started, with its thread to open (its live card follows).
 
-import { ArrowUpRightIcon, CheckIcon, LoaderCircleIcon, UserRoundIcon } from "lucide-react";
+import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, LoaderCircleIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 
 import { toastManager } from "../components/ui/toast";
 import { cn } from "~/lib/utils";
 import { ThreadLink } from "./AldoHomeInbox";
 import { NotNowMenu } from "./AldoNotNow";
-import { AldoFrame } from "./AldoFrame";
 import { useAldoArrive } from "./arrive";
 import { pullAldoConversation, seedAldoComposer } from "./assistantSession";
 import { refreshAldoHome } from "./homeFeed";
@@ -38,7 +37,7 @@ import {
   type AldoPlan,
   type AldoPlanQuestion,
 } from "./plans.logic";
-import { FOCUS, INSET, PRIMARY, SECONDARY, SURFACE } from "./surface";
+import { FOCUS, PRIMARY, SECONDARY, SURFACE } from "./surface";
 
 /** Plans this page told Aldo to hold (they no longer start on its own), so a card mounted again knows: whether Aldo heard. */
 const held = new Map<string, Promise<boolean>>();
@@ -232,61 +231,67 @@ export function AldoPlanCard(props: {
         : state.kind === "due" || state.kind === "starting"
           ? "Starting…"
           : null);
-  const inset = inYourNameWords(plan);
+  const [allSteps, setAllSteps] = useState(false);
+  const inset = plan.costsMoney || plan.inYourName ? inYourNameWords(plan) : null;
+  const shownSteps = allSteps ? plan.steps : plan.steps.slice(0, 3);
+  const hiddenSteps = plan.steps.length - shownSteps.length;
 
   return (
     <article
       {...(props.still ? {} : arrive)}
       aria-label={`Plan: ${plan.goal}`}
       data-aldo-plan={plan.id}
-      className={cn(SURFACE, "flex w-full flex-col gap-4 p-4 sm:p-5")}
+      className={cn(SURFACE, "flex w-full flex-col gap-2.5 p-3.5 sm:gap-3 sm:p-4")}
     >
-      <header className="flex flex-col gap-1.5">
-        <p className="flex items-center gap-1.5 text-[12px] text-muted-foreground leading-[18px]">
-          <AldoFrame size={12} />
-          Here’s the plan
-        </p>
+      <header>
         <h4 className="text-balance font-semibold text-[16px] leading-[22px] tracking-[-0.01em]">
           {plainCardText(plan.goal)}
         </h4>
       </header>
-      {plan.steps.length > 0 ? (
-        <ol className="flex flex-col gap-2">
-          {plan.steps.map((step, index) => (
-            // oxlint-disable-next-line react/no-array-index-key -- A plan's steps never move, and two may read the same.
-            <li key={index} className="flex items-start gap-2.5 text-[14px] leading-5">
-              <span
-                aria-hidden
-                className="flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06] font-medium text-[11px] text-muted-foreground tabular-nums dark:bg-white/[0.08]"
-              >
-                {index + 1}
-              </span>
-              <span className="min-w-0 break-words">{plainCardText(step)}</span>
-            </li>
-          ))}
-        </ol>
-      ) : null}
-      <div className={cn(INSET, "flex flex-col gap-2.5 text-[14px] leading-5")}>
-        <div className="flex flex-col gap-1">
-          {plan.inYourName ? (
-            <p className="flex items-center gap-1.5 font-medium">
-              <UserRoundIcon aria-hidden className="size-3.5 shrink-0" strokeWidth={2} />
-              In your name
-            </p>
-          ) : (
-            <p className="font-medium">What it costs</p>
-          )}
-          <p className="break-words text-foreground/85">{inset}</p>
+      {shownSteps.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <ol className="flex flex-col gap-1.5">
+            {shownSteps.map((step, index) => (
+              // oxlint-disable-next-line react/no-array-index-key -- A plan's steps never move, and two may read the same.
+              <li key={index} className="flex items-start gap-2 text-[14px] leading-5">
+                <span
+                  aria-hidden
+                  className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06] font-medium text-[11px] text-muted-foreground tabular-nums dark:bg-white/[0.08]"
+                >
+                  {index + 1}
+                </span>
+                <span className="min-w-0 break-words">{plainCardText(step)}</span>
+              </li>
+            ))}
+          </ol>
+          {hiddenSteps > 0 ? (
+            <button
+              type="button"
+              className={cn(
+                FOCUS,
+                "-ms-1 inline-flex min-h-9 w-fit items-center gap-1 rounded-sm px-1 text-[13px] text-muted-foreground hover:text-foreground",
+              )}
+              onClick={() => setAllSteps(true)}
+            >
+              {hiddenSteps} more {hiddenSteps === 1 ? "step" : "steps"}
+              <ChevronDownIcon aria-hidden className="size-3.5" />
+            </button>
+          ) : null}
         </div>
-        {plan.leftForYou ? (
-          <div className="flex flex-col gap-1">
-            <p className="font-medium">Left for you</p>
-            <p className="break-words text-foreground/85">{sentence(plan.leftForYou)}</p>
-          </div>
-        ) : null}
-      </div>
+      ) : null}
+      {inset || plan.leftForYou ? (
+        <div className="flex flex-col gap-1 text-[13px] text-muted-foreground leading-5">
+          {inset ? <p className="break-words">{inset}</p> : null}
+          {plan.leftForYou ? (
+            <p className="break-words">
+              <span className="font-medium text-foreground/80">Left for you:</span>{" "}
+              {sentence(plan.leftForYou)}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {plan.questions.length > 0 ? (
-        <div className="flex flex-col gap-3.5">
+        <div className="flex flex-col gap-2.5">
           {plan.questions.map((q) => (
             <Question
               key={q.id}
@@ -298,23 +303,25 @@ export function AldoPlanCard(props: {
           ))}
         </div>
       ) : null}
-      <footer className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2.5 border-foreground/[0.06] border-t pt-3.5 dark:border-white/[0.06]">
+      <footer className="flex flex-wrap items-center justify-end gap-x-2 gap-y-2 border-foreground/[0.06] border-t pt-2.5 sm:pt-3 dark:border-white/[0.06]">
         {open ? (
           <>
-            <p
-              role={counting ? "timer" : "status"}
-              className="min-w-0 basis-full text-[13px] text-muted-foreground leading-5 tabular-nums sm:flex-1 sm:basis-0"
-            >
-              {note}
-            </p>
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            {note ? (
+              <p
+                role={counting ? "timer" : "status"}
+                className="min-w-0 basis-full text-[12px] text-muted-foreground leading-4 tabular-nums sm:flex-1 sm:basis-0"
+              >
+                {note}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
               {plan.deferredUntil !== undefined ? (
                 <NotNowMenu
                   label={`Not now: ${plan.goal}`}
                   busy={busy}
                   className={cn(
                     FOCUS,
-                    "h-10 rounded-full px-3 text-[13px] text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground disabled:opacity-50 pointer-coarse:h-11 data-popup-open:bg-foreground/[0.05] data-popup-open:text-foreground",
+                    "h-10 rounded-full px-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground disabled:opacity-50 pointer-coarse:h-11 data-popup-open:bg-foreground/[0.05] data-popup-open:text-foreground sm:px-3",
                   )}
                   onPutOff={(until) => void putOff(until)}
                 >
@@ -323,18 +330,18 @@ export function AldoPlanCard(props: {
               ) : null}
               <button
                 type="button"
-                className={cn(SECONDARY, "h-10 px-4 pointer-coarse:h-11")}
+                className={cn(SECONDARY, "h-10 px-3.5 pointer-coarse:h-11 sm:px-4")}
                 disabled={busy}
                 onClick={() => {
                   holdHere();
                   seedAldoComposer("");
                 }}
               >
-                Change the plan
+                Change
               </button>
               <button
                 type="button"
-                className={cn(PRIMARY, "h-10 px-4 pointer-coarse:h-11")}
+                className={cn(PRIMARY, "h-10 px-3.5 pointer-coarse:h-11 sm:px-4")}
                 disabled={busy}
                 aria-busy={busy || undefined}
                 onClick={() => void start()}
@@ -386,11 +393,11 @@ function Question(props: {
   const id = useId();
   const q = props.question;
   return (
-    <div role="group" aria-labelledby={id} className="flex flex-col gap-2">
+    <div role="group" aria-labelledby={id} className="flex flex-col gap-1.5">
       <p id={id} className="font-medium text-[13px] text-muted-foreground leading-[18px]">
         {q.question}
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-1.5 sm:gap-2">
         {q.options.map((option) => {
           const on = option === props.answer;
           return (

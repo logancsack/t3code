@@ -32,8 +32,7 @@ import {
   type AldoHomePending,
   type AldoHomeTarget,
 } from "./homeApi";
-import { elapsed, NEEDS_YOU_LABEL, needsYouKind, repoName } from "./home.logic";
-import { useAldoModelName } from "./modelNames";
+import { NEEDS_YOU_LABEL, needsYouKind } from "./home.logic";
 import { sendAldoAnswer, useAldoHomeFeed } from "./homeFeed";
 import { PRIMARY, SECONDARY } from "./surface";
 import { aldoCanMorph, aldoMorphSource, morphIntoThread } from "./morph";
@@ -96,7 +95,6 @@ export function NeedsYouCard(props: {
 }) {
   const c = props.conversation;
   const kind = needsYouKind(c) ?? "waiting";
-  const model = useAldoModelName(c.thread.environmentId, c.model);
   return (
     <li
       data-selected={props.selected || undefined}
@@ -127,16 +125,6 @@ export function NeedsYouCard(props: {
             >
               {c.title}
             </ThreadLink>
-            {props.isNew ? (
-              <Badge variant="info" size="sm">
-                new
-              </Badge>
-            ) : null}
-          </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
-            <span>{c.repos.map((r) => repoName(r, props.repos)).join(" + ")}</span>
-            {model ? <span>· {model}</span> : null}
-            <span>· waiting {elapsed(c.at, props.now)}</span>
           </div>
           {/* The form asks the question itself; a thread that only waits is asked in plain words, not with its notes. */}
           {c.summary && kind !== "approval" && kind !== "question" && kind !== "waiting" ? (
@@ -309,22 +297,14 @@ function QuestionForm(props: {
     returned.delete(requestId);
     props.onSending?.();
     try {
-      const status = await sendAnswer(
-        props.conversation,
-        requestId,
-        { answers: given, other },
-        () =>
-          answerAldoThread(props.conversation.thread, {
-            requestId,
-            answers: given,
-            decisionKey: props.conversation.decisionKey,
-            questionIds: props.pending.questions.map((q) => q.id),
-          }),
+      await sendAnswer(props.conversation, requestId, { answers: given, other }, () =>
+        answerAldoThread(props.conversation.thread, {
+          requestId,
+          answers: given,
+          decisionKey: props.conversation.decisionKey,
+          questionIds: props.pending.questions.map((q) => q.id),
+        }),
       );
-      toastManager.add({
-        type: "success",
-        title: status === "answered" ? "Answered" : "Answer sent",
-      });
       props.onActed();
     } catch (cause) {
       setError(

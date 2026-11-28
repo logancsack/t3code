@@ -40,7 +40,6 @@ export function DismissChatDecision(props: {
       const toast = toastManager.add({
         type: "info",
         title: `Back ${backWhen(until, new Date())}`,
-        description: "Still waiting in the thread. Nothing was answered.",
         actionProps: {
           children: "Undo",
           onClick: () => {
@@ -74,7 +73,6 @@ export function DismissChatDecision(props: {
       const toast = toastManager.add({
         type: "info",
         title: props.restore ? "Shown in Aldo chat" : "Hidden from Aldo chat",
-        description: "Still waiting in the thread. No answer was sent.",
         actionProps: {
           children: props.restore ? "Hide again" : "Undo",
           onClick: () => {
@@ -174,10 +172,7 @@ export function AldoHiddenFromChat(props: {
     <>
       {putOff.length + plans.length > 0 ? (
         <section className="flex flex-col gap-0.5">
-          <h3 className="px-1.5 font-medium text-[12px] text-muted-foreground">
-            Put off
-            <span className="font-normal"> · nothing goes ahead meanwhile</span>
-          </h3>
+          <h3 className="px-1.5 font-medium text-[12px] text-muted-foreground">Put off</h3>
           <ul className="flex flex-col">
             {putOff.map((item) => (
               <li key={item.chatDecision.id} className={cn(line, "py-1")}>
@@ -202,10 +197,7 @@ export function AldoHiddenFromChat(props: {
       ) : null}
       {hidden.length > 0 ? (
         <section className="flex flex-col gap-0.5">
-          <h3 className="px-1.5 font-medium text-[12px] text-muted-foreground">
-            Hidden from chat
-            <span className="font-normal"> · still waiting in their threads</span>
-          </h3>
+          <h3 className="px-1.5 font-medium text-[12px] text-muted-foreground">Hidden from chat</h3>
           <ul className="flex flex-col">
             {hidden.map((item) => (
               <li key={item.chatDecision.id} className={line}>

@@ -21,7 +21,7 @@ vi.mock("../components/ChatMarkdown", () => ({
 
 const { AldoFeedRun } = await import("./AldoFeed");
 
-it("keeps the finished feed row clean without embedding the agent verification checklist", async () => {
+it("keeps finished feed rows and agent verification checklists off Home chat", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   document.body.append(host);
@@ -51,7 +51,7 @@ it("keeps the finished feed row clean without embedding the agent verification c
         />,
       ),
     );
-    expect(host.textContent).toContain("Publish the page");
+    expect(host.textContent).toBe("");
     expect(host.querySelector('[aria-label="Task result"]')).toBeNull();
     expect(host.textContent).not.toContain("Keyboard navigation passed.");
   } finally {

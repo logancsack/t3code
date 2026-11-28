@@ -21,13 +21,17 @@ export function ApprovalWords(props: {
   const { explain: e, detail } = props;
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-col gap-2 text-[14px] leading-5">
-      <p className="text-muted-foreground dark:text-foreground/70">{e.why}</p>
-      <p>
-        <span className={cn("font-medium", e.safety.level === "risky" && "text-destructive")}>
+    <div className="flex flex-col gap-1.5 text-[14px] leading-5">
+      <p className="text-muted-foreground dark:text-foreground/70">
+        <span
+          className={cn(
+            "font-medium",
+            e.safety.level === "risky" ? "text-destructive" : "text-foreground/85",
+          )}
+        >
           {SAFETY_LABEL[e.safety.level]}.
         </span>{" "}
-        {e.safety.text}
+        {e.safety.level === "risky" ? e.safety.text : e.why || e.safety.text}
       </p>
       {detail ? (
         <div className="flex flex-col gap-1.5">
@@ -49,9 +53,6 @@ export function ApprovalWords(props: {
           </button>
           {open ? (
             <div className="flex flex-col gap-1.5 rounded-xl bg-foreground/[0.04] p-3">
-              {props.kind ? (
-                <p className="text-[12px] text-muted-foreground">Request type: {props.kind}</p>
-              ) : null}
               <Quoted
                 lines={6}
                 className="whitespace-pre-wrap break-words font-mono text-[12.5px] leading-5"
