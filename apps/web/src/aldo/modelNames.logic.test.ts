@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  composerModelRoute,
   listedModelName,
   modelDisplayName,
   modelNameFromId,
@@ -9,6 +10,11 @@ import {
   splitConversationModel,
   type ModelNameSource,
 } from "./modelNames.logic";
+
+it("names the billing route even when the model catalog is missing", () => {
+  expect(composerModelRoute("openrouter/google/gemini-4-neon", "OpenCode")).toBe("OpenRouter");
+  expect(composerModelRoute("gemini-4-neon", "Google Antigravity")).toBe("Google Antigravity");
+});
 
 describe("modelNameFromId", () => {
   it.each([
@@ -23,6 +29,7 @@ describe("modelNameFromId", () => {
     ["gpt-4o-2024-08-06", "GPT-4o"],
     ["o3", "o3"],
     ["grok-code-fast-1", "Grok Code Fast 1"],
+    ["openrouter/google/gemini-4-neon", "Gemini 4 Neon"],
     ["gemini-3.1-pro-high", "Gemini 3.1 Pro High"],
     ["deepseek-v4.1-flash", "DeepSeek V4.1 Flash"],
     ["muse-spark-1.3", "Muse Spark 1.3"],

@@ -1,3 +1,4 @@
+import { isAldoCloud } from "../../aldo/api";
 import {
   buildTraitsTriggerDisplay,
   getDescriptorStringValue,
@@ -122,7 +123,7 @@ export function describeComposerEffort(
         )
       : null;
   // Workflow levels such as Ultracode always show their name; the setting names every level.
-  const word = glyph
+  const effortLabel = glyph
     ? (glyph.special ?? (effortDisplay === "label" ? glyph.label : null))
     : !reasoning
       ? null
@@ -137,6 +138,7 @@ export function describeComposerEffort(
               modelSelection,
               traits.reportedModelSelection,
             ) ?? (reasoning.id === "thinking" ? reasoning.label : null));
+  const word = isAldoCloud && effortLabel === "Unknown" ? null : effortLabel;
   const fast = display.speedLabel === "Fast" || display.speedLabel === "Ultrafast";
   // Agent options such as modes live in the picker; the trigger adds only the context window.
   const contextWindow =

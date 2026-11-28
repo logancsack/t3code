@@ -1,3 +1,5 @@
+import { isAldoCloud } from "./aldo/api";
+import { providerBillingCopy } from "./aldo/providerBilling";
 import type { AldoApproval } from "./aldo/homeApi";
 import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import { msg } from "gt-react";
@@ -316,6 +318,10 @@ export function providerErrorPresentation(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>,
   resolve: MessageResolver = m,
 ): { readonly label: string; readonly detail: string } {
+  const billing = isAldoCloud
+    ? providerBillingCopy(item.failure.message, item.failure.code, resolve)
+    : null;
+  if (billing && item.status !== "running") return billing;
   if (item.retry === undefined) {
     return {
       label:

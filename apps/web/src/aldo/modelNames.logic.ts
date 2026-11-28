@@ -100,6 +100,13 @@ export function modelNameFromId(id: string): string {
   return words.join(" ") || trimmed;
 }
 
+/** The route printed beside the full model name in the composer. */
+export function composerModelRoute(model: string, provider: string, catalogModel?: ModelEsque) {
+  const backend = model.includes("/") ? model.split("/")[0] : undefined;
+  if (backend === "openrouter") return "OpenRouter";
+  return catalogModel?.subProvider || (backend ? modelNameFromId(backend) : provider);
+}
+
 /** What a provider reports that names its models: a server config's provider entry. */
 export interface ModelNameSource {
   readonly instanceId: string;

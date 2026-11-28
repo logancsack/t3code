@@ -6012,9 +6012,9 @@ describe("orchestration v2 provider switching", () => {
         assert.include(turns[1]?.text ?? "", failedPrompt);
       }),
     );
-  it.live(
-    "reissues imported v1 context when a queued provider starts after the first provider fails",
-    () => importedFailureScenario(true),
+  it.live.each([false, true])(
+    "switches the next run after a provider failure (queued before failure: %s)",
+    importedFailureScenario,
   );
 
   it.live.each([

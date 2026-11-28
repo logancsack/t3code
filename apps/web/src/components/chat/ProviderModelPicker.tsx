@@ -21,6 +21,7 @@ import { CheckIcon } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { isAldoCloud } from "../../aldo/api";
+import { composerModelRoute } from "../../aldo/modelNames.logic";
 import { unlistedModelLabel } from "../../aldo/modelNames";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -178,15 +179,29 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     (activeEntry?.driverKind === "opencode" || activeEntry?.driverKind === "antigravity"
       ? undefined
       : selectedInstanceOptions[0]);
-  const triggerTitle = selectedModel
-    ? getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
+  const showRoute =
+    isAldoCloud &&
+    props.isComposerOwned &&
+    props.model &&
+    props.model !== ANTIGRAVITY_DEFAULT_MODEL;
+  const route = showRoute
+    ? composerModelRoute(props.model, activeEntry?.displayName ?? "", selectedModel)
+    : "";
+  const modelName = selectedModel
+    ? showRoute
+      ? getDisplayModelName(selectedModel)
+      : getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
     : props.model === ANTIGRAVITY_DEFAULT_MODEL
       ? gt("Choose model")
       : unlistedModelLabel(props.model, selectedInstanceOptions) || gt("Choose model");
+  const triggerTitle = route ? gt("{model} · {route}", { model: modelName, route }) : modelName;
   const withUnavailable = (model: string, isUnavailable: boolean | undefined) =>
     isUnavailable ? gt("{model} (Unavailable)", { model }) : model;
   const triggerLabel = selectedModel
-    ? withUnavailable(getDisplayModelName(selectedModel), selectedModel.isUnavailable)
+    ? withUnavailable(
+        route ? triggerTitle : getDisplayModelName(selectedModel),
+        selectedModel.isUnavailable,
+      )
     : triggerTitle;
   const showInstanceBadge =
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
