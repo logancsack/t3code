@@ -69,6 +69,8 @@ export interface PresenceRow {
   /** What dismissing it from Needs you names; none from an Aldo that can't dismiss. */
   readonly decision?: AldoChatDecision;
   readonly retry?: AldoHomeConversation;
+  /** Scheduled automatic merge that can be held from Coming up. */
+  readonly holdPullRequest?: AldoHomePullRequest;
 }
 
 /** A list with the one line the index row says of it. */
@@ -260,6 +262,16 @@ export function presenceBoard(
   });
 
   const soon = [
+    ...home.pullRequests
+      .filter((pr) => pr.status === "watching" && pr.stage === "green" && pr.mergesAt !== null)
+      .map((pr) => ({
+        key: `merge-soon:${pr.repo}#${pr.number}`,
+        at: pr.mergesAt!,
+        title: pr.threadTitle ?? `#${pr.number} ${pr.title}`,
+        detail: `Merges #${pr.number}`,
+        target: pr.thread,
+        ...(pr.held !== undefined ? { holdPullRequest: pr } : {}),
+      })),
     ...home.upcoming.map((d) => ({
       key: `delivery:${d.id}`,
       at: d.dueAt,

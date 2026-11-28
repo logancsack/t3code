@@ -8,6 +8,7 @@ import { type AldoHome } from "./homeApi";
 const NOW = Date.parse("2026-10-26T12:00:00Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 const continueThread = vi.hoisted(() => vi.fn(async () => "queued"));
+const holdMerge = vi.hoisted(() => vi.fn(async () => true));
 const underTheHood = vi.hoisted(() => vi.fn());
 const dismiss = vi.hoisted(() => vi.fn(async () => undefined));
 const restore = vi.hoisted(() => vi.fn(async () => undefined));
@@ -21,6 +22,7 @@ vi.mock("./receipts", () => ({
   useAldoReceipts: (select: (s: { receipts: never[] }) => unknown) => select({ receipts: [] }),
 }));
 vi.mock("./simpleMode", () => ({ setAldoUnderTheHood: underTheHood }));
+vi.mock("./mergeHold", () => ({ setAldoMergeHold: holdMerge }));
 vi.mock("./AldoFrame", () => ({ AldoFrame: () => null }));
 vi.mock("./AldoHomeInbox", () => ({
   ThreadLink: ({ children }: { children: ReactNode }) => <a href="#thread">{children}</a>,
@@ -97,6 +99,7 @@ beforeEach(async () => {
   root = createRoot(host);
 });
 afterEach(() => {
+  holdMerge.mockClear();
   dismiss.mockClear();
   restore.mockClear();
   remove.mockReset();
@@ -378,4 +381,34 @@ it("unfinished work owned by Aldo appears in Coming up with its next step", () =
   expect(text()).toContain(
     "The phone layout still needs checking. Aldo has scheduled a follow-up.",
   );
+});
+
+it("keeps a Hold button reachable in Coming up for green pull requests scheduled to auto-merge", async () => {
+  const pr = {
+    environmentId: "aldo-pr1",
+    repo: "logancsack/t3code",
+    number: 449,
+    title: "Home cleanup",
+    url: "https://github.com/logancsack/t3code/pull/449",
+    status: "watching",
+    stage: "green",
+    checks: { passed: 5, failed: 0, running: 0 },
+    followups: 0,
+    greenSince: ago(2),
+    mergesAt: new Date(NOW + 8 * 60_000).toISOString(),
+    held: false,
+    mergedAt: null,
+    updatedAt: ago(1),
+    thread: { environmentId: "aldo-pr1", threadId: "t-pr1" },
+    threadTitle: "Home cleanup",
+  };
+  show({ ...home([]), pullRequests: [pr] } as unknown as AldoHome);
+  press("1 scheduled");
+  press("Coming up");
+  expect(text()).toContain("Home cleanup");
+  expect(text()).toContain("Merges #449 · in 8 min");
+  await act(async () => {
+    press("Hold merge #449");
+  });
+  expect(holdMerge).toHaveBeenCalledWith(pr, true);
 });
