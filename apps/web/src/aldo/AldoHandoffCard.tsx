@@ -82,8 +82,7 @@ export async function answerAldoHandoff(
   answer: AldoHandoffAnswer,
 ): Promise<boolean> {
   try {
-    const { message } = await resolveAldoHandoff(handoff.id, answer);
-    toastManager.add({ type: "success", title: message });
+    await resolveAldoHandoff(handoff.id, answer);
     return true;
   } catch (cause) {
     // A code that didn't go in leaves it open: the page is where to type it then.

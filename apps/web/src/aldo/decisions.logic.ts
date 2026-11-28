@@ -9,6 +9,7 @@
 import { waitingApprovals } from "./approvals.logic";
 import { askOf } from "./answered.logic";
 import { paymentBrief, paymentWords, waitingPayments } from "./payments.logic";
+import { parseAldoPlans } from "./plans.logic";
 import {
   type AldoApproval,
   type AldoChatDecision,
@@ -101,20 +102,52 @@ function conversationDecision(c: AldoHomeConversation): AldoDecision | null {
 }
 
 /**
- * A thread waiting on an approval card of Aldo's asks once, on that card: the
- * ask its turn ended on (or its bare wait) isn't another decision, nor while
- * the card is being carried out ("sending") and the thread hasn't caught up.
- * A request it's stopped on, a plan or a failure still is. Every list of what
- * waits leaves it out (Needs you, the board, the summon menu), and so does
- * Aldo's brief (src/lib/assistant/brief.ts candidatesOf).
+ * A thread waiting on an approval, payment, computer, or plan card asks once,
+ * on that card: the ask its turn ended on (or its bare wait) isn't another
+ * decision, neither while the card waits nor right after it's decided while
+ * the thread catches up. A request it's stopped on, a plan or a failure still
+ * is. Every list of what waits leaves it out (Needs you, the board, the summon
+ * menu), and so does Aldo's brief (src/lib/assistant/brief.ts candidatesOf).
  */
-export function askedOnCard(home: Pick<AldoHome, "approvals">, c: AldoHomeConversation): boolean {
+export function askedOnCard(
+  home: Pick<AldoHome, "approvals"> & Partial<Pick<AldoHome, "payments" | "plans">>,
+  c: AldoHomeConversation,
+): boolean {
   const kind = needsYouKind(c);
-  return (
-    !c.plan &&
-    (kind === "waiting" || (kind === "question" && isTurnAsk(c.pending))) &&
-    waitingApprovals(home.approvals, true).some((a) => sameTarget(a.thread, c.thread))
-  );
+  if (c.plan || !(kind === "waiting" || (kind === "question" && isTurnAsk(c.pending))))
+    return false;
+  if (c.computers?.some((comp) => comp.status === "asked")) return true;
+  const waitAt = Date.parse(c.stateAt ?? c.at);
+  if (
+    (home.approvals ?? []).some(
+      (a) =>
+        sameTarget(a.thread, c.thread) &&
+        (a.status === "pending" ||
+          a.status === "sending" ||
+          ((a.status === "approved" || a.status === "discarded") &&
+            a.decidedAt !== null &&
+            Date.parse(a.decidedAt) >= waitAt - 5_000)),
+    )
+  )
+    return true;
+  if (
+    (home.payments ?? []).some(
+      (p) =>
+        sameTarget(p.thread, c.thread) &&
+        (p.status === "pending_approval" || Date.parse(p.updatedAt) >= waitAt - 5_000),
+    )
+  )
+    return true;
+  if (
+    parseAldoPlans(home.plans).some(
+      (p) =>
+        sameTarget(p.thread, c.thread) &&
+        (p.status === "proposed" ||
+          (p.startedAt !== null && Date.parse(p.startedAt) >= waitAt - 5_000)),
+    )
+  )
+    return true;
+  return false;
 }
 
 /**

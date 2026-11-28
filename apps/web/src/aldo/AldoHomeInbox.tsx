@@ -434,19 +434,13 @@ function ApprovalForm(props: {
     returned.delete(requestId);
     props.onSending?.();
     try {
-      const status = await sendAnswer(props.conversation, requestId, {}, () =>
+      await sendAnswer(props.conversation, requestId, {}, () =>
         answerAldoThread(props.conversation.thread, {
           requestId,
           decision,
           decisionKey: props.conversation.decisionKey,
         }),
       );
-      toastManager.add({
-        type: "success",
-        title: status.startsWith("sent")
-          ? "Decision sent"
-          : `${status[0]!.toUpperCase()}${status.slice(1)}`,
-      });
       props.onActed();
     } catch (cause) {
       setError(
@@ -561,10 +555,6 @@ function PlanForm(props: {
             props.conversation.decisionKey,
           ),
       );
-      toastManager.add({
-        type: "success",
-        title: withChanges ? "Asked for a revised plan" : "The agent is carrying out the plan",
-      });
       props.onActed();
     } catch (cause) {
       setError(

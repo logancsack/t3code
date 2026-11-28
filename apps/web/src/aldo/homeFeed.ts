@@ -23,7 +23,7 @@ import {
 } from "./approvals.logic";
 import { actionsDone } from "./assistant.logic";
 import { noteAldoHiddenPrompts, pullAldoConversation, useAldoAssistant } from "./assistantSession";
-import { sameTarget } from "./home.logic";
+import { isTurnAsk, sameTarget } from "./home.logic";
 import {
   decideAldoApproval,
   fetchAldoHome,
@@ -516,18 +516,30 @@ export async function sendAldoAnswer<T>(
  * the card returns, as Aldo's read has it, only if Aldo refuses.
  */
 export async function sendAldoApproval(
-  approval: Pick<AldoApproval, "id" | "kind" | "decisionKey" | "revisedAt">,
+  approval: Pick<AldoApproval, "id" | "kind" | "decisionKey" | "revisedAt"> & {
+    readonly thread?: AldoHomeTarget | null;
+  },
   decision: "approve" | "discard" | "always",
   reason?: string,
   spendLimit?: number,
   options: { readonly afterAccepted?: boolean } = {},
 ): ReturnType<typeof decideAldoApproval> {
   const at = new Date().toISOString();
+  const holdTurnAskFor = (target: AldoHomeTarget | null | undefined, keep: boolean) => {
+    if (!target || !serverHome) return;
+    const conv = serverHome.conversations.find(
+      (c) => sameTarget(c.thread, target) && isTurnAsk(c.pending),
+    );
+    if (!conv) return;
+    const ask = holdAldoAnswer(conv);
+    if (ask !== null && keep) keepAldoAnswer(conv, ask);
+  };
   if (!options.afterAccepted) {
     approvalHolds = {
       ...approvalHolds,
       [approval.id]: { status: heldStatus(approval, decision), result: null, at },
     };
+    holdTurnAskFor(approval.thread, false);
     publish();
   }
   try {
@@ -550,6 +562,7 @@ export async function sendAldoApproval(
         ...(sent.approval.reason ? { reason: sent.approval.reason } : {}),
       },
     };
+    holdTurnAskFor(sent.approval.thread ?? approval.thread, true);
     publish();
     return sent;
   } catch (cause) {

@@ -250,7 +250,7 @@ it("an email's rule is saved in one tap from its row, which names it", async () 
   });
 });
 
-it("says what the user said on one they declined", () => {
+it("says what the user said on one they declined without repeating canned copy", () => {
   const declined = booking({
     status: "discarded",
     result: "Declined. I won't do it.",
@@ -260,6 +260,34 @@ it("says what the user said on one they declined", () => {
   const line = renderToStaticMarkup(
     <DecidedApproval approval={declined} now={Date.parse("2026-10-21T12:05:00Z")} />,
   );
-  expect(line).toContain("Declined. I won&#x27;t do it.");
+  expect(line).toContain("Declined");
+  expect(line).not.toContain("I won&#x27;t do it.");
   expect(line).toContain("You said: Too expensive");
+});
+
+it("keeps settled approved rows to a single quiet line without canned confirmation text", () => {
+  const approved = booking({
+    status: "approved",
+    result: "Approved. I'll go ahead exactly as asked.",
+    decidedAt: "2026-10-21T12:04:00Z",
+  });
+  const line = renderToStaticMarkup(
+    <DecidedApproval approval={approved} now={Date.parse("2026-10-21T12:05:00Z")} />,
+  );
+  expect(line).toContain("Approved");
+  expect(line).not.toContain("exactly as asked");
+
+  const sent = booking({
+    kind: "email",
+    status: "approved",
+    title: "Invoice #4082 payment reminder",
+    result: 'Sent "Invoice #4082 payment reminder" to billing@northstarpack.com.',
+    decidedAt: "2026-10-21T12:04:00Z",
+  });
+  const sentLine = renderToStaticMarkup(
+    <DecidedApproval approval={sent} now={Date.parse("2026-10-21T12:05:00Z")} />,
+  );
+  expect(sentLine).toContain("Sent");
+  expect(sentLine).toContain("Invoice #4082 payment reminder");
+  expect(sentLine).not.toContain("billing@northstarpack.com");
 });
