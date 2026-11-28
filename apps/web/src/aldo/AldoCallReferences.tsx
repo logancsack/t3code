@@ -34,8 +34,11 @@ function openAldoVoiceReference(reference: AldoVoiceReference): void {
       title: artifact.title,
       contentType: artifact.contentType,
       share: null,
+      ...(artifact.bytes !== undefined ? { bytes: artifact.bytes } : {}),
     });
-  } else useCallArtifact.setState({ artifact, link: null });
+  } else if (artifact.kind === "chart" || artifact.kind === "table") {
+    useCallArtifact.setState({ artifact, link: null });
+  }
 }
 
 export function AldoCallReferences() {

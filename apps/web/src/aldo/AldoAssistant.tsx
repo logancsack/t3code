@@ -772,6 +772,17 @@ export function AldoConversation(
         if (item.kind === "events")
           return [marker, <AldoFeedRun key={item.key} events={item.events} />];
         const { entry, index } = item;
+        const absoluteIndex = since + index;
+        let answeredWith: string | undefined;
+        if (entry.kind === "message" && entry.role === "assistant") {
+          for (let j = absoluteIndex + 1; j < entries.length; j++) {
+            const next = entries[j];
+            if (next?.kind === "message" && next.role === "user") {
+              answeredWith = next.text;
+              break;
+            }
+          }
+        }
         return [
           marker,
           <ConversationEntry
@@ -781,10 +792,11 @@ export function AldoConversation(
                 ? entry.id
                 : entry.kind === "call"
                   ? `call-${entry.id}`
-                  : `${entry.at}-${since + index}`
+                  : `${entry.at}-${absoluteIndex}`
             }
             entry={entry}
-            live={live.has(since + index)}
+            live={live.has(absoluteIndex)}
+            answeredWith={answeredWith}
           />,
           // A request kept until a plan's chosen: the plan picker under it.
           planPick?.entry === entry ? (
@@ -820,10 +832,12 @@ function ConversationEntry({
   entry,
   live,
   decisionThreads,
+  answeredWith,
 }: {
   readonly entry: AldoConversationEntry;
   readonly live: boolean;
   readonly decisionThreads?: ReadonlyArray<AldoOpenTarget> | undefined;
+  readonly answeredWith?: string | undefined;
 }) {
   if (entry.kind === "action") {
     if (!live && !entry.failed) return null;
@@ -877,6 +891,7 @@ function ConversationEntry({
       update={entry.update}
       artifacts={entry.artifacts}
       decisionThreads={decisionThreads}
+      answeredWith={answeredWith}
     />
   );
 }

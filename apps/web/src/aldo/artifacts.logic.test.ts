@@ -12,9 +12,11 @@ import {
   formatValue,
   inlineSrc,
   linkRows,
+  matchedChoice,
   niceMax,
   withoutShownLinks,
   type AldoArtifact,
+  type AldoChoicesArtifact,
   type AldoFileArtifact,
 } from "./artifacts.logic";
 
@@ -447,4 +449,41 @@ it("gives a chart's data as a table, and a table as CSV a spreadsheet won't run"
       ],
     ),
   ).toBe('Name,Note\r\n\'=HYPERLINK(1),"say ""hi"", then"\r\n-12.5,\'+1 more\r\n');
+});
+
+describe("choices artifacts", () => {
+  it("parses 2 to 4 unique options with at most one recommended and matches user replies", () => {
+    const parsed = artifactsOf([
+      {
+        kind: "choices",
+        title: "Budget limit",
+        options: [
+          { label: "Keep cash at $0", detail: "LedgerOne", reply: "Stay at $0", recommended: true },
+          { label: "keep cash at $0", detail: "Duplicate" },
+          { label: "Allow $120/mo", detail: "ForecastDesk", recommended: true },
+          { label: "Compare both" },
+          { label: "Other" },
+          { label: "Dropped fifth" },
+        ],
+      },
+      { kind: "choices", options: [{ label: "Too few" }] },
+    ]);
+    expect(parsed).toEqual([
+      {
+        kind: "choices",
+        title: "Budget limit",
+        options: [
+          { label: "Keep cash at $0", detail: "LedgerOne", reply: "Stay at $0", recommended: true },
+          { label: "Allow $120/mo", detail: "ForecastDesk" },
+          { label: "Compare both" },
+          { label: "Other" },
+        ],
+      },
+    ]);
+    const choices = parsed[0] as AldoChoicesArtifact;
+    expect(matchedChoice(choices, "stay at $0")?.label).toBe("Keep cash at $0");
+    expect(matchedChoice(choices, "Allow $120/mo")?.label).toBe("Allow $120/mo");
+    expect(matchedChoice(choices, "Something unrelated")).toBeNull();
+    expect(arrange([choices])).toEqual({ lead: [choices], rest: [] });
+  });
 });

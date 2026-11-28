@@ -190,10 +190,12 @@ export function aldoShareUpdated(
   return `Updated ${at.toLocaleDateString([], { month: "short", day: "numeric" })}`;
 }
 
-/** What opens in Aldo itself to read (as /s/ serves it inline); the rest downloads. */
+/** What opens in Aldo itself to read (as /s/ serves it inline, or in Aldo's spreadsheet viewer); the rest downloads. */
 export function aldoShareViewable(contentType: string): boolean {
-  return /^(text\/(html|plain|csv|markdown)|application\/(pdf|json)|image\/|video\/|audio\/)/.test(
-    contentType.split(";")[0]!.trim().toLowerCase(),
+  const type = contentType.split(";")[0]!.trim().toLowerCase();
+  return (
+    type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+    /^(text\/(html|plain|csv|markdown)|application\/(pdf|json)|image\/|video\/|audio\/)/.test(type)
   );
 }
 

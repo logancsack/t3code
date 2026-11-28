@@ -8,7 +8,12 @@ import AldoArtifacts from "./AldoArtifacts";
 import type { AldoArtifact, AldoLinkRow } from "./artifacts.logic";
 
 const opened = vi.hoisted(() => [] as unknown[]);
+const sent = vi.hoisted(() => [] as string[]);
 vi.mock("./shareViewer", () => ({ openAldoShare: (share: unknown) => opened.push(share) }));
+vi.mock("./assistantSession", async (actual) => {
+  const real = await actual<typeof import("./assistantSession")>();
+  return { ...real, sendText: (text: string) => sent.push(text) };
+});
 
 const SHARE = "/s/abcdefghijklmnop1234";
 const PAGE = "/s/pagepagepagepage5678";
@@ -53,6 +58,7 @@ let root: Root;
 
 beforeEach(() => {
   opened.length = 0;
+  sent.length = 0;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -64,8 +70,10 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-const render = (artifacts: AldoArtifact[], links: AldoLinkRow[] = []) =>
-  act(async () => root.render(<AldoArtifacts artifacts={artifacts} links={links} />));
+const render = (artifacts: AldoArtifact[], links: AldoLinkRow[] = [], answeredWith?: string) =>
+  act(async () =>
+    root.render(<AldoArtifacts artifacts={artifacts} links={links} answeredWith={answeredWith} />),
+  );
 
 it("shows one thing in place and lists the rest in one card, without sizes", async () => {
   // A thread's research result: a page, a picture of a chart, a report, a spreadsheet and a table.
@@ -413,4 +421,38 @@ it("draws exactly the colors it was given: a series', a pie's slices', a scatter
   expect(new Set(of("Gain and loss"))).toEqual(new Set(["#16a34a", "#dc2626"]));
   expect(of("Split")).toEqual(["#ea580c", "#e8743b", "#16a34a"]);
   expect(of("Points")).toEqual(["#0ea5e9", "#7c3aed"]);
+});
+
+it("renders direct Home choices as tappable buttons that send once and collapse into a receipt once answered", async () => {
+  const choices: AldoArtifact = {
+    kind: "choices",
+    title: "Software budget",
+    options: [
+      {
+        label: "Keep cash spend at $0",
+        detail: "Use LedgerOne (free software, 4 hrs/week manual)",
+        reply: "We have to stay at $0.",
+        recommended: true,
+      },
+      {
+        label: "Allow $120/month",
+        detail: "Use ForecastDesk (saves 3 hrs/week)",
+        reply: "We can spend $120/month.",
+      },
+    ],
+  };
+  await render([choices]);
+  const buttons = [...container.querySelectorAll<HTMLButtonElement>("[data-aldo-direct-choice]")];
+  expect(buttons).toHaveLength(2);
+  expect(buttons[0]!.textContent).toContain("Keep cash spend at $0");
+  expect(buttons[0]!.textContent).toContain("Recommended");
+  await act(async () => buttons[0]!.click());
+  expect(sent).toEqual(["We have to stay at $0."]);
+
+  // Once the user's answer follows in the timeline, unselected choices collapse into a compact receipt.
+  await render([choices], [], "We have to stay at $0.");
+  expect(container.querySelectorAll("[data-aldo-direct-choice]")).toHaveLength(0);
+  expect(container.querySelector("[data-aldo-choices-receipt]")?.textContent).toContain(
+    "Keep cash spend at $0",
+  );
 });

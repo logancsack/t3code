@@ -12,6 +12,7 @@
 import {
   AudioLinesIcon,
   ChartLineIcon,
+  CheckIcon,
   DownloadIcon,
   FileArchiveIcon,
   FileIcon,
@@ -21,6 +22,7 @@ import {
   GlobeIcon,
   ImageIcon,
   LinkIcon,
+  LoaderCircleIcon,
   Maximize2Icon,
   PresentationIcon,
   TableIcon,
@@ -28,7 +30,7 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { MediaVideoPlayer } from "../components/media/MediaVideoPlayer";
 import { PullRequestGlyph } from "../components/pullRequest/pullRequestIcons";
@@ -44,12 +46,16 @@ import {
   fileNameOf,
   fileShape,
   inlineSrc,
+  matchedChoice,
   type AldoArtifact,
   type AldoChartArtifact,
+  type AldoChoiceOption,
+  type AldoChoicesArtifact,
   type AldoFileArtifact,
   type AldoLinkRow,
   type AldoTableArtifact,
 } from "./artifacts.logic";
+import { sendText, useAldoAssistant } from "./assistantSession";
 import { chatVideoWidth, videoAspectRatio } from "./chatVideo.logic";
 import { aldoShareKind, aldoShareViewable } from "./library.logic";
 import type { AldoMadeKind } from "./made.logic";
@@ -97,6 +103,7 @@ function openFile(file: AldoFileArtifact): void {
     title: file.title,
     contentType: file.contentType,
     share: null,
+    ...(file.bytes !== undefined ? { bytes: file.bytes } : {}),
   });
 }
 
@@ -113,8 +120,12 @@ function saveText(name: string, text: string, type: string): void {
 export default function AldoArtifacts(props: {
   readonly artifacts: ReadonlyArray<AldoArtifact>;
   readonly links?: ReadonlyArray<AldoLinkRow>;
+  /** Text of the user's next message after this reply, when one exists (collapses choices). */
+  readonly answeredWith?: string | undefined;
 }) {
-  const { lead, rest } = arrange(props.artifacts);
+  const choices = props.artifacts.filter((a): a is AldoChoicesArtifact => a.kind === "choices");
+  const nonChoices = props.artifacts.filter((a) => a.kind !== "choices");
+  const { lead, rest } = arrange(nonChoices);
   const links = props.links ?? [];
   // Several lead only as charts or pictures; pictures go side by side.
   const pictures = lead.filter((a): a is AldoFileArtifact => a.kind === "file");
@@ -133,12 +144,129 @@ export default function AldoArtifacts(props: {
         ))
       )}
       {rest.length + links.length > 0 ? <Rows items={rest} links={links} /> : null}
+      {choices.map((card, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- A message's artifacts never change once it's said.
+        <ChoicesCard key={index} choices={card} answeredWith={props.answeredWith} />
+      ))}
     </div>
   );
 }
 
+/** Tappable options for a direct Home decision: one tap sends the answer; answered cards collapse cleanly. */
+function ChoicesCard(props: {
+  readonly choices: AldoChoicesArtifact;
+  readonly answeredWith?: string | undefined;
+}) {
+  const { choices, answeredWith } = props;
+  const id = useId();
+  const replying = useAldoAssistant((s) => s.replying);
+  const [picked, setPicked] = useState<string | null>(null);
+  const answered = answeredWith !== undefined;
+  const selected = answered ? matchedChoice(choices, answeredWith) : null;
+
+  if (answered) {
+    if (!selected) return null;
+    return (
+      <div
+        data-aldo-choices-receipt=""
+        className="inline-flex max-w-full items-center gap-1.5 self-start rounded-full border border-foreground/[0.08] bg-card px-3 py-1 text-[13px] text-muted-foreground dark:border-white/[0.1] dark:bg-white/[0.04]"
+      >
+        <CheckIcon aria-hidden className="size-3.5 shrink-0 text-foreground" />
+        <span className="truncate">{selected.label}</span>
+      </div>
+    );
+  }
+
+  const choose = (option: AldoChoiceOption) => {
+    if (picked !== null || replying) return;
+    setPicked(option.label);
+    sendText(option.reply ?? option.label);
+  };
+
+  return (
+    <section
+      data-aldo-choices=""
+      className={cn(
+        SURFACE,
+        "flex w-full min-w-0 max-w-full flex-col gap-2.5 p-3.5 sm:max-w-[80%]",
+      )}
+    >
+      {choices.title ? (
+        <h3 className="px-0.5 font-medium text-[13px] text-muted-foreground">{choices.title}</h3>
+      ) : null}
+      <div
+        role="group"
+        aria-label={choices.title || "Choose an option"}
+        className="flex flex-col gap-2"
+      >
+        {choices.options.map((option, index) => {
+          const busy = picked === option.label;
+          const letter = String.fromCharCode(65 + index);
+          const primary = option.recommended === true;
+          return (
+            <button
+              key={option.label}
+              type="button"
+              data-aldo-direct-choice={letter}
+              disabled={picked !== null || replying}
+              aria-busy={busy || undefined}
+              aria-labelledby={`${id}-${index}-label`}
+              {...(option.detail ? { "aria-describedby": `${id}-${index}-detail` } : {})}
+              onClick={() => choose(option)}
+              className={cn(
+                "flex min-h-11 w-full min-w-0 items-start gap-3 rounded-xl px-3.5 py-2.5 text-left transition-[background-color,transform,opacity] duration-150 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100",
+                FOCUS,
+                primary
+                  ? "bg-foreground text-background hover:bg-foreground/88"
+                  : "border border-foreground/[0.1] text-foreground hover:bg-foreground/[0.04] dark:border-white/[0.12] dark:hover:bg-white/[0.05]",
+              )}
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md font-mono font-semibold text-[11px]",
+                  primary
+                    ? "bg-background/15 text-background"
+                    : "bg-foreground/[0.06] text-muted-foreground dark:bg-white/[0.08]",
+                )}
+              >
+                {letter}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="flex w-full min-w-0 items-center justify-between gap-2 font-semibold text-[15px] leading-5">
+                  <span id={`${id}-${index}-label`} className="min-w-0 break-words">
+                    {option.label}
+                  </span>
+                  {busy ? (
+                    <LoaderCircleIcon aria-hidden className="size-4 shrink-0 animate-spin" />
+                  ) : primary ? (
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-background/15 px-2 py-0.5 font-medium text-[11px] leading-4 text-background">
+                      Recommended
+                    </span>
+                  ) : null}
+                </span>
+                {option.detail ? (
+                  <span
+                    id={`${id}-${index}-detail`}
+                    className={cn(
+                      "min-w-0 break-words text-[13px] leading-[18px]",
+                      primary ? "text-background/75" : "text-muted-foreground",
+                    )}
+                  >
+                    {option.detail}
+                  </span>
+                ) : null}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 /** What a reply shows in place (one of its charts, when it leads with several). */
-function Lead(props: { readonly artifact: AldoArtifact }) {
+function Lead(props: { readonly artifact: Exclude<AldoArtifact, AldoChoicesArtifact> }) {
   const { artifact } = props;
   if (artifact.kind === "chart") return <Chart chart={artifact} />;
   if (artifact.kind === "table") return <Table table={artifact} />;
@@ -381,7 +509,7 @@ function RowBody(props: {
  * list: a row each, a tap opening it whole (what a browser can't show saves).
  */
 function Rows(props: {
-  readonly items: ReadonlyArray<AldoArtifact>;
+  readonly items: ReadonlyArray<Exclude<AldoArtifact, AldoChoicesArtifact>>;
   readonly links: ReadonlyArray<AldoLinkRow>;
 }) {
   const edge = "border-foreground/[0.06] border-t first:border-t-0 dark:border-white/[0.06]";
