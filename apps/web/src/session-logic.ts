@@ -318,10 +318,11 @@ export function providerErrorPresentation(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>,
   resolve: MessageResolver = m,
 ): { readonly label: string; readonly detail: string } {
-  const billing = isAldoCloud
-    ? providerBillingCopy(item.failure.message, item.failure.code, resolve)
-    : null;
-  if (billing && item.status !== "running") return billing;
+  const billing =
+    isAldoCloud && item.status === "failed"
+      ? providerBillingCopy(item.failure.message, item.failure.code, resolve)
+      : null;
+  if (billing) return billing;
   if (item.retry === undefined) {
     return {
       label:
