@@ -119,7 +119,7 @@ export function pullRequestState(
 }
 
 /** A thread's pull requests, as Aldo follows them. */
-export function pullRequestsOf(
+function pullRequestsOf(
   home: Pick<AldoHome, "pullRequests">,
   c: Pick<AldoHomeConversation, "thread">,
 ): ReadonlyArray<AldoHomePullRequest> {

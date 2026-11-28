@@ -146,16 +146,6 @@ export function homeUpdateOf(value: unknown): AldoHomeUpdate | null {
   };
 }
 
-export const UPDATE_STATE_LABELS: Record<AldoHomeUpdate["state"], string> = {
-  done: "Done",
-  "needs-you": "Needs you",
-  working: "Still working",
-  scheduled: "Scheduled",
-  unfinished: "More to do",
-  failed: "Couldn’t finish",
-  update: "Update",
-};
-
 /** Display-only compatibility for the old, explicit result envelope. Stored history is untouched. */
 export function legacyHomeUpdate(text: string): AldoHomeUpdate | null {
   const closing = closingThread(text);

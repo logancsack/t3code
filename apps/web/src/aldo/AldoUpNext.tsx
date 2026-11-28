@@ -1,17 +1,8 @@
 import { useDecisionUpdates } from "./decisionUpdates";
 import { plainCardText } from "./plainCardText";
 // What waits on the user, in Aldo's conversation (AldoConversationPage.tsx):
-// each decision (decisions.logic.ts) as a card that's decided right there,
-// at its creation time among messages and activity. The pending count
-// waits above the composer (NeedsYouPill.tsx). In each group the
-// visible cards show their real actions, with the brief’s recommendation
-// beside the choices. A tap on the title or ↗ opens its thread; more items
-// unfold without hiding the actions of cards already on screen.
-// Accepted by the server, a card turns into what happened (receipts.ts),
-// where it was. Saved approval outcomes remain there after reloading. A
-// thread paused mid-turn is a card at its state time with Continue. On a keyboard, j and k move
-// between cards and Enter unfolds one, then opens its thread: nothing is
-// decided without a button.
+// each decision (decisions.logic.ts) as a compact card with one plain line and
+// its choices, at its creation time among messages and activity.
 
 import { ArrowUpRightIcon, ChevronDownIcon, LoaderCircleIcon, MoonIcon } from "lucide-react";
 import {
@@ -27,8 +18,7 @@ import {
 
 import { cn } from "~/lib/utils";
 import { useAldoAssistant } from "./assistantSession";
-import { currentDecisionReport, legacyHomeUpdate, technicalUpdateLink } from "./homeUpdate.logic";
-import { AldoUpdateDetails } from "./AldoUpdateCard";
+import { currentDecisionReport, legacyHomeUpdate } from "./homeUpdate.logic";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
 import { DismissChatDecision } from "./DismissChatDecision";
 import { ApprovalCard, ApprovalText, DecidedApproval, RewriteNote } from "./AldoApprovals";
@@ -36,7 +26,7 @@ import { ApprovalChoices } from "./AldoApprovalChoices";
 import { approvalChoices, approvalQuestion } from "./approvals.logic";
 import { confirmQuickChoice, DecisionIcon } from "./AldoBrief";
 import { AldoHandoffActions } from "./AldoHandoffCard";
-import { askAldoAbout, PendingForm, ThreadLink } from "./AldoHomeInbox";
+import { PendingForm, ThreadLink } from "./AldoHomeInbox";
 import { ContinueButton } from "./AldoContinue";
 import { AldoOpenContext } from "./AldoLiveCard";
 import { ApproveInLink, PaymentDetails } from "./AldoPaymentCard";
@@ -58,14 +48,12 @@ import {
 } from "./decisions.logic";
 import { completeAldo } from "./presenceReactions";
 import { refreshAldoHome, useAldoHomeFeed } from "./homeFeed";
-import { elapsed, isTurnAsk } from "./home.logic";
+import { elapsed } from "./home.logic";
 import { addAldoReceipt, useAldoReceipts } from "./receipts";
 import { movedOnText, receiptText } from "./receipts.logic";
 import { FOCUS, ICON_BUTTON, INSET, PRIMARY, SECONDARY, SURFACE } from "./surface";
 import { revealAldoCard, scrollMotion, SHOW_ALDO_DECISION } from "./show";
 import { stalledOf, threadCardOf } from "./threadCard.logic";
-import { startAldoWalkthrough } from "./walkthrough";
-import { inWords, needsYouNow } from "./needsYou.logic";
 import { paymentWords } from "./payments.logic";
 
 /** Cards shown before the rest unfold. */
@@ -115,23 +103,6 @@ export function AldoUpNext(props: {
     );
     return [...urgent, ...first, ...list.filter((d) => !urgent.includes(d) && !first.includes(d))];
   }, [props.home, props.now, brief, receipts]);
-  // The way through them all says the same number as everything else on Home (needsYouNow),
-  // and walks the decisions among them.
-  const needsNow = useMemo(
-    () =>
-      needsYouNow(
-        props.home,
-        props.now,
-        receipts.map((r) => r.key),
-      ),
-    [props.home, props.now, receipts],
-  );
-  const waiting = useMemo(() => {
-    const shown = everything.filter(
-      (d) => d.kind !== "aldo-approval" || d.approval.status === "pending",
-    );
-    return shown.filter((d) => needsNow.some((n) => n.key === d.key));
-  }, [everything, needsNow]);
   const { only, placedAt } = props;
   const decisions = useMemo(
     () =>
@@ -175,48 +146,12 @@ export function AldoUpNext(props: {
     window.addEventListener(SHOW_ALDO_DECISION, onShow);
     return () => window.removeEventListener(SHOW_ALDO_DECISION, onShow);
   }, [decisions]);
-  const suggestions = Object.fromEntries(Object.entries(picks).map(([k, p]) => [k, p.label]));
   // What the user hid is under Aldo's name at the top (AldoHiddenFromChat), not here.
-  if (decisions.length === 0 && paused.length === 0)
-    // Each under what was said when it came up: the way through them all stays at the end.
-    return end && waiting.length > 1 ? (
-      <div className="flex justify-center">
-        <button
-          type="button"
-          className={cn(
-            FOCUS,
-            "rounded-full px-3 py-1.5 text-[13px] text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
-          )}
-          onClick={() => startAldoWalkthrough(waiting, suggestions)}
-        >
-          {/* Only said as "the N that need you" when it walks every one of them: plans, paused threads and computer requests are answered on their cards. */}
-          {waiting.length === needsNow.length
-            ? `Go through the ${inWords(waiting.length)} that need you with Aldo`
-            : `Go through ${waiting.length} ${waiting.length === 1 ? "decision" : "decisions"} with Aldo`}
-        </button>
-      </div>
-    ) : null;
+  if (decisions.length === 0 && paused.length === 0) return null;
   // Actions remain visible on every shown card; no opening step before deciding.
   const shown = all ? decisions : decisions.slice(0, SHOWN);
   return (
     <section aria-label="Needs you" className="flex flex-col gap-2" data-aldo-up-next="">
-      {end ? (
-        <div className="flex items-center justify-between px-1 pb-0.5 text-[12px] leading-[18px]">
-          <h3 className="font-medium text-muted-foreground">Needs you</h3>
-          {waiting.length > 1 ? (
-            <button
-              type="button"
-              className={cn(
-                FOCUS,
-                "-me-1 rounded-full px-1 font-medium text-foreground/75 hover:text-foreground",
-              )}
-              onClick={() => startAldoWalkthrough(waiting, suggestions)}
-            >
-              Go through them with Aldo
-            </button>
-          ) : null}
-        </div>
-      ) : null}
       {shown.map((d) => (
         <DecisionCard
           key={d.key}
@@ -327,12 +262,6 @@ function useCardKeys(enabled: boolean): void {
     return () => window.removeEventListener("keydown", onKey);
   }, [enabled]);
 }
-
-/** A quiet text button under a card's choices. */
-const QUIET = cn(
-  FOCUS,
-  "inline-flex min-h-11 items-center rounded-full px-3 text-sm text-muted-foreground hover:text-foreground",
-);
 
 /** A choice as a big button, the way a phone asks: the one to take filled, the rest quiet. */
 function Choice(props: {
@@ -547,8 +476,6 @@ export function DecisionCard(props: {
   let headline: string;
   let body: ReactNode = null;
   let actions: ReactNode = null;
-  /** A quiet link beside "Ask Aldo about it". */
-  let more: ReactNode = null;
   switch (d.kind) {
     case "aldo-approval": {
       const a = d.approval;
@@ -563,34 +490,26 @@ export function DecisionCard(props: {
         return (
           <CardFrame {...frame} headline={approvalQuestion(a)}>
             <ApprovalCard inline approval={a} now={props.now} onActed={acted} />
-            <button
-              type="button"
-              className={cn(
-                FOCUS,
-                "min-h-11 self-center rounded-full px-3 text-sm text-muted-foreground hover:text-foreground",
-              )}
-              onClick={() => askAldoAbout(a.title)}
-            >
-              Ask Aldo about it
-            </button>
           </CardFrame>
         );
       }
       headline = a.kind === "email" ? `Send “${a.title}”?` : `Add “${a.title}” to your calendar?`;
       body = (
-        <div className={cn(INSET, "flex flex-col gap-2 text-sm")}>
+        <div className={cn(INSET, "flex flex-col gap-1.5 text-sm")}>
           {a.fields.length > 0 ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]">
-              {a.fields.map((f) => (
-                <div key={f.label} className="contents">
-                  <dt className="text-muted-foreground">{f.label}</dt>
-                  <dd className="min-w-0 break-words">{f.value}</dd>
-                </div>
-              ))}
+              {a.fields
+                .filter((f) => f.label !== "Account")
+                .map((f) => (
+                  <div key={f.label} className="contents">
+                    <dt className="text-muted-foreground">{f.label}</dt>
+                    <dd className="min-w-0 break-words">{f.value}</dd>
+                  </div>
+                ))}
             </dl>
           ) : null}
           {a.body ? (
-            <Quoted lines={6} className="whitespace-pre-wrap text-foreground/85 leading-6">
+            <Quoted lines={4} className="whitespace-pre-wrap text-foreground/85 leading-6">
               <ApprovalText approval={a} />
             </Quoted>
           ) : null}
@@ -618,28 +537,9 @@ export function DecisionCard(props: {
       actions = <ApproveInLink payment={d.payment} now={props.now} />;
       break;
     case "question": {
-      const c = d.conversation;
       const pending = d.pending;
       const q = pending.questions[0];
       headline = q?.question ?? "It asks you something";
-      // What it last said, less the question the card already asks.
-      const said = q ? c.summary?.replace(q.question, "").trim() : c.summary;
-      body = (
-        <AldoUpdateDetails
-          checked={update?.checked ?? c.result?.checked}
-          notChecked={update?.notChecked ?? c.result?.notChecked}
-          notes={[
-            ...new Set([...(update?.notes ?? []), ...(said && /\w/.test(said) ? [said] : [])]),
-          ]}
-          links={update?.links.filter((link) => technicalUpdateLink(link.url))}
-        />
-      );
-      if (isTurnAsk(pending))
-        more = (
-          <ThreadLink target={c.thread} className={QUIET}>
-            {c.result ? "View result" : "Open the thread"}
-          </ThreadLink>
-        );
       const answer = (label: string): AldoChoice => ({
         kind: "answer",
         answers: { [q!.id]: label },
@@ -665,15 +565,12 @@ export function DecisionCard(props: {
         : q.options;
       if (pick && props.pick!.reason)
         body = (
-          <>
-            {body}
-            <p className="text-[14px] leading-5">
-              <span className="font-medium">Aldo would pick “{props.pick!.label}”.</span>{" "}
-              <span className="text-muted-foreground dark:text-foreground/70">
-                {props.pick!.reason}
-              </span>
-            </p>
-          </>
+          <p className="text-[14px] leading-5">
+            <span className="font-medium">Aldo would pick “{props.pick!.label}”.</span>{" "}
+            <span className="text-muted-foreground dark:text-foreground/70">
+              {props.pick!.reason}
+            </span>
+          </p>
         );
       actions = (
         <div className="flex flex-col gap-2">
@@ -810,42 +707,32 @@ export function DecisionCard(props: {
     }
     case "merge": {
       const pr = d.pullRequest;
-      const checks = pr.checks;
-      const total = checks ? checks.passed + checks.failed + checks.running : 0;
-      headline = `#${pr.number} ${pr.title}`;
-      body = (
-        <p className="text-[14px] text-muted-foreground leading-5 tabular-nums dark:text-foreground/70">
-          {checks && total > 0 ? `${checks.passed}/${total} checks passed` : "Checks passed"} ·
-          {pr.held ? (
-            <>
-              {" "}
-              you held Aldo's merge, so it waits for yours.{" "}
-              <button
-                type="button"
-                className={cn(
-                  FOCUS,
-                  "inline-flex min-h-11 items-center rounded-sm px-1 font-medium text-foreground/80 underline decoration-foreground/25 underline-offset-4 hover:text-foreground hover:decoration-foreground/60",
-                )}
-                disabled={busy !== null}
-                onClick={async () => {
-                  if (sending.current) return;
-                  sending.current = true;
-                  setBusy("hold");
-                  setError(null);
-                  const accepted = await setAldoMergeHold(pr, false);
-                  sending.current = false;
-                  setBusy(null);
-                  if (!accepted) setError("Couldn't release the merge hold. Try again.");
-                }}
-              >
-                Let Aldo merge it
-              </button>
-            </>
-          ) : (
-            " ready to merge"
-          )}
+      headline = `Merge “${pr.title}”?`;
+      body = pr.held ? (
+        <p className="text-[14px] text-muted-foreground leading-5 dark:text-foreground/70">
+          Held for your merge.{" "}
+          <button
+            type="button"
+            className={cn(
+              FOCUS,
+              "inline-flex min-h-11 items-center rounded-sm px-1 font-medium text-foreground/80 underline decoration-foreground/25 underline-offset-4 hover:text-foreground hover:decoration-foreground/60",
+            )}
+            disabled={busy !== null}
+            onClick={async () => {
+              if (sending.current) return;
+              sending.current = true;
+              setBusy("hold");
+              setError(null);
+              const accepted = await setAldoMergeHold(pr, false);
+              sending.current = false;
+              setBusy(null);
+              if (!accepted) setError("Couldn't release the merge hold. Try again.");
+            }}
+          >
+            Let Aldo merge it
+          </button>
         </p>
-      );
+      ) : null;
       actions = (
         <div className="grid grid-cols-2 gap-2">
           <a href={pr.url} target="_blank" rel="noreferrer" className={SECONDARY}>
@@ -873,37 +760,22 @@ export function DecisionCard(props: {
           ? writtenSummary
           : reason || "",
       );
-      headline = c.progress?.label || (summary ? "Stopped before finishing" : "Couldn’t finish");
+      headline = c.title || c.progress?.label || "Couldn’t finish";
       body = (
-        <>
-          <p className="text-sm text-muted-foreground leading-6">
-            {summary ||
-              "I couldn’t finish this attempt. You can retry or open the work to see what happened."}
-          </p>
-          <AldoUpdateDetails
-            checked={failure?.checked ?? c.result?.checked}
-            notChecked={failure?.notChecked ?? c.result?.notChecked}
-            notes={[...(failure?.notes ?? []), c.summary || ""].filter(
-              (note) => note && plainCardText(note) !== summary,
-            )}
-            links={failure?.links.filter((link) => technicalUpdateLink(link.url))}
-          />
-        </>
+        <p className="text-sm text-muted-foreground leading-5">
+          {summary || "I couldn’t finish this attempt."}
+        </p>
       );
       actions = (
-        <div className="grid grid-cols-2 gap-2">
-          <ThreadLink target={c.thread} className={SECONDARY}>
-            Open
-          </ThreadLink>
-          <Choice
-            primary
-            busy={busy === "continue"}
-            disabled={busy !== null}
-            onClick={() => void decide("continue", { kind: "continue" })}
-          >
-            Retry
-          </Choice>
-        </div>
+        <Choice
+          primary
+          className="w-full"
+          busy={busy === "continue"}
+          disabled={busy !== null}
+          onClick={() => void decide("continue", { kind: "continue" })}
+        >
+          Retry
+        </Choice>
       );
       break;
     }
@@ -928,12 +800,6 @@ export function DecisionCard(props: {
         </p>
       ) : null}
       {actions}
-      <div className="flex flex-wrap items-center justify-center gap-1">
-        {more}
-        <button type="button" className={QUIET} onClick={() => askAldoAbout(who ?? "this item")}>
-          Ask Aldo about it
-        </button>
-      </div>
     </CardFrame>
   );
 }
@@ -1008,39 +874,19 @@ function CardFrame(props: {
       </article>
     );
   return (
-    <article {...shared} className={cn(SURFACE, FOCUS, "flex w-full flex-col gap-3.5 p-4 sm:p-5")}>
-      <header className="flex flex-col gap-1.5">
-        <div className="-my-1 flex min-h-8 items-center gap-2">
-          <DecisionIcon decision={d} plain />
-          {thread ? (
-            <ThreadLink
-              target={thread}
-              className={cn(
-                FOCUS,
-                "flex min-w-0 items-center gap-1.5 rounded-md text-[12px] text-muted-foreground leading-[18px] hover:text-foreground",
-              )}
-            >
-              {who}
-            </ThreadLink>
-          ) : (
-            <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted-foreground leading-[18px]">
-              {who}
-            </span>
-          )}
-          <span className="ml-auto">
-            <DismissChatDecision decision={chatDecisionOf(d)} title={props.who} />
-          </span>
-          {thread ? (
-            <span className="-me-1.5">
-              <ThreadLink target={thread} className={ICON_BUTTON} label="Open the thread">
-                <ArrowUpRightIcon className="size-4" strokeWidth={1.75} />
-              </ThreadLink>
-            </span>
-          ) : null}
-        </div>
-        <h4 className="text-balance font-semibold text-[16px] leading-[22px] tracking-[-0.01em]">
+    <article {...shared} className={cn(SURFACE, FOCUS, "flex w-full flex-col gap-3 p-4")}>
+      <header className="flex items-start gap-2">
+        <h4 className="min-w-0 flex-1 pt-0.5 text-balance font-semibold text-[16px] leading-[22px] tracking-[-0.01em]">
           {props.headline}
         </h4>
+        <div className="-me-1.5 -mt-1 flex shrink-0 items-center">
+          <DismissChatDecision decision={chatDecisionOf(d)} title={props.who} />
+          {thread ? (
+            <ThreadLink target={thread} className={ICON_BUTTON} label="Open the thread">
+              <ArrowUpRightIcon className="size-4" strokeWidth={1.75} />
+            </ThreadLink>
+          ) : null}
+        </div>
       </header>
       {props.children}
     </article>
@@ -1049,7 +895,7 @@ function CardFrame(props: {
 
 /**
  * A thread whose computer went to sleep mid-turn, as a card at its state time:
- * what happened and when, that only a tap is asked of the user, and Continue.
+ * one short line and Continue.
  */
 export function PausedCard(props: {
   readonly home: AldoHome;
@@ -1063,30 +909,29 @@ export function PausedCard(props: {
   return (
     <article
       {...arrive}
-      className={cn(SURFACE, "border-warning/40 bg-warning-surface flex w-full flex-col gap-2 p-4")}
+      className={cn(
+        SURFACE,
+        "border-warning/40 bg-warning-surface flex w-full flex-col gap-2.5 p-4",
+      )}
       data-aldo-paused={c.ref}
       aria-label={`${view.status}: ${c.title}`}
     >
-      <div className="-my-1 flex min-h-8 items-center gap-2 text-[12px] leading-[18px]">
+      <div className="flex items-start gap-2">
         <MoonIcon
           aria-hidden
-          className="size-4 shrink-0 text-warning-foreground"
+          className="mt-0.5 size-4 shrink-0 text-warning-foreground"
           strokeWidth={1.75}
         />
-        <span className="min-w-0 flex-1 font-semibold text-warning-foreground">{view.status}</span>
-        <DismissChatDecision decision={c.chatDecision} title={c.title} />
-        <span className="-me-1.5">
+        <h4 className="min-w-0 flex-1 line-clamp-2 break-words font-semibold text-[15px] leading-5">
+          {c.title}
+        </h4>
+        <div className="-me-1.5 -mt-1 flex shrink-0 items-center">
+          <DismissChatDecision decision={c.chatDecision} title={c.title} />
           <ThreadLink target={c.thread} className={ICON_BUTTON} label="Open the thread">
             <ArrowUpRightIcon className="size-4" strokeWidth={1.75} />
           </ThreadLink>
-        </span>
+        </div>
       </div>
-      <h4 className="line-clamp-2 break-words font-semibold text-[16px] leading-[22px] tracking-[-0.01em]">
-        {c.title}
-      </h4>
-      <p className="text-[14px] text-muted-foreground leading-5 dark:text-foreground/70">
-        {view.body}
-      </p>
       <ContinueButton conversation={c} blocked={stalled?.blocked} />
     </article>
   );

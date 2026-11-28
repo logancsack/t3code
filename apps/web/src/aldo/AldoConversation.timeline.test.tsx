@@ -49,7 +49,11 @@ vi.mock("./AldoLiveCard", () => ({
 }));
 vi.mock("./AldoPresence", () => ({ AldoPresence: () => null }));
 vi.mock("./AldoHomeInbox", () => ({
-  ThreadLink: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  ThreadLink: ({ children, label }: { children: ReactNode; label?: string }) => (
+    <a aria-label={label} href="#thread">
+      {children}
+    </a>
+  ),
   PendingForm: () => null,
 }));
 vi.mock("./AldoBrief", () => ({ DecisionIcon: () => null, confirmQuickChoice: async () => true }));
@@ -368,9 +372,7 @@ it("lists the links a thread's result ends with under its words, and leaves Aldo
     await import("./AldoArtifacts");
   });
   const card = container.querySelector("[data-aldo-update]")!;
-  const row = card.querySelector<HTMLAnchorElement>("details a")!;
-  expect(row.href).toBe("https://github.com/acme/shop/pull/7");
-  expect(card.querySelector("details")?.open).toBe(false);
+  expect(card.querySelector("details")).toBeNull();
   expect(card.querySelector("p")?.textContent).toBe("The checkout fix is live.");
   expect(container.textContent).not.toContain("Pull request: https://");
   expect(container.querySelector("p a[href='https://acme.example/docs']")?.textContent).toBe(
@@ -954,12 +956,13 @@ it.each(["checks-running", "deploying"] as const)(
       }));
     });
     expect(container.querySelector("[data-aldo-finished]")).toBeNull();
-    const details = container.querySelector('[data-aldo-update="guide-result"] details')!;
     expect(container.textContent).not.toContain("Checks 1 of 2");
-    expect(details.textContent).toContain("Current status");
-    expect(details.textContent).toContain("I’m checking the update before it goes live.");
+    expect(container.textContent).not.toContain("I’m checking the update before it goes live.");
+    expect(container.querySelector('[data-aldo-update="guide-result"]')?.textContent).toContain(
+      "I’ve prepared the guide.",
+    );
 
-    // The explicit older result envelope supplies the same replacement, without metadata.
+    // The explicit older result envelope stays short and plain too.
     await act(async () => {
       useAldoAssistant.setState((s) => ({ entries: [s.entries[0]!] }));
       message(
@@ -969,9 +972,10 @@ it.each(["checks-running", "deploying"] as const)(
       );
     });
     expect(container.querySelector("[data-aldo-finished]")).toBeNull();
-    expect(container.querySelector("[data-aldo-update] details")?.textContent).toContain(
-      "I’m checking the update before it goes live.",
+    expect(container.querySelector("[data-aldo-update]")?.textContent).toContain(
+      "I’ve prepared the guide.",
     );
+    expect(container.textContent).not.toContain("I’m checking the update before it goes live.");
   },
 );
 
@@ -1015,17 +1019,17 @@ it("retains a snoozed failure report when no replacement decision card is render
   expect(container.querySelector('[data-aldo-update="failure"]')).not.toBeNull();
 });
 
-it("keeps inline legacy report destinations clickable inside Details", async () => {
+it("renders legacy report summary cleanly without a Details expander", async () => {
   message(
     "Read the guide at https://example.com/guide.\n\nThread: https://aldo.computer/aldo-demo/work",
     1,
     "assistant",
   );
   await act(async () => root.render(<Page home={home()} />));
-  const details = container.querySelector("details")!;
-  expect(details.open).toBe(false);
-  expect(details.querySelector("a")?.getAttribute("href")).toBe("https://example.com/guide");
-  expect(details.querySelector("a")?.textContent).toBe("example.com");
+  expect(container.querySelector("details")).toBeNull();
+  expect(container.querySelector("[data-aldo-update]")?.textContent).toContain(
+    "I have an update on this work.",
+  );
 });
 
 it("keeps earlier failure attempts while the current report is represented by Retry", async () => {
@@ -1125,17 +1129,13 @@ it("keeps needs-you update evidence under the question instead of duplicating it
   const card = container.querySelector('[data-aldo-decision^="question:"]')!;
   expect(card.textContent).toContain("Which pages should I include?");
   expect(card.textContent).not.toContain("I need your answer.");
-  const details = card.querySelector("details")!;
-  expect(details.open).toBe(false);
-  expect(details.textContent).toContain("Saved the source notes.");
-  expect(details.textContent).toContain("The internal comparison is incomplete.");
-  expect(details.querySelector("a")?.getAttribute("href")).toBe(
-    "https://github.com/acme/guide/pull/7",
-  );
-  expect(card.textContent).toContain("Open the thread");
+  expect(card.querySelector("details")).toBeNull();
+  expect(card.textContent).not.toContain("Saved the source notes.");
+  expect(card.textContent).not.toContain("Open the thread");
+  expect(card.querySelector('a[aria-label="Open the thread"]')).not.toBeNull();
 });
 
-it("keeps a legacy failure's original notes and links in its single Retry card", async () => {
+it("keeps a legacy failure as a single Retry card without Details clutter", async () => {
   const target = { environmentId: "aldo-1", threadId: "t1" };
   const c = {
     ref: "failed",
@@ -1157,13 +1157,9 @@ it("keeps a legacy failure's original notes and links in its single Retry card",
   await act(async () => root.render(<Page home={read} />));
   expect(container.querySelector("[data-aldo-update]")).toBeNull();
   const card = container.querySelector('[data-aldo-decision^="failed:"]')!;
-  const details = card.querySelector("details")!;
-  expect(details.textContent).toContain("CI failed.");
-  expect(details.textContent).toContain("Saved the source notes.");
-  expect(details.textContent).toContain("The full comparison.");
-  expect(details.querySelector("a")?.getAttribute("href")).toBe(
-    "https://github.com/acme/guide/pull/7",
-  );
+  expect(card.querySelector("details")).toBeNull();
+  expect(card.textContent).toContain("Retry");
+  expect(card.textContent).not.toContain("Saved the source notes.");
 });
 
 it.each(["native", "turn-ask"] as const)(
@@ -1309,21 +1305,10 @@ it("keeps only the latest scheduled turn per thread inside the collapsed status 
   await act(async () => root.render(<Page home={home()} />));
   expect(container.querySelectorAll("[data-aldo-update]")).toHaveLength(0);
   expect(container.textContent).not.toContain("I have a follow-up scheduled");
-  const disclosure = [...container.querySelectorAll("button")].find(
-    (b) => b.textContent === "1 scheduled",
-  )!;
-  expect(disclosure.getAttribute("aria-expanded")).toBe("false");
-  await act(async () => disclosure.click());
-  // Scheduled turns without deliverables render as a compact one-line row, not a full card box.
-  expect(container.querySelectorAll("[data-aldo-update]")).toHaveLength(0);
-  expect(container.textContent).toContain("Waiting cards on Home must say exactly what’s needed");
-  await act(async () => disclosure.click());
-  expect(container.textContent).not.toContain(
-    "Waiting cards on Home must say exactly what’s needed",
-  );
+  expect(container.textContent).not.toContain("1 scheduled");
 });
 
-it("keeps scheduled deliverables and artifacts inside status without duplicating a shown file", async () => {
+it("keeps scheduled engineering updates off Home chat", async () => {
   const share = "/s/abcdefghijklmnop";
   useAldoAssistant.setState({
     entries: [1, 2, 3].map((minute) => ({
@@ -1351,23 +1336,5 @@ it("keeps scheduled deliverables and artifacts inside status without duplicating
   });
   await act(async () => root.render(<Page home={home()} />));
   expect(container.querySelectorAll("[data-aldo-update]")).toHaveLength(0);
-  expect(container.textContent).not.toContain("Saved draft");
-  expect(container.querySelector('a[href="https://example.com/preview"]')).toBeNull();
-  const disclosure = [...container.querySelectorAll("button")].find(
-    (b) => b.textContent === "1 scheduled",
-  )!;
-  await act(async () => {
-    disclosure.click();
-    await import("./AldoArtifacts");
-  });
-  expect(container.querySelectorAll("[data-aldo-update]")).toHaveLength(1);
-  expect(container.querySelector('[data-aldo-update="deliverable-3"]')).not.toBeNull();
-  expect(container.querySelector('a[href="https://example.com/preview"]')?.textContent).toContain(
-    "Open preview",
-  );
-  expect(container.textContent).toContain("Saved draft");
-  expect(container.textContent).not.toContain("Shared document");
-  expect(container.textContent).toContain("Open work");
-  await act(async () => disclosure.click());
-  expect(container.textContent).not.toContain("Saved draft");
+  expect(container.textContent).not.toContain("1 scheduled");
 });

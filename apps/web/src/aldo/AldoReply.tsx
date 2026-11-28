@@ -29,24 +29,24 @@ export function AldoReply(props: {
   const about = useAldoHomeFeed((s) =>
     target ? s.home?.conversations.find((c) => sameTarget(c.thread, target)) : undefined,
   );
-  const following = useAldoHomeFeed((s) =>
-    target &&
-    s.home?.pullRequests.some(
-      (pr) => sameTarget(pr.thread, target) && ["checks-running", "deploying"].includes(pr.stage),
-    )
-      ? "I’m checking the update before it goes live."
-      : undefined,
-  );
   const kept = withoutShownLinks(update?.summary ?? props.text, artifacts);
   const { text } = update ? linkRows(kept) : { text: kept };
   const links = update?.thread
     ? update.links
         .filter((l) => !technicalUpdateLink(l.url) && !artifactShows(l.url, artifacts))
-        .map((l) => ({
-          url: l.url,
-          title: l.label,
-          type: l.url.startsWith("/") ? "Link" : new URL(l.url).host.replace(/^www\./, ""),
-        }))
+        .map((l) => {
+          const isInternalShare =
+            l.url.startsWith("/s/") || /^https?:\/\/[^/]*aldo\.computer\/s\//i.test(l.url);
+          return {
+            url: l.url,
+            title: l.label,
+            type: isInternalShare
+              ? ""
+              : l.url.startsWith("/")
+                ? ""
+                : new URL(l.url).host.replace(/^www\./, ""),
+          };
+        })
     : [];
   // Home owns outstanding questions and their answer receipts. A task summary must not repeat them,
   // or revive an old “Needs you” label after the work has moved on.
@@ -71,7 +71,6 @@ export function AldoReply(props: {
           <AldoUpdateCard
             update={update}
             at={props.at}
-            following={following}
             title={update.title === "Work update" ? about?.title : undefined}
           />
         )
