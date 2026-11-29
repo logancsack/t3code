@@ -606,3 +606,28 @@ it("a changed decision refreshes without an approval receipt or a dead-end error
   expect(useAldoReceipts.getState().receipts).toHaveLength(0);
   expect(backend.toast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
 });
+
+it.each([
+  ["your model went silent", "Aldo stopped getting a response"],
+  ["this machine restarted", "Aldo’s computer restarted"],
+  ["this machine was paused", "Aldo’s computer paused and lost its connection"],
+])("explains a cutoff and what Retry does when %s", async (cause, expected) => {
+  const found = decisions.find((d) => d.kind === "failed")!;
+  if (found.kind !== "failed") throw new Error("Failed fixture missing");
+  const decision = {
+    ...found,
+    conversation: { ...found.conversation, summary: `Cut off before it finished: ${cause}.` },
+  };
+  await act(async () =>
+    root.render(
+      <DecisionCard decision={decision} now={Date.now()} open onOpen={() => {}} pick={null} />,
+    ),
+  );
+  expect(el.textContent).toContain(`${expected} before this attempt finished.`);
+  expect(el.textContent).toContain(
+    "Your conversation and files saved so far are still in this thread.",
+  );
+  expect(el.textContent).toContain("Retry asks Aldo to pick up where it stopped.");
+  expect(el.textContent).not.toContain("your model went silent");
+  expect(button("Retry")).toBeDefined();
+});
