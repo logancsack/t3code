@@ -309,8 +309,13 @@ function WordReaderView(props: {
                         }
                       >
                         {row.map((cell, c) => (
-                          <td key={c} className="px-2.5 py-1.5 align-top">
-                            {cell}
+                          <td
+                            key={c}
+                            colSpan={cell.colSpan}
+                            rowSpan={cell.rowSpan}
+                            className="border-r border-border/30 px-2.5 py-1.5 align-top last:border-r-0"
+                          >
+                            {cell.text}
                           </td>
                         ))}
                       </tr>
@@ -320,23 +325,44 @@ function WordReaderView(props: {
               </div>
             );
           }
+          const runContent = block.runs.map((run, r) =>
+            run.bold && run.italic ? (
+              <strong key={r}>
+                <em>{run.text}</em>
+              </strong>
+            ) : run.bold ? (
+              <strong key={r} className="font-semibold">
+                {run.text}
+              </strong>
+            ) : run.italic ? (
+              <em key={r}>{run.text}</em>
+            ) : (
+              <Fragment key={r}>{run.text}</Fragment>
+            ),
+          );
+          if (block.list) {
+            return (
+              <div
+                key={index}
+                className="flex items-start gap-2"
+                style={
+                  block.list.level > 0
+                    ? { paddingLeft: `${block.list.level * 1.25}rem` }
+                    : undefined
+                }
+              >
+                {block.list.marker ? (
+                  <span className="shrink-0 select-none font-medium tabular-nums text-muted-foreground">
+                    {block.list.marker}
+                  </span>
+                ) : null}
+                <p className="min-w-0 flex-1 break-words whitespace-pre-line">{runContent}</p>
+              </div>
+            );
+          }
           return (
             <p key={index} className="break-words whitespace-pre-line">
-              {block.runs.map((run, r) =>
-                run.bold && run.italic ? (
-                  <strong key={r}>
-                    <em>{run.text}</em>
-                  </strong>
-                ) : run.bold ? (
-                  <strong key={r} className="font-semibold">
-                    {run.text}
-                  </strong>
-                ) : run.italic ? (
-                  <em key={r}>{run.text}</em>
-                ) : (
-                  <Fragment key={r}>{run.text}</Fragment>
-                ),
-              )}
+              {runContent}
             </p>
           );
         })}

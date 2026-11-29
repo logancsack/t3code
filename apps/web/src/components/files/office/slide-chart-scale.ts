@@ -6,6 +6,11 @@ export type AxisScaleSpec = {
   readonly decimals: number;
 };
 
+export type SlideChartMetadata = {
+  readonly scales: ReadonlyMap<number, readonly AxisScaleSpec[]>;
+  readonly duplicateAxisTitles: ReadonlyMap<number, readonly string[]>;
+};
+
 const XML_ENTITY: Record<string, string> = {
   "&quot;": '"',
   "&apos;": "'",
@@ -15,7 +20,16 @@ const XML_ENTITY: Record<string, string> = {
 };
 
 function decodeXml(value: string): string {
-  return value.replace(/&(?:quot|apos|amp|lt|gt);/g, (entity) => XML_ENTITY[entity] ?? entity);
+  return value.replace(
+    /&(?:#x([0-9a-f]+)|#(\d+)|quot|apos|amp|lt|gt);/gi,
+    (entity, hex?: string, dec?: string) => {
+      if (hex || dec) {
+        const cp = Number.parseInt((hex ?? dec)!, hex ? 16 : 10);
+        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : entity;
+      }
+      return XML_ENTITY[entity.toLowerCase()] ?? entity;
+    },
+  );
 }
 
 /**
@@ -84,23 +98,43 @@ async function resolveSlideOrder(zip: JSZip): Promise<Map<string, number>> {
   return order;
 }
 
+function extractChartDuplicateAxisTitles(xml: string): string[] {
+  const beforePlot = xml.split(/<c:plotArea\b/i)[0] ?? "";
+  // Only charts without an explicit chart-level <c:title> suffer from @betteroffice/pptx
+  // hoisting a category/date axis <c:title> into the top chart-title slot.
+  if (/<c:title\b/i.test(beforePlot)) return [];
+  const titles: string[] = [];
+  const axes = xml.match(/<c:(?:catAx|dateAx)\b[\s\S]*?<\/c:(?:catAx|dateAx)>/gi) ?? [];
+  for (const axis of axes) {
+    const titleBlocks = axis.match(/<c:title\b[\s\S]*?<\/c:title>/gi) ?? [];
+    for (const block of titleBlocks) {
+      const text = [...block.matchAll(/<a:t\b[^>]*>([\s\S]*?)<\/a:t>/gi)]
+        .map((m) => decodeXml(m[1] ?? ""))
+        .join("")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (text && !titles.includes(text)) titles.push(text);
+    }
+  }
+  return titles;
+}
+
 /**
- * Reads chart value-axis scaling rules per presentation slide index (0-based) from a PPTX archive.
- * Used to correct `@betteroffice/pptx` axis ticks where trailing-comma formats (`$0,"k"`)
- * emit unscaled values with the suffix (`$300,000k` instead of `$300k`).
+ * Reads chart value-axis scaling rules and confirmed un-titled category-axis titles
+ * per presentation slide index (0-based) from a PPTX archive in a single unzip pass.
  */
-export async function extractSlideAxisScales(
-  bytes: Uint8Array,
-): Promise<ReadonlyMap<number, readonly AxisScaleSpec[]>> {
-  const result = new Map<number, AxisScaleSpec[]>();
+export async function extractSlideChartMetadata(bytes: Uint8Array): Promise<SlideChartMetadata> {
+  const scales = new Map<number, AxisScaleSpec[]>();
+  const duplicateAxisTitles = new Map<number, string[]>();
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes);
   } catch {
-    return result;
+    return { scales, duplicateAxisTitles };
   }
 
   const chartScales = new Map<string, AxisScaleSpec>();
+  const chartDupTitles = new Map<string, string[]>();
   const chartNames = Object.keys(zip.files).filter((name) =>
     /^ppt\/charts\/chart\d+\.xml$/i.test(name),
   );
@@ -108,18 +142,23 @@ export async function extractSlideAxisScales(
     const file = zip.file(name);
     if (!file) continue;
     const xml = await file.async("string").catch(() => "");
+    const lower = name.toLowerCase();
     const valAxes = xml.match(/<c:valAx\b[\s\S]*?<\/c:valAx>/g) ?? [];
     for (const axis of valAxes) {
       const fmt = /<c:numFmt\b[^>]*\bformatCode="([^"]+)"/.exec(axis)?.[1];
       if (!fmt) continue;
       const spec = parseAxisScale(fmt);
       if (spec) {
-        chartScales.set(name.toLowerCase(), spec);
+        chartScales.set(lower, spec);
         break;
       }
     }
+    const dupTitles = extractChartDuplicateAxisTitles(xml);
+    if (dupTitles.length > 0) chartDupTitles.set(lower, dupTitles);
   }
-  if (chartScales.size === 0) return result;
+  if (chartScales.size === 0 && chartDupTitles.size === 0) {
+    return { scales, duplicateAxisTitles };
+  }
 
   const slideOrder = await resolveSlideOrder(zip);
   const relNames = Object.keys(zip.files).filter((name) =>
@@ -134,16 +173,35 @@ export async function extractSlideAxisScales(
     const relFile = zip.file(relName);
     if (!relFile) continue;
     const xml = await relFile.async("string").catch(() => "");
-    const specs: AxisScaleSpec[] = [];
+    const slideSpecs: AxisScaleSpec[] = [];
+    const slideDups: string[] = [];
     for (const targetMatch of xml.matchAll(/\bTarget="([^"]*charts\/chart\d+\.xml)"/gi)) {
       const resolved = normalizePptTarget(targetMatch[1]!);
       const spec = chartScales.get(resolved);
-      if (spec) specs.push(spec);
+      if (spec) slideSpecs.push(spec);
+      const dups = chartDupTitles.get(resolved);
+      if (dups) {
+        for (const t of dups) {
+          if (!slideDups.includes(t)) slideDups.push(t);
+        }
+      }
     }
-    if (specs.length > 0) result.set(slideIndex, specs);
+    if (slideSpecs.length > 0) scales.set(slideIndex, slideSpecs);
+    if (slideDups.length > 0) duplicateAxisTitles.set(slideIndex, slideDups);
   }
 
-  return result;
+  return { scales, duplicateAxisTitles };
+}
+
+/**
+ * Reads chart value-axis scaling rules per presentation slide index (0-based) from a PPTX archive.
+ * Used to correct `@betteroffice/pptx` axis ticks where trailing-comma formats (`$0,"k"`)
+ * emit unscaled values with the suffix (`$300,000k` instead of `$300k`).
+ */
+export async function extractSlideAxisScales(
+  bytes: Uint8Array,
+): Promise<ReadonlyMap<number, readonly AxisScaleSpec[]>> {
+  return (await extractSlideChartMetadata(bytes)).scales;
 }
 
 const SUFFIXED_NUMBER = /^([+-]?\s*[$€£¥]?)\s*(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d+))?\s*([kKmMbB])$/;
@@ -258,9 +316,15 @@ function findValueAxisTickIndexes(
 
 /**
  * Removes duplicated category-axis titles that `@betteroffice/pptx` paints twice
- * (once at the top as a fallback chart title and again under the x-axis).
+ * (once at the top as a fallback chart title and again under the x-axis), restricted
+ * strictly to confirmed axis-title texts extracted from un-titled charts in OOXML.
  */
-function dedupeChartAxisTitles(primitives: SlidePrimitive[]): SlidePrimitive[] {
+function dedupeChartAxisTitles(
+  primitives: SlidePrimitive[],
+  confirmedAxisTitles: readonly string[] | undefined,
+): SlidePrimitive[] {
+  if (!confirmedAxisTitles || confirmedAxisTitles.length === 0) return primitives;
+  const allowed = new Set(confirmedAxisTitles);
   type LabelBox = { readonly idx: number; readonly text: string; readonly y: number };
   const boxes: LabelBox[] = [];
   for (let i = 0; i < primitives.length; i++) {
@@ -268,8 +332,8 @@ function dedupeChartAxisTitles(primitives: SlidePrimitive[]): SlidePrimitive[] {
     if (!child || child.kind !== "textBox" || child.lines.length !== 1) continue;
     const line = child.lines[0]!;
     if (line.runs.length !== 1) continue;
-    const text = line.runs[0]!.text.trim();
-    if (!text || text.length < 3 || /^[$€£¥+-]?\d/.test(text)) continue;
+    const text = line.runs[0]!.text.replace(/\s+/g, " ").trim();
+    if (!allowed.has(text)) continue;
     boxes.push({ idx: i, text, y: line.baseline });
   }
   const drop = new Set<number>();
@@ -282,8 +346,6 @@ function dedupeChartAxisTitles(primitives: SlidePrimitive[]): SlidePrimitive[] {
   for (const group of byText.values()) {
     if (group.length !== 2) continue;
     const [top, bottom] = [...group].sort((a, b) => a.y - b.y) as [LabelBox, LabelBox];
-    // When the exact same non-numeric label appears once near the top of the chart and once far below it,
-    // keep the lower axis title and drop the spurious top duplicate.
     if (bottom.y - top.y >= 40) drop.add(top.idx);
   }
   return drop.size === 0 ? primitives : primitives.filter((_, i) => !drop.has(i));
@@ -291,12 +353,14 @@ function dedupeChartAxisTitles(primitives: SlidePrimitive[]): SlidePrimitive[] {
 
 /**
  * Rewrites unscaled chart value-axis ticks (`$300,000k` -> `$300k`) in a slide's display list
- * when the slide's chart XML specifies trailing-comma scaling (`$0,"k"`), and drops duplicate chart titles.
+ * when the slide's chart XML specifies trailing-comma scaling (`$0,"k"`), and drops confirmed
+ * duplicate category-axis titles on un-titled charts.
  */
 export function applyChartAxisScales(
   list: SlideDisplayList,
   specs: readonly AxisScaleSpec[] | undefined,
   measure?: (text: string, font: string) => number,
+  confirmedDuplicateAxisTitles?: readonly string[],
 ): SlideDisplayList {
   let chartIdx = 0;
 
@@ -305,7 +369,7 @@ export function applyChartAxisScales(
       return { ...primitive, primitives: primitive.primitives.map(rewrite) };
     }
     if (primitive.kind !== "chart") return primitive;
-    const deduped = dedupeChartAxisTitles(primitive.primitives);
+    const deduped = dedupeChartAxisTitles(primitive.primitives, confirmedDuplicateAxisTitles);
     const spec = specs && specs.length > 0 ? (specs[chartIdx] ?? specs[0]) : undefined;
     chartIdx++;
     if (!spec) {
