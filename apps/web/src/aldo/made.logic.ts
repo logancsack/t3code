@@ -50,6 +50,7 @@ const KIND_BY_EXTENSION: Record<string, AldoMadeKind> = {
   rtf: "document",
   md: "document",
   txt: "document",
+  ics: "document",
   pages: "document",
   pptx: "deck",
   ppt: "deck",

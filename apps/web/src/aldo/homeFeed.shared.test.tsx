@@ -10,14 +10,21 @@ import type { AldoHome } from "./homeApi";
 
 const fetchHome = vi.hoisted(() => vi.fn());
 vi.mock("./homeApi", () => ({ fetchAldoHome: fetchHome }));
+const pullConversation = vi.hoisted(() => vi.fn());
 vi.mock("./assistantSession", () => ({
   noteAldoHiddenPrompts: vi.fn(),
-  pullAldoConversation: vi.fn(),
+  pullAldoConversation: pullConversation,
   useAldoAssistant: { subscribe: () => () => undefined },
 }));
+const directoryEnvs = vi.hoisted(() => ({ current: [] as unknown[] }));
+const directoryListeners = vi.hoisted(() => new Set<() => void>());
 vi.mock("./directory", () => ({
+  getAldoEnvironments: () => directoryEnvs.current,
   requestAldoDirectoryRefresh: vi.fn(),
-  subscribeAldoEnvironments: () => () => undefined,
+  subscribeAldoEnvironments: (listener: () => void) => {
+    directoryListeners.add(listener);
+    return () => directoryListeners.delete(listener);
+  },
 }));
 vi.mock("./walkthrough", () => ({ reconcileAldoWalkthrough: vi.fn() }));
 /** Whether this page is the one in use (focused, and used lately). */
@@ -105,6 +112,8 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   root = null;
   OtherTabs.channels = [];
+  directoryEnvs.current = [];
+  directoryListeners.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetModules();
@@ -191,4 +200,21 @@ it("pages whose reads overlap fall out of step: one begun after this one's puts 
   expect(fetchHome).toHaveBeenCalledTimes(3);
   await wait(5_000);
   expect(fetchHome).toHaveBeenCalledTimes(4);
+});
+
+it("forces an immediate Home read and conversation pull when a directory thread transitions from working to done", async () => {
+  directoryEnvs.current = [{ environmentId: "aldo-t", attention: { c: { state: "working" } } }];
+  for (const listener of directoryListeners) listener();
+  // Initial mount already fetched once; still well inside the 8-second throttle window.
+  expect(fetchHome).toHaveBeenCalledTimes(1);
+  expect(pullConversation).not.toHaveBeenCalled();
+
+  // Thread finishes in the directory: bypasses the 8s throttle and immediately refreshes Home + messages.
+  directoryEnvs.current = [{ environmentId: "aldo-t", attention: { c: { state: "done" } } }];
+  await act(async () => {
+    for (const listener of directoryListeners) listener();
+    await Promise.resolve();
+  });
+  expect(fetchHome).toHaveBeenCalledTimes(2);
+  expect(pullConversation).toHaveBeenCalledTimes(1);
 });

@@ -145,17 +145,41 @@ it("fits a table to the conversation: whole words and figures, numbers to the ri
   expect(table.classList).not.toContain("table-fixed");
   expect(table.outerHTML).not.toContain("truncate");
   expect(table.parentElement!.classList).toContain("overflow-x-auto");
-  expect(table.querySelectorAll("th")).toHaveLength(4);
+  expect(table.querySelectorAll("th")).toHaveLength(6);
   expect(table.querySelectorAll("tbody tr")).toHaveLength(8);
   const [thread, , tokens] = table.querySelectorAll("tbody tr:first-child td");
-  expect(thread!.classList).toContain("break-words");
+  expect(thread!.classList).toContain("whitespace-nowrap");
   expect(tokens!.classList).toContain("text-right");
   expect(tokens!.classList).toContain("whitespace-nowrap");
   expect(tokens!.classList).toContain("tabular-nums");
-  expect(container.textContent).toContain("All 6 columns · 9 rows");
+  expect(container.textContent).toContain("All 9 rows");
+  // Wider than 6 columns shows the column count footer too.
+  await render([
+    {
+      ...TABLE,
+      columns: ["Thread", "Model", "Tokens", "Machine", "Total", "When", "Region"],
+      rows: TABLE.rows.map((r) => [...r, "US"]),
+    },
+  ]);
+  expect(container.textContent).toContain("All 7 columns · 9 rows");
   // A small one shows whole, and says nothing's left out.
   await render([{ ...TABLE, columns: ["Thread", "Total"], rows: [["Fix", "$4"]] }]);
   expect(container.textContent).not.toContain("All");
+});
+
+it("renders external web citations as compact source chips while keeping pull requests in deliverable rows", async () => {
+  const sources: AldoLinkRow[] = [
+    { url: "https://www.bls.gov/cpi", title: "bls.gov", type: "bls.gov" },
+    { url: "https://www.ons.gov.uk/cpi", title: "UK CPI release", type: "ons.gov.uk" },
+  ];
+  await render([TABLE], sources);
+  const chips = container.querySelector("[data-aldo-sources]");
+  expect(chips).not.toBeNull();
+  const anchors = [...chips!.querySelectorAll("a")];
+  expect(anchors).toHaveLength(2);
+  // Avoid duplicate domain when title === type; show host when title differs.
+  expect(anchors[0]!.textContent).toBe("bls.gov");
+  expect(anchors[1]!.textContent).toBe("UK CPI releaseons.gov.uk");
 });
 
 it("opens a listed table full screen, with its data to save", async () => {
@@ -455,4 +479,33 @@ it("renders direct Home choices as tappable buttons that send once and collapse 
   expect(container.querySelector("[data-aldo-choices-receipt]")?.textContent).toContain(
     "Keep cash spend at $0",
   );
+});
+
+it("renders external web citations as compact source chips without redundant Link tags while keeping PR and preview links in deliverable rows", async () => {
+  await render(
+    [],
+    [
+      {
+        url: "https://github.com/logancsack/aldo/pull/810",
+        title: "Fix #810",
+        type: "Pull request",
+      },
+      { url: "https://aldo.computer/preview/abc/3000", title: "Live app", type: "aldo.computer" },
+      { url: "https://www.bls.gov/cpi/", title: "bls.gov", type: "Link" },
+      {
+        url: "https://www.ons.gov.uk/economy/inflation",
+        title: "UK CPI release",
+        type: "ons.gov.uk",
+      },
+    ],
+  );
+  const rowsText = [...container.querySelectorAll("ul:not([data-aldo-sources]) a")]
+    .map((a) => a.textContent)
+    .join(" ");
+  expect(rowsText).toContain("Fix #810");
+  expect(rowsText).toContain("Live app");
+  const chips = [...container.querySelectorAll("[data-aldo-sources] a")].map((a) =>
+    a.textContent?.trim(),
+  );
+  expect(chips).toEqual(["bls.gov", "UK CPI releaseons.gov.uk"]);
 });

@@ -10,9 +10,15 @@ vi.mock("./assistantSession", () => ({
   pullAldoConversation: vi.fn(),
   useAldoAssistant: {},
 }));
+const getEnvironments = vi.hoisted(() => vi.fn<() => unknown[] | null>(() => null));
+const envListeners = vi.hoisted(() => new Set<() => void>());
 vi.mock("./directory", () => ({
+  getAldoEnvironments: getEnvironments,
   requestAldoDirectoryRefresh: vi.fn(),
-  subscribeAldoEnvironments: vi.fn(),
+  subscribeAldoEnvironments: vi.fn((listener: () => void) => {
+    envListeners.add(listener);
+    return () => envListeners.delete(listener);
+  }),
 }));
 vi.mock("./walkthrough", () => ({ reconcileAldoWalkthrough: vi.fn() }));
 vi.mock("./pageUse", () => ({ aldoPageInUseNow: () => true }));

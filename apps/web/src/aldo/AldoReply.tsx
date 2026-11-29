@@ -1,4 +1,7 @@
+import { CheckIcon, CopyIcon } from "lucide-react";
 import { lazy, Suspense } from "react";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { cn } from "../lib/utils";
 import { AldoUpdateCard } from "./AldoUpdateCard";
 import {
   currentDecisionReport,
@@ -11,6 +14,7 @@ import { linkRuns, type AldoOpenTarget } from "./assistant.logic";
 import { useAldoAssistant } from "./assistantSession";
 import { sameTarget } from "./home.logic";
 import { useAldoHomeFeed } from "./homeFeed";
+import { FOCUS } from "./surface";
 
 /** What a reply shows under its words: loaded once one does, off the first screen. */
 const AldoArtifacts = lazy(() => import("./AldoArtifacts"));
@@ -24,6 +28,7 @@ export function AldoReply(props: {
   readonly decisionThreads?: ReadonlyArray<AldoOpenTarget> | undefined;
   readonly answeredWith?: string | undefined;
 }) {
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
   const artifacts = props.artifacts ?? [];
   const update = props.update ?? legacyHomeUpdate(props.text);
   const target = update?.thread;
@@ -76,23 +81,49 @@ export function AldoReply(props: {
           />
         )
       ) : text ? (
-        <p className="max-w-[88%] self-start whitespace-pre-wrap wrap-anywhere rounded-[20px] border border-foreground/[0.07] bg-card px-4 py-2 text-[16px] leading-6 sm:max-w-[80%] sm:text-[15px] dark:border-white/[0.08] dark:bg-white/[0.045]">
-          {linkRuns(text).map((run) =>
-            run.href ? (
-              <a
-                key={run.at}
-                href={run.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline decoration-foreground/25 underline-offset-4 hover:decoration-foreground"
-              >
-                {run.text}
-              </a>
-            ) : (
-              run.text
-            ),
-          )}
-        </p>
+        <div className="group/reply flex max-w-[92%] flex-col items-start gap-1 self-start sm:max-w-[85%]">
+          <p className="w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] border border-foreground/[0.07] bg-card px-4 py-2 text-[16px] leading-6 sm:text-[15px] dark:border-white/[0.08] dark:bg-white/[0.045]">
+            {linkRuns(text).map((run) =>
+              run.href ? (
+                <a
+                  key={run.at}
+                  href={run.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-foreground/25 underline-offset-4 hover:decoration-foreground"
+                >
+                  {run.text}
+                </a>
+              ) : (
+                run.text
+              ),
+            )}
+          </p>
+          {text.length >= 40 ? (
+            <button
+              type="button"
+              data-aldo-copy-reply=""
+              aria-label={isCopied ? "Copied reply" : "Copy reply"}
+              onClick={() => copyToClipboard(text)}
+              className={cn(
+                FOCUS,
+                "ms-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-[12px] text-muted-foreground opacity-80 transition-opacity hover:text-foreground hover:opacity-100 pointer-coarse:min-h-10 sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover/reply:opacity-100",
+              )}
+            >
+              {isCopied ? (
+                <>
+                  <CheckIcon aria-hidden className="size-3.5 text-foreground" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <CopyIcon aria-hidden className="size-3.5" />
+                  Copy
+                </>
+              )}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {artifacts.length || links.length ? (
         <Suspense fallback={null}>

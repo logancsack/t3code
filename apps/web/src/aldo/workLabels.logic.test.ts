@@ -129,4 +129,31 @@ describe("commands", () => {
       "Made clean.png",
     );
   });
+
+  it("uses plain command descriptions and everyday verbs instead of generic command labels", () => {
+    expect(
+      aldoWorkWords.step(
+        {
+          ...ran("python3 -c 'import openpyxl; print(1)'"),
+          toolData: {
+            tool: "Bash",
+            state: {
+              status: "running",
+              input: {
+                command: "python3 -c 'import openpyxl; print(1)'",
+                description: "Verify workbook formulas and totals",
+              },
+            },
+          },
+        } as WorkLogEntry,
+        true,
+      ),
+    ).toBe("Verify workbook formulas and totals");
+    expect(aldoWorkWords.step(ran("bash -lc 'python3 -c \"import openpyxl\"'"), true)).toBe(
+      "Building the spreadsheet",
+    );
+    expect(aldoWorkWords.step(ran("pdftoppm -png memo.pdf page"), true)).toBe(
+      "Checking the document layout",
+    );
+  });
 });

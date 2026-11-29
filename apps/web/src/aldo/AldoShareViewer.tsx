@@ -13,10 +13,12 @@ import {
   ExternalLinkIcon,
   FileIcon,
   FileSpreadsheetIcon,
+  FileTextIcon,
   GlobeIcon,
   LinkIcon,
   PinIcon,
   PinOffIcon,
+  PresentationIcon,
   XIcon,
 } from "lucide-react";
 import { lazy, Suspense, useState, type ReactNode } from "react";
@@ -47,6 +49,8 @@ import { pinAldoShare } from "./workspaceApi";
 
 const AldoCsvViewer = lazy(() => import("./AldoCsvViewer"));
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
@@ -102,14 +106,15 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
   const listed = open.share;
   const type = open.contentType.split(";")[0]!.trim().toLowerCase();
   const csv = type === "text/csv";
-  const xlsx = type === XLSX_TYPE;
-  const spreadsheet = csv || xlsx;
+  const officeKind: "xlsx" | "docx" | "pptx" | null =
+    type === XLSX_TYPE ? "xlsx" : type === DOCX_TYPE ? "docx" : type === PPTX_TYPE ? "pptx" : null;
+  const selfLoading = csv || officeKind !== null;
   // Chrome on Android has no PDF viewer for a frame: the PDF opens in a new tab instead.
   const pdfOutside =
     type === "application/pdf" &&
     !canShowPdfInFrame(typeof navigator === "undefined" ? undefined : navigator);
-  // Players and Aldo's own spreadsheet viewers draw their own loading state.
-  const [loaded, setLoaded] = useState(type.startsWith("audio/") || pdfOutside || spreadsheet);
+  // Players and Aldo's own spreadsheet/Office viewers draw their own loading state.
+  const [loaded, setLoaded] = useState(type.startsWith("audio/") || pdfOutside || selfLoading);
   const [pinning, setPinning] = useState(false);
   const [question, setQuestion] = useState("");
   const { copyToClipboard, isCopied } = useCopyToClipboard();
@@ -146,7 +151,16 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
     if (pathname !== "/") void navigate({ to: "/" });
   };
   const liveCall = useAldoAssistant((s) => s.phase !== "idle" && s.phase !== "error");
-  const Icon = spreadsheet ? FileSpreadsheetIcon : page ? GlobeIcon : FileIcon;
+  const Icon =
+    csv || officeKind === "xlsx"
+      ? FileSpreadsheetIcon
+      : officeKind === "docx"
+        ? FileTextIcon
+        : officeKind === "pptx"
+          ? PresentationIcon
+          : page
+            ? GlobeIcon
+            : FileIcon;
   return (
     <Sheet
       modal={!liveCall}
@@ -221,11 +235,11 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
             >
               <AldoCsvViewer src={shareSrc} name={open.title} sizeBytes={sizeBytes} />
             </Suspense>
-          ) : xlsx ? (
+          ) : officeKind !== null ? (
             <OfficeFilePreview
               src={shareSrc}
               name={open.title}
-              kind="xlsx"
+              kind={officeKind}
               {...(sizeBytes === undefined ? {} : { sizeBytes })}
             />
           ) : type.startsWith("image/") && !page ? (
@@ -292,7 +306,11 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
               type="text"
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
-              placeholder={`Ask Aldo about ${open.title}…`}
+              placeholder={
+                open.title.length > 26
+                  ? "Ask Aldo about this file…"
+                  : `Ask Aldo about ${open.title}…`
+              }
               aria-label={`Ask Aldo about ${open.title}`}
               className="h-10 min-w-0 flex-1 rounded-full border border-foreground/[0.10] bg-card px-4 text-[16px] text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-foreground/25 sm:text-[15px] dark:border-white/[0.12] dark:bg-white/[0.06] dark:focus:border-white/25"
             />
