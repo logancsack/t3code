@@ -5,6 +5,7 @@ import {
   type GridMeta,
   type WorkbookHandle,
 } from "@betteroffice/xlsx";
+import type { CellRange } from "@betteroffice/xlsx/headless";
 import { attempt } from "./sheet-cells";
 import { frozenSize } from "./sheet-paint";
 import type { SheetViewport } from "./sheet-protocol";
@@ -95,6 +96,166 @@ export function withoutGridlines(frame: Frame): Frame {
       ...tile,
       list: { ...tile.list, commands: tile.list.commands.filter((command) => !gridline(command)) },
     })),
+  };
+}
+
+const EPS = 1.5;
+
+function colAt(grid: GridMeta, pos: number): number {
+  return grid.colIndices?.[pos] ?? grid.startCol + pos;
+}
+
+function rowAt(grid: GridMeta, pos: number): number {
+  return grid.rowIndices?.[pos] ?? grid.startRow + pos;
+}
+
+/**
+ * Expands anchor-cell backgrounds and text clips across merged ranges (`A1:E1`, `A2:E2`, etc.)
+ * and hides internal gridlines inside merged areas so titles and wrapped notes don't clip at
+ * column or frozen-pane edges.
+ */
+export function expandMergedCells(frame: Frame, merges: readonly CellRange[]): Frame {
+  if (merges.length === 0) return frame;
+  const multi = merges.filter((m) => m.right > m.left || m.bottom > m.top);
+  if (multi.length === 0) return frame;
+
+  return {
+    ...frame,
+    tiles: frame.tiles.map((tile): Tile => {
+      const grid = tile.list.grid;
+      if (!grid) return tile;
+      const colCount = Math.max(0, grid.colOffsets.length - 1);
+      const rowCount = Math.max(0, grid.rowOffsets.length - 1);
+      if (colCount === 0 || rowCount === 0) return tile;
+
+      type ResolvedMerge = {
+        x0: number;
+        y0: number;
+        w0: number;
+        h0: number;
+        mw: number;
+        mh: number;
+      };
+      const resolved: ResolvedMerge[] = [];
+      for (const m of multi) {
+        let p0 = -1;
+        let p1 = -1;
+        for (let p = 0; p < colCount; p++) {
+          const c = colAt(grid, p);
+          if (c === m.left && p0 === -1) p0 = p;
+          if (c >= m.left && c <= m.right) p1 = p;
+        }
+        let q0 = -1;
+        let q1 = -1;
+        for (let q = 0; q < rowCount; q++) {
+          const r = rowAt(grid, q);
+          if (r === m.top && q0 === -1) q0 = q;
+          if (r >= m.top && r <= m.bottom) q1 = q;
+        }
+        if (p0 === -1 || q0 === -1 || (p1 <= p0 && q1 <= q0)) continue;
+        const x0 = grid.colOffsets[p0]!;
+        const y0 = grid.rowOffsets[q0]!;
+        const w0 = grid.colOffsets[p0 + 1]! - x0;
+        const h0 = grid.rowOffsets[q0 + 1]! - y0;
+        const mw = grid.colOffsets[p1 + 1]! - x0;
+        const mh = grid.rowOffsets[q1 + 1]! - y0;
+        if (mw > w0 + EPS || mh > h0 + EPS) {
+          resolved.push({ x0, y0, w0, h0, mw, mh });
+        }
+      }
+      if (resolved.length === 0) return tile;
+
+      const matchAnchor = (x: number, y: number, w: number, h: number) =>
+        resolved.find(
+          (m) =>
+            Math.abs(x - m.x0) < EPS &&
+            Math.abs(y - m.y0) < EPS &&
+            Math.abs(w - m.w0) < EPS &&
+            Math.abs(h - m.h0) < EPS,
+        );
+
+      const insideMergeNonAnchor = (x: number, y: number, w: number, h: number) =>
+        resolved.some(
+          (m) =>
+            x >= m.x0 - EPS &&
+            y >= m.y0 - EPS &&
+            x + w <= m.x0 + m.mw + EPS &&
+            y + h <= m.y0 + m.mh + EPS &&
+            !(Math.abs(x - m.x0) < EPS && Math.abs(y - m.y0) < EPS),
+        );
+
+      type DrawCommand = DisplayList["commands"][number];
+      const commands: DrawCommand[] = tile.list.commands.flatMap((command): DrawCommand[] => {
+        if (command.op === "fillRect") {
+          const anchor = matchAnchor(command.x, command.y, command.w, command.h);
+          if (anchor) return [{ ...command, w: anchor.mw, h: anchor.mh }];
+          // Avoid painting empty white non-anchor cells over an expanded merged fill.
+          if (
+            (command.color === "#ffffff" || command.color === "#fff") &&
+            insideMergeNonAnchor(command.x, command.y, command.w, command.h)
+          ) {
+            return [];
+          }
+          return [command];
+        }
+        if (command.op === "line" && gridline(command)) {
+          const xMin = Math.min(command.x1, command.x2);
+          const xMax = Math.max(command.x1, command.x2);
+          const yMin = Math.min(command.y1, command.y2);
+          const yMax = Math.max(command.y1, command.y2);
+          const strictlyInside = resolved.some((m) => {
+            const vertical = Math.abs(xMax - xMin) < EPS;
+            const horizontal = Math.abs(yMax - yMin) < EPS;
+            if (vertical) {
+              return (
+                xMin > m.x0 + EPS &&
+                xMax < m.x0 + m.mw - EPS &&
+                yMin >= m.y0 - EPS &&
+                yMax <= m.y0 + m.mh + EPS
+              );
+            }
+            if (horizontal) {
+              return (
+                yMin > m.y0 + EPS &&
+                yMax < m.y0 + m.mh - EPS &&
+                xMin >= m.x0 - EPS &&
+                xMax <= m.x0 + m.mw + EPS
+              );
+            }
+            return false;
+          });
+          if (strictlyInside) return [];
+          return [command];
+        }
+        if (command.op === "text" && command.clip) {
+          const anchor = matchAnchor(
+            command.clip.x,
+            command.clip.y,
+            command.clip.w,
+            command.clip.h,
+          );
+          if (anchor) {
+            return [
+              {
+                ...command,
+                clip: { ...command.clip, w: anchor.mw, h: anchor.mh },
+                ...(command.wrap
+                  ? {
+                      wrap: {
+                        ...command.wrap,
+                        width: Math.max(command.wrap.width, anchor.mw - 4),
+                      },
+                    }
+                  : {}),
+              },
+            ];
+          }
+        }
+        return [command];
+      });
+
+      return { ...tile, list: { ...tile.list, commands } };
+    }),
   };
 }
 

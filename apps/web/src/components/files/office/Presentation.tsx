@@ -1,7 +1,7 @@
 /* oxlint-disable react/no-unstable-nested-components -- These callbacks return overlays, and are invoked as render functions. */
 import { msg, T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, MinusIcon, PlusIcon } from "lucide-react";
 import {
   FileSurfaceAction,
   FileSurfaceLoading,
@@ -23,6 +23,7 @@ export default function Presentation(props: {
   const gt = useGT();
   const [opened, setOpened] = useState<Opened>();
   const [page, setPage] = useState(0);
+  const [zoom, setZoom] = useState(1);
   const [failed, setFailed] = useState<Record<number, boolean>>({});
   const scroll = useRef<((index: number, y?: number) => void) | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Open and paint slides through a worker whose requests and lifetime belong to this presentation.
@@ -101,6 +102,13 @@ export default function Presentation(props: {
     setPage(index);
     scroll.current?.(index);
   };
+  const zoomSteps = [1, 1.4, 1.8, 2.25] as const;
+  const stepZoom = (delta: 1 | -1) =>
+    setZoom((current) => {
+      const idx = zoomSteps.findIndex((s) => Math.abs(s - current) < 0.05);
+      const nextIdx = Math.min(zoomSteps.length - 1, Math.max(0, (idx === -1 ? 0 : idx) + delta));
+      return zoomSteps[nextIdx]!;
+    });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className={FILE_SURFACE_SUBHEADER_CLASS}>
@@ -117,6 +125,30 @@ export default function Presentation(props: {
             count: String(opened.slides.length),
           })}
         </span>
+        <div className="flex items-center gap-0.5" data-office-zoom-controls="">
+          <FileSurfaceAction
+            label={gt("Zoom out")}
+            disabled={zoom <= 1}
+            onPress={() => stepZoom(-1)}
+          >
+            <MinusIcon className="size-3.5" />
+          </FileSurfaceAction>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => (z > 1 ? 1 : 1.8))}
+            className="min-w-10 rounded px-1 py-0.5 text-center text-xs tabular-nums text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+            aria-label={zoom === 1 ? gt("Zoom in for reading") : gt("Reset zoom to fit")}
+          >
+            {zoom === 1 ? gt("Fit") : `${Math.round(zoom * 100)}%`}
+          </button>
+          <FileSurfaceAction
+            label={gt("Zoom in")}
+            disabled={zoom >= 2.25}
+            onPress={() => stepZoom(1)}
+          >
+            <PlusIcon className="size-3.5" />
+          </FileSurfaceAction>
+        </div>
         <FileSurfaceAction
           label={gt("Next slide")}
           disabled={page + 1 === opened.slides.length}
@@ -129,6 +161,8 @@ export default function Presentation(props: {
         pages={opened.slides}
         paint={opened.paint}
         kind="slide"
+        zoom={zoom}
+        onToggleZoom={() => setZoom((z) => (z > 1 ? 1 : 1.8))}
         scrollRef={scroll}
         onPageChange={setPage}
         onError={onError}

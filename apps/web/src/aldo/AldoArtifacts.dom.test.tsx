@@ -473,12 +473,56 @@ it("renders direct Home choices as tappable buttons that send once and collapse 
   await act(async () => buttons[0]!.click());
   expect(sent).toEqual(["We have to stay at $0."]);
 
-  // Once the user's answer follows in the timeline, unselected choices collapse into a compact receipt.
+  // Once the user's answer follows in the timeline, unselected choices collapse into a compact receipt with question + choice.
   await render([choices], [], "We have to stay at $0.");
   expect(container.querySelectorAll("[data-aldo-direct-choice]")).toHaveLength(0);
-  expect(container.querySelector("[data-aldo-choices-receipt]")?.textContent).toContain(
-    "Keep cash spend at $0",
+  const receipt = container.querySelector("[data-aldo-choices-receipt]")?.textContent ?? "";
+  expect(receipt).toContain("Software budget");
+  expect(receipt).toContain("Keep cash spend at $0");
+});
+
+it("places /p/ live preview rows above screenshot tiles and renders mobile stacked cards for 4+ column tables", async () => {
+  await render(
+    [
+      {
+        kind: "file",
+        url: "/s/shot0000000000000001",
+        title: "Desktop screenshot",
+        contentType: "image/png",
+      },
+      {
+        kind: "file",
+        url: "/s/shot0000000000000002",
+        title: "Phone screenshot",
+        contentType: "image/png",
+      },
+    ],
+    [
+      {
+        url: "https://aldo.computer/p/ytreyaaa2b/8765/",
+        title: "Open running preview",
+        type: "Preview",
+      },
+    ],
   );
+  const rootEl = container.querySelector("[data-aldo-artifacts]")!;
+  const children = [...rootEl.children];
+  expect(children[0]?.tagName).toBe("UL");
+  expect(children[0]?.textContent).toContain("Open running preview");
+  expect(container.querySelectorAll("[data-aldo-image-placeholder]")).toHaveLength(2);
+
+  await render([
+    {
+      kind: "table",
+      title: "Latest inflation",
+      columns: ["Series", "Period", "YoY", "MoM"],
+      rows: [["US PCE", "Sept 2026", "+3.8%", "+0.3%"]],
+    },
+  ]);
+  const mobile = container.querySelector("[data-aldo-table-mobile]");
+  expect(mobile?.textContent).toContain("US PCE");
+  expect(mobile?.textContent).toContain("+3.8%");
+  expect(mobile?.textContent).toContain("+0.3%");
 });
 
 it("renders external web citations as compact source chips without redundant Link tags while keeping PR and preview links in deliverable rows", async () => {

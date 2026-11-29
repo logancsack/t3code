@@ -43,14 +43,19 @@ export function AldoReply(props: {
         .map((l) => {
           const isInternalShare =
             l.url.startsWith("/s/") || /^https?:\/\/[^/]*aldo\.computer\/s\//i.test(l.url);
+          const isLivePreview =
+            /^\/p\/[a-z0-9]+\//i.test(l.url) ||
+            /^https?:\/\/[^/]*aldo\.computer\/p\/[a-z0-9]+\//i.test(l.url);
           return {
             url: l.url,
             title: l.label,
-            type: isInternalShare
-              ? ""
-              : l.url.startsWith("/")
+            type: isLivePreview
+              ? "Preview"
+              : isInternalShare
                 ? ""
-                : new URL(l.url).host.replace(/^www\./, ""),
+                : l.url.startsWith("/")
+                  ? ""
+                  : new URL(l.url).host.replace(/^www\./, ""),
           };
         })
     : [];
@@ -77,7 +82,7 @@ export function AldoReply(props: {
           <AldoUpdateCard
             update={update}
             at={props.at}
-            title={update.title === "Work update" ? about?.title : undefined}
+            title={update.title === "Work update" ? about?.title : update.title || about?.title}
           />
         )
       ) : text ? (

@@ -45,7 +45,7 @@ describe("Aldo presence header", () => {
       "2 need you · 1 working",
     );
     expect(presenceLine({ ...quiet, moved: 3, working: [job] })).toMatchObject({
-      text: "Close September",
+      text: "Working · Close September",
       dot: null,
     });
   });
@@ -56,7 +56,7 @@ describe("Aldo presence header", () => {
       dot: null,
     });
     expect(presenceLine({ ...quiet, working: [job] })).toMatchObject({
-      text: "Close September",
+      text: "Working · Close September",
       dot: null,
     });
   });

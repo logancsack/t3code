@@ -1,10 +1,15 @@
 /* oxlint-disable react/no-array-index-key -- Text spans retain their order within an immutable page. */
 /* oxlint-disable react/no-unstable-nested-components -- These callbacks return overlays, and are invoked as render functions. */
 import { Tooltip, TooltipTrigger, TooltipPopup } from "~/components/ui/tooltip";
-import { msg } from "gt-react";
+import { msg, useGT } from "gt-react";
+import { MinusIcon, PlusIcon } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { m } from "~/i18n/messages";
-import { FileSurfaceLoading } from "../fileSurfaceChrome";
+import {
+  FileSurfaceAction,
+  FileSurfaceLoading,
+  FILE_SURFACE_SUBHEADER_CLASS,
+} from "../fileSurfaceChrome";
 import { OfficePages, type PaintPage } from "./OfficePages";
 import { rasterize } from "./vector-pictures";
 import { createWorkerClient } from "./worker-rpc";
@@ -29,7 +34,9 @@ export default function WordDocument(props: {
   onError: (cause: unknown) => void;
 }) {
   const { onError, bytes, onDetails } = props;
+  const gt = useGT();
   const [opened, setOpened] = useState<Opened>();
+  const [zoom, setZoom] = useState(1);
   const scroll = useRef<((index: number, y?: number) => void) | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Own the document worker and cancel its layout and painting requests when the document changes or unmounts.
   useEffect(() => {
@@ -128,22 +135,62 @@ export default function WordDocument(props: {
       })
       .catch(onError);
   };
+  const zoomSteps = [1, 1.4, 1.8, 2.25] as const;
+  const stepZoom = (delta: 1 | -1) =>
+    setZoom((current) => {
+      const idx = zoomSteps.findIndex((s) => Math.abs(s - current) < 0.05);
+      const nextIdx = Math.min(zoomSteps.length - 1, Math.max(0, (idx === -1 ? 0 : idx) + delta));
+      return zoomSteps[nextIdx]!;
+    });
   return (
-    <OfficePages
-      pages={opened.pages}
-      paint={opened.paint}
-      kind="page"
-      scrollRef={scroll}
-      onError={onError}
-      overlay={(index) => (
-        <WordTextLayer
-          engine={opened.engine}
-          index={index}
-          page={opened.pages[index]}
-          follow={follow}
-        />
-      )}
-    />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className={FILE_SURFACE_SUBHEADER_CLASS}>
+        <span className="flex-1 text-xs text-muted-foreground">
+          {zoom === 1 ? gt("Fit to width") : `${Math.round(zoom * 100)}%`}
+        </span>
+        <div className="flex items-center gap-0.5" data-office-zoom-controls="">
+          <FileSurfaceAction
+            label={gt("Zoom out")}
+            disabled={zoom <= 1}
+            onPress={() => stepZoom(-1)}
+          >
+            <MinusIcon className="size-3.5" />
+          </FileSurfaceAction>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => (z > 1 ? 1 : 1.8))}
+            className="min-w-11 rounded px-1.5 py-0.5 text-center text-xs tabular-nums text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+            aria-label={zoom === 1 ? gt("Zoom in for reading") : gt("Reset zoom to fit")}
+          >
+            {zoom === 1 ? gt("Fit") : `${Math.round(zoom * 100)}%`}
+          </button>
+          <FileSurfaceAction
+            label={gt("Zoom in")}
+            disabled={zoom >= 2.25}
+            onPress={() => stepZoom(1)}
+          >
+            <PlusIcon className="size-3.5" />
+          </FileSurfaceAction>
+        </div>
+      </div>
+      <OfficePages
+        pages={opened.pages}
+        paint={opened.paint}
+        kind="page"
+        zoom={zoom}
+        onToggleZoom={() => setZoom((z) => (z > 1 ? 1 : 1.8))}
+        scrollRef={scroll}
+        onError={onError}
+        overlay={(index) => (
+          <WordTextLayer
+            engine={opened.engine}
+            index={index}
+            page={opened.pages[index]}
+            follow={follow}
+          />
+        )}
+      />
+    </div>
   );
 }
 

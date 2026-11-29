@@ -10,6 +10,11 @@ import {
   type SlidePrimitive,
 } from "@betteroffice/pptx";
 import { slideFonts } from "./slide-fonts";
+import {
+  applyChartAxisScales,
+  extractSlideAxisScales,
+  type AxisScaleSpec,
+} from "./slide-chart-scale";
 import type { SlideMethods, SlidePainted, SlideSummary } from "./slide-protocol";
 import { maxImageSide, type VectorBitmap, type VectorRequest } from "./vector-pictures";
 import { deckText } from "./slide-text";
@@ -76,9 +81,9 @@ serveWorker<SlideMethods>({
     const text = deckText(bytes, snapshot);
     const fonts = slideFonts(handle, workerFonts());
 
-    await fonts.load(text);
+    const [axisScales] = await Promise.all([extractSlideAxisScales(bytes), fonts.load(text)]);
 
-    state.deck = createDeck(handle, fonts.layout);
+    state.deck = createDeck(handle, fonts.layout, axisScales);
 
     const size = {
       width: snapshot.widthEmu / emuPerPixel,
@@ -118,6 +123,7 @@ function workerFonts() {
 function createDeck(
   handle: PresentationHandle,
   layout: (index: number) => Promise<SlideDisplayList>,
+  axisScales: ReadonlyMap<number, readonly AxisScaleSpec[]>,
 ) {
   // A frame depends on the slide alone, so a new scale or pixel ratio paints the frame laid out before.
   const frames = new Map<number, Promise<SlideDisplayList | undefined>>();
@@ -258,7 +264,18 @@ function createDeck(
 
       const primitives: SlidePrimitive[] = [];
       for (const primitive of laid.primitives) primitives.push(await tileScale(primitive));
-      const scaled = { ...laid, primitives };
+      const measureAxis = (text: string, font: string) => {
+        context.save();
+        context.font = font;
+        const w = context.measureText(text).width;
+        context.restore();
+        return w;
+      };
+      const scaled = applyChartAxisScales(
+        { ...laid, primitives },
+        axisScales.get(index),
+        measureAxis,
+      );
       const shadowed = await attempt(scaled);
 
       // Past its shadow budget a slide throws, and paints again without shadows rather than not at all. It first lets

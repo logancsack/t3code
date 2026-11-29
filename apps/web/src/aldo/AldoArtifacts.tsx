@@ -127,32 +127,38 @@ export default function AldoArtifacts(props: {
   const nonChoices = props.artifacts.filter((a) => a.kind !== "choices");
   const { lead, rest } = arrange(nonChoices);
   const links = props.links ?? [];
-  // Keep pull requests, live previews, and internal shares in the deliverable rows; show web citations as compact source chips.
+  // Keep pull requests, live previews (/p/... or /preview/...), and internal shares in deliverable rows; show web citations as compact source chips.
   const isDeliverableLink = (link: AldoLinkRow) =>
     link.type === "Pull request" ||
+    link.type === "Preview" ||
     link.type === "" ||
-    /\/s\/[A-Za-z0-9_-]{16,32}(?:$|\?)|\/preview\//.test(link.url);
+    /\/s\/[A-Za-z0-9_-]{16,32}(?:$|\?)|\/preview\/|\/p\/[a-z0-9]+\//i.test(link.url);
   const deliverableLinks = links.filter(isDeliverableLink);
   const sourceLinks = links.filter((link) => !isDeliverableLink(link));
   // Several lead only as charts or pictures; pictures go side by side.
   const pictures = lead.filter((a): a is AldoFileArtifact => a.kind === "file");
+  const hasDeliverables = rest.length + deliverableLinks.length > 0;
+  // When a live preview link accompanies screenshots (e.g. an offline web app + running preview + screenshots),
+  // place deliverable launch rows above the thumbnails so the primary action is immediately visible.
+  const rowsAboveMedia = deliverableLinks.length > 0 && pictures.length > 0;
+  const mediaBlock =
+    pictures.length > 1 ? (
+      <div className="grid w-full min-w-0 grid-cols-2 gap-1.5">
+        {pictures.map((file) => (
+          <Picture key={file.url} file={file} square />
+        ))}
+      </div>
+    ) : (
+      lead.map((artifact, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- A message's artifacts never change once it's said.
+        <Lead key={index} artifact={artifact} />
+      ))
+    );
   return (
     <div data-aldo-artifacts="" className="flex w-full min-w-0 max-w-full flex-col gap-2">
-      {pictures.length > 1 ? (
-        <div className="grid w-full min-w-0 grid-cols-2 gap-1.5">
-          {pictures.map((file) => (
-            <Picture key={file.url} file={file} square />
-          ))}
-        </div>
-      ) : (
-        lead.map((artifact, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- A message's artifacts never change once it's said.
-          <Lead key={index} artifact={artifact} />
-        ))
-      )}
-      {rest.length + deliverableLinks.length > 0 ? (
-        <Rows items={rest} links={deliverableLinks} />
-      ) : null}
+      {rowsAboveMedia && hasDeliverables ? <Rows items={rest} links={deliverableLinks} /> : null}
+      {mediaBlock}
+      {!rowsAboveMedia && hasDeliverables ? <Rows items={rest} links={deliverableLinks} /> : null}
       {sourceLinks.length > 0 ? <SourceChips links={sourceLinks} /> : null}
       {choices.map((card, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- A message's artifacts never change once it's said.
@@ -179,10 +185,18 @@ function ChoicesCard(props: {
     return (
       <div
         data-aldo-choices-receipt=""
-        className="inline-flex max-w-full items-center gap-1.5 self-start rounded-full border border-foreground/[0.08] bg-card px-3 py-1 text-[13px] text-muted-foreground dark:border-white/[0.1] dark:bg-white/[0.04]"
+        className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 self-start rounded-2xl border border-foreground/[0.08] bg-card px-3 py-1.5 text-[13px] leading-5 text-muted-foreground dark:border-white/[0.1] dark:bg-white/[0.04]"
       >
         <CheckIcon aria-hidden className="size-3.5 shrink-0 text-foreground" />
-        <span className="truncate">{selected.label}</span>
+        {choices.title ? (
+          <>
+            <span className="min-w-0 break-words">{choices.title}</span>
+            <span aria-hidden className="text-muted-foreground/60">
+              ·
+            </span>
+          </>
+        ) : null}
+        <span className="font-medium text-foreground">{selected.label}</span>
       </div>
     );
   }
@@ -318,6 +332,7 @@ function Picture(props: { readonly file: AldoFileArtifact; readonly square?: boo
   const [ratio, setRatio] = useState<number | null>(
     file.width && file.height ? file.width / file.height : null,
   );
+  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   if (failed) return <Unavailable file={file} onRetry={() => setFailed(false)} />;
   const shape = props.square ? 1 : Math.min(2.4, Math.max(0.5, ratio ?? 4 / 3));
@@ -333,19 +348,31 @@ function Picture(props: { readonly file: AldoFileArtifact; readonly square?: boo
       onClick={() => openFile(file)}
       aria-label={`Open ${file.title}`}
       className={cn(
-        "relative block min-w-0 max-w-full overflow-hidden rounded-[16px] border border-foreground/[0.07] bg-muted dark:border-white/[0.08]",
+        "relative block min-w-0 max-w-full overflow-hidden rounded-[16px] border border-foreground/[0.07] bg-foreground/[0.04] dark:border-white/[0.08] dark:bg-white/[0.05]",
         FOCUS,
       )}
       style={size}
     >
+      {!loaded ? (
+        <span
+          aria-hidden
+          data-aldo-image-placeholder=""
+          className="absolute inset-0 animate-pulse bg-foreground/[0.06] motion-reduce:animate-none dark:bg-white/[0.07]"
+        />
+      ) : null}
       <img
         src={inlineSrc(file)}
         alt={file.title}
         loading="lazy"
         decoding="async"
         draggable={false}
-        className={cn("size-full", props.square ? "object-cover" : "object-contain")}
+        className={cn(
+          "size-full transition-opacity duration-200 motion-reduce:transition-none",
+          props.square ? "object-cover object-top" : "object-contain",
+          loaded ? "opacity-100" : "opacity-0",
+        )}
         onLoad={(event) => {
+          setLoaded(true);
           const { naturalWidth, naturalHeight } = event.currentTarget;
           if (naturalWidth > 0 && naturalHeight > 0) setRatio(naturalWidth / naturalHeight);
         }}
@@ -831,6 +858,7 @@ function Table(props: { readonly table: AldoTableArtifact }) {
   const columns = table.columns.slice(0, PREVIEW.columns);
   const rows = table.rows.slice(0, PREVIEW.rows);
   const numeric = numericColumns(table.rows);
+  const stackOnMobile = columns.length >= 4;
   const cut = [
     table.columns.length > columns.length ? `${table.columns.length} columns` : null,
     table.rows.length > rows.length ? `${table.rows.length} rows` : null,
@@ -842,8 +870,43 @@ function Table(props: { readonly table: AldoTableArtifact }) {
       footer={cut.length > 0 ? `All ${cut.join(" · ")}` : null}
       sheet={<FullTable {...table} />}
     >
-      <div className="min-w-0 overflow-x-auto">
-        <table className="w-full min-w-max border-collapse text-[14px] leading-5">
+      {stackOnMobile ? (
+        <div
+          data-aldo-table-mobile=""
+          className="flex flex-col divide-y divide-border/50 sm:hidden"
+        >
+          {rows.map((row, r) => (
+            // oxlint-disable-next-line react/no-array-index-key -- Rows are fixed once said.
+            <div key={r} className="flex flex-col gap-1.5 py-2.5 first:pt-0.5 last:pb-0.5">
+              <div className="font-semibold text-[14px] leading-5 text-foreground break-words">
+                {row[0] ?? ""}
+              </div>
+              <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 text-[13px] leading-[18px]">
+                {columns.slice(1).map((column, offset) => {
+                  const colIndex = offset + 1;
+                  const value = row[colIndex] ?? "";
+                  return (
+                    <div key={colIndex} className="contents">
+                      <dt className="max-w-[9rem] text-muted-foreground break-normal">{column}</dt>
+                      <dd
+                        data-numeric={isNumberCell(value) || undefined}
+                        className={cn(
+                          "min-w-0 break-words text-foreground",
+                          numeric[colIndex] && "text-right tabular-nums",
+                        )}
+                      >
+                        {value}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className={cn("min-w-0 overflow-x-auto", stackOnMobile && "hidden sm:block")}>
+        <table className="w-full border-collapse text-[14px] leading-5">
           <thead>
             <tr>
               {columns.map((column, i) => (
@@ -852,8 +915,8 @@ function Table(props: { readonly table: AldoTableArtifact }) {
                   key={i}
                   scope="col"
                   className={cn(
-                    "border-border/60 border-b pe-3.5 pb-1.5 align-bottom font-medium text-[13px] text-muted-foreground last:pe-0",
-                    column.length <= 24 ? "whitespace-nowrap" : "max-w-44 break-normal",
+                    "border-border/60 border-b pe-3 pb-1.5 align-bottom font-medium text-[12.5px] leading-4 text-muted-foreground last:pe-0",
+                    column.length <= 14 ? "whitespace-nowrap" : "break-normal",
                     numeric[i] ? "text-right" : "text-left",
                   )}
                 >
@@ -872,12 +935,12 @@ function Table(props: { readonly table: AldoTableArtifact }) {
                     key={c}
                     data-numeric={isNumberCell(cell) || undefined}
                     className={cn(
-                      "border-border/40 border-b py-1.5 pe-3.5 align-top last:pe-0",
+                      "border-border/40 border-b py-1.5 pe-3 align-top last:pe-0",
                       numeric[c]
                         ? "whitespace-nowrap text-right tabular-nums"
-                        : cell.length <= 24
+                        : cell.length <= 14
                           ? "whitespace-nowrap"
-                          : "max-w-52 break-normal",
+                          : "break-words",
                     )}
                   >
                     {cell}
