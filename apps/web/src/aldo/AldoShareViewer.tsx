@@ -21,7 +21,7 @@ import {
   PresentationIcon,
   XIcon,
 } from "lucide-react";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 
 import { canShowPdfInFrame } from "../components/files/filePreviewMode";
 import { OfficeFilePreview } from "../components/files/OfficeFilePreview";
@@ -117,6 +117,7 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
   const [loaded, setLoaded] = useState(type.startsWith("audio/") || pdfOutside || selfLoading);
   const [pinning, setPinning] = useState(false);
   const [question, setQuestion] = useState("");
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const assistantAvailable = useAldoAssistantAvailable();
   const navigate = useNavigate();
@@ -173,6 +174,7 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
       <SheetPopup
         side="right"
         showCloseButton={false}
+        initialFocus={titleRef}
         className={cn(
           "w-full max-w-3xl pt-safe pb-safe max-sm:border-s-0",
           open.fullScreen && "max-w-none",
@@ -183,7 +185,13 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
         <div className="flex items-center gap-2 border-border/60 border-b px-4 py-2 max-sm:ps-14">
           <Icon className="size-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
-            <SheetTitle className="truncate font-semibold text-base">{open.title}</SheetTitle>
+            <SheetTitle
+              ref={titleRef}
+              tabIndex={-1}
+              className="truncate font-semibold text-base outline-none"
+            >
+              {open.title}
+            </SheetTitle>
             {updated ? <p className="truncate text-muted-foreground text-xs">{updated}</p> : null}
           </div>
           <span className="ms-auto flex shrink-0 items-center gap-1">

@@ -12,6 +12,7 @@ import {
 } from "../fileSurfaceChrome";
 import { OfficePages, type PaintPage } from "./OfficePages";
 import { rasterize } from "./vector-pictures";
+import { extractWordReaderBlocks, type WordReaderBlock } from "./word-reader";
 import { createWorkerClient } from "./worker-rpc";
 import {
   layerFont,
@@ -37,6 +38,9 @@ export default function WordDocument(props: {
   const gt = useGT();
   const [opened, setOpened] = useState<Opened>();
   const [zoom, setZoom] = useState(1);
+  const [mode, setMode] = useState<"page" | "text">(() =>
+    typeof window !== "undefined" && window.innerWidth < 640 ? "text" : "page",
+  );
   const scroll = useRef<((index: number, y?: number) => void) | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Own the document worker and cancel its layout and painting requests when the document changes or unmounts.
   useEffect(() => {
@@ -145,51 +149,198 @@ export default function WordDocument(props: {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className={FILE_SURFACE_SUBHEADER_CLASS}>
-        <span className="flex-1 text-xs text-muted-foreground">
-          {zoom === 1 ? gt("Fit to width") : `${Math.round(zoom * 100)}%`}
-        </span>
-        <div className="flex items-center gap-0.5" data-office-zoom-controls="">
-          <FileSurfaceAction
-            label={gt("Zoom out")}
-            disabled={zoom <= 1}
-            onPress={() => stepZoom(-1)}
-          >
-            <MinusIcon className="size-3.5" />
-          </FileSurfaceAction>
+        <div
+          role="group"
+          aria-label={gt("View mode")}
+          className="inline-flex items-center rounded-md border border-foreground/[0.08] bg-muted/40 p-0.5 text-xs dark:border-white/[0.1]"
+        >
           <button
             type="button"
-            onClick={() => setZoom((z) => (z > 1 ? 1 : 1.8))}
-            className="min-w-11 rounded px-1.5 py-0.5 text-center text-xs tabular-nums text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-            aria-label={zoom === 1 ? gt("Zoom in for reading") : gt("Reset zoom to fit")}
+            aria-pressed={mode === "page"}
+            onClick={() => setMode("page")}
+            className={
+              mode === "page"
+                ? "rounded px-2 py-0.5 font-medium bg-background text-foreground shadow-2xs"
+                : "rounded px-2 py-0.5 text-muted-foreground hover:text-foreground"
+            }
           >
-            {zoom === 1 ? gt("Fit") : `${Math.round(zoom * 100)}%`}
+            {gt("Page")}
           </button>
-          <FileSurfaceAction
-            label={gt("Zoom in")}
-            disabled={zoom >= 2.25}
-            onPress={() => stepZoom(1)}
+          <button
+            type="button"
+            aria-pressed={mode === "text"}
+            onClick={() => setMode("text")}
+            className={
+              mode === "text"
+                ? "rounded px-2 py-0.5 font-medium bg-background text-foreground shadow-2xs"
+                : "rounded px-2 py-0.5 text-muted-foreground hover:text-foreground"
+            }
           >
-            <PlusIcon className="size-3.5" />
-          </FileSurfaceAction>
+            {gt("Text")}
+          </button>
         </div>
+        <span className="flex-1" />
+        {mode === "page" ? (
+          <div className="flex items-center gap-0.5" data-office-zoom-controls="">
+            <FileSurfaceAction
+              label={gt("Zoom out")}
+              disabled={zoom <= 1}
+              onPress={() => stepZoom(-1)}
+            >
+              <MinusIcon className="size-3.5" />
+            </FileSurfaceAction>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => (z > 1 ? 1 : 1.8))}
+              className="min-w-11 rounded px-1.5 py-0.5 text-center text-xs tabular-nums text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+              aria-label={zoom === 1 ? gt("Zoom in for reading") : gt("Reset zoom to fit")}
+            >
+              {zoom === 1 ? gt("Fit") : `${Math.round(zoom * 100)}%`}
+            </button>
+            <FileSurfaceAction
+              label={gt("Zoom in")}
+              disabled={zoom >= 2.25}
+              onPress={() => stepZoom(1)}
+            >
+              <PlusIcon className="size-3.5" />
+            </FileSurfaceAction>
+          </div>
+        ) : null}
       </div>
-      <OfficePages
-        pages={opened.pages}
-        paint={opened.paint}
-        kind="page"
-        zoom={zoom}
-        onToggleZoom={() => setZoom((z) => (z > 1 ? 1 : 1.8))}
-        scrollRef={scroll}
-        onError={onError}
-        overlay={(index) => (
-          <WordTextLayer
-            engine={opened.engine}
-            index={index}
-            page={opened.pages[index]}
-            follow={follow}
-          />
-        )}
-      />
+      {mode === "text" ? (
+        <WordReaderView bytes={bytes} engine={opened.engine} pages={opened.pages} />
+      ) : (
+        <OfficePages
+          pages={opened.pages}
+          paint={opened.paint}
+          kind="page"
+          zoom={zoom}
+          onToggleZoom={() => setZoom((z) => (z > 1 ? 1 : 1.8))}
+          scrollRef={scroll}
+          onError={onError}
+          overlay={(index) => (
+            <WordTextLayer
+              engine={opened.engine}
+              index={index}
+              page={opened.pages[index]}
+              follow={follow}
+            />
+          )}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Reflowable reading mode parsed from OOXML paragraphs/tables so narrow phones read cleanly without panning. */
+function WordReaderView(props: {
+  bytes: ArrayBuffer;
+  engine: Opened["engine"];
+  pages: readonly WordPageSize[];
+}) {
+  const { bytes, engine, pages } = props;
+  const [blocks, setBlocks] = useState<readonly WordReaderBlock[] | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Parse OOXML reader blocks asynchronously and cancel if unmounted.
+  useEffect(() => {
+    const controller = new AbortController();
+    void extractWordReaderBlocks(bytes).then(async (parsed) => {
+      if (controller.signal.aborted) return;
+      if (parsed.length > 0) {
+        setBlocks(parsed);
+        return;
+      }
+      const all = await Promise.all(
+        pages.map((_, index) =>
+          engine
+            .call("text", { index }, { signal: controller.signal })
+            .catch(() => [] as readonly WordSpan[]),
+        ),
+      );
+      if (controller.signal.aborted) return;
+      const fallback: WordReaderBlock[] = [];
+      for (const spans of all) {
+        const text = spans
+          .map((s) => s.text)
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (text) fallback.push({ kind: "paragraph", runs: [{ text }] });
+      }
+      setBlocks(fallback);
+    });
+    return () => controller.abort();
+  }, [bytes, engine, pages]);
+
+  if (!blocks) return <FileSurfaceLoading />;
+  return (
+    <div
+      data-word-reader-view=""
+      className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto bg-background px-5 py-5 text-sm leading-relaxed text-foreground sm:text-base"
+    >
+      <div className="mx-auto flex max-w-2xl flex-col gap-3">
+        {blocks.map((block, index) => {
+          if (block.kind === "heading") {
+            return block.level === 1 ? (
+              <h1
+                key={index}
+                className="border-b border-border/60 pb-2 font-semibold text-lg leading-snug tracking-tight sm:text-xl"
+              >
+                {block.text}
+              </h1>
+            ) : (
+              <h2
+                key={index}
+                className="pt-1 font-semibold text-sm leading-snug text-foreground sm:text-base"
+              >
+                {block.text}
+              </h2>
+            );
+          }
+          if (block.kind === "table") {
+            return (
+              <div key={index} className="overflow-x-auto rounded-lg border border-border/60">
+                <table className="w-full border-collapse text-xs sm:text-sm">
+                  <tbody>
+                    {block.rows.map((row, r) => (
+                      <tr
+                        key={r}
+                        className={
+                          r === 0 ? "bg-muted/40 font-medium" : "border-t border-border/40"
+                        }
+                      >
+                        {row.map((cell, c) => (
+                          <td key={c} className="px-2.5 py-1.5 align-top">
+                            {cell}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          }
+          return (
+            <p key={index} className="break-words whitespace-pre-line">
+              {block.runs.map((run, r) =>
+                run.bold && run.italic ? (
+                  <strong key={r}>
+                    <em>{run.text}</em>
+                  </strong>
+                ) : run.bold ? (
+                  <strong key={r} className="font-semibold">
+                    {run.text}
+                  </strong>
+                ) : run.italic ? (
+                  <em key={r}>{run.text}</em>
+                ) : (
+                  <Fragment key={r}>{run.text}</Fragment>
+                ),
+              )}
+            </p>
+          );
+        })}
+      </div>
     </div>
   );
 }

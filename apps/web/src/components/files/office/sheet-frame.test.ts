@@ -77,4 +77,55 @@ describe("expandMergedCells", () => {
     expect(texts[1]!.clip.w).toBe(732);
     expect(texts[1]!.wrap?.width).toBe(728);
   });
+
+  it("splits long vertical frozen-pane dividers around merged banner ranges that cross them", () => {
+    const frame: Frame = {
+      viewport: { x: 0, y: 0, width: 700, height: 220 },
+      list: {
+        width: 700,
+        height: 220,
+        commands: [],
+        grid: {
+          startRow: 0,
+          startCol: 0,
+          colOffsets: [0, 173, 311, 449],
+          rowOffsets: [0, 30, 64, 96, 128],
+        },
+      },
+      tiles: [
+        {
+          x: 0,
+          y: 0,
+          clipX: 0,
+          clipY: 0,
+          list: {
+            width: 700,
+            height: 220,
+            grid: {
+              startRow: 0,
+              startCol: 0,
+              colOffsets: [0, 173, 311, 449],
+              rowOffsets: [0, 30, 64, 96, 128],
+            },
+            commands: [
+              // Frozen column-A divider running the full sheet height through merged rows 0..1
+              { op: "line", x1: 173, y1: 0, x2: 173, y2: 220, color: "#999999", width: 1.5 },
+            ] as Frame["list"]["commands"],
+          },
+        },
+      ],
+    };
+
+    const expanded = expandMergedCells(frame, [
+      { top: 0, left: 0, bottom: 0, right: 2 },
+      { top: 1, left: 0, bottom: 1, right: 2 },
+    ]);
+    const lines = expanded.tiles[0]!.list.commands.filter((c) => c.op === "line") as Array<{
+      y1: number;
+      y2: number;
+    }>;
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.y1).toBe(64);
+    expect(lines[0]!.y2).toBe(220);
+  });
 });

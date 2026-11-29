@@ -411,7 +411,7 @@ export function presenceLine(input: {
   if (phase === "speaking") return { text: "Talking", state: "speaking", ...none };
   if (phase === "connecting") return { text: "Connecting…", state: "connecting", ...none };
   if (phase === "thinking" || input.replying)
-    return { text: "Typing…", state: "thinking", ...none };
+    return { text: "Working on your request…", state: "thinking", ...none };
   if (phase === "error") return { text: "Tap to talk again", state: "error", ...none };
   if (input.unread) return { text: "Couldn't check on your agents", state: "error", ...none };
   const { waiting, stuck, unfinished = 0 } = input;

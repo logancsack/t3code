@@ -134,4 +134,34 @@ describe("slide-chart-scale", () => {
     expect(scales.get(1)).toBeUndefined();
     expect(scales.get(6)).toBeUndefined();
   });
+
+  it("drops spurious duplicate top category-axis titles while keeping distinct chart titles intact", () => {
+    const list = {
+      width: 960,
+      height: 540,
+      primitives: [
+        {
+          kind: "chart",
+          x: 0,
+          y: 0,
+          w: 600,
+          h: 350,
+          primitives: [
+            tickBox("Month (2026)", 240, 100, 32),
+            tickBox("Month (2026)", 240, 100, 320),
+            tickBox("Revenue ($k)", 20, 90, 180),
+          ],
+        },
+      ],
+    } as unknown as SlideDisplayList;
+
+    const cleaned = applyChartAxisScales(list, undefined);
+    const chart = cleaned.primitives[0] as unknown as {
+      primitives: Array<{ lines: [{ baseline: number; runs: [{ text: string }] }] }>;
+    };
+    expect(chart.primitives.map((tb) => [tb.lines[0].runs[0].text, tb.lines[0].baseline])).toEqual([
+      ["Month (2026)", 320],
+      ["Revenue ($k)", 180],
+    ]);
+  });
 });

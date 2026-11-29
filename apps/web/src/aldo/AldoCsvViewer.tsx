@@ -254,10 +254,8 @@ export default function AldoCsvViewer(props: {
                       key={colIndex}
                       data-numeric={isNumberCell(cell) || undefined}
                       className={cn(
-                        "max-w-72 border-border/40 border-b px-3 py-2 align-top tabular-nums",
-                        numeric[colIndex]
-                          ? "whitespace-nowrap text-right"
-                          : "break-words text-left",
+                        "whitespace-nowrap border-border/40 border-b px-3 py-2 align-top tabular-nums",
+                        numeric[colIndex] ? "text-right" : "text-left",
                       )}
                     >
                       {cell}

@@ -198,33 +198,61 @@ export function expandMergedCells(frame: Frame, merges: readonly CellRange[]): F
           }
           return [command];
         }
-        if (command.op === "line" && gridline(command)) {
+        if (command.op === "line") {
           const xMin = Math.min(command.x1, command.x2);
           const xMax = Math.max(command.x1, command.x2);
           const yMin = Math.min(command.y1, command.y2);
           const yMax = Math.max(command.y1, command.y2);
-          const strictlyInside = resolved.some((m) => {
-            const vertical = Math.abs(xMax - xMin) < EPS;
-            const horizontal = Math.abs(yMax - yMin) < EPS;
-            if (vertical) {
-              return (
-                xMin > m.x0 + EPS &&
-                xMax < m.x0 + m.mw - EPS &&
-                yMin >= m.y0 - EPS &&
-                yMax <= m.y0 + m.mh + EPS
-              );
+          const vertical = Math.abs(xMax - xMin) < EPS;
+          const horizontal = Math.abs(yMax - yMin) < EPS;
+
+          if (gridline(command)) {
+            const strictlyInside = resolved.some((m) => {
+              if (vertical) {
+                return (
+                  xMin > m.x0 + EPS &&
+                  xMax < m.x0 + m.mw - EPS &&
+                  yMin >= m.y0 - EPS &&
+                  yMax <= m.y0 + m.mh + EPS
+                );
+              }
+              if (horizontal) {
+                return (
+                  yMin > m.y0 + EPS &&
+                  yMax < m.y0 + m.mh - EPS &&
+                  xMin >= m.x0 - EPS &&
+                  xMax <= m.x0 + m.mw + EPS
+                );
+              }
+              return false;
+            });
+            if (strictlyInside) return [];
+            return [command];
+          }
+
+          // Split long vertical frozen-pane dividers around merged banner ranges that cross them
+          // so merged title cells stay continuous instead of being bisected by a dark vertical line.
+          if (vertical && yMax - yMin > 10) {
+            const cuts = resolved
+              .filter((m) => xMin > m.x0 + EPS && xMax < m.x0 + m.mw - EPS)
+              .map((m) => [Math.max(yMin, m.y0), Math.min(yMax, m.y0 + m.mh)] as const)
+              .filter(([a, b]) => b > a + EPS)
+              .sort((a, b) => a[0] - b[0]);
+            if (cuts.length > 0) {
+              const segments: DrawCommand[] = [];
+              let cursor = yMin;
+              for (const [start, end] of cuts) {
+                if (start > cursor + EPS) {
+                  segments.push({ ...command, y1: cursor, y2: start });
+                }
+                cursor = Math.max(cursor, end);
+              }
+              if (yMax > cursor + EPS) {
+                segments.push({ ...command, y1: cursor, y2: yMax });
+              }
+              return segments;
             }
-            if (horizontal) {
-              return (
-                yMin > m.y0 + EPS &&
-                yMax < m.y0 + m.mh - EPS &&
-                xMin >= m.x0 - EPS &&
-                xMax <= m.x0 + m.mw + EPS
-              );
-            }
-            return false;
-          });
-          if (strictlyInside) return [];
+          }
           return [command];
         }
         if (command.op === "text" && command.clip) {
