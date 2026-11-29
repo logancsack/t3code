@@ -5670,6 +5670,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               (event) => event._tag === "UsageUpdated" || event._tag === "SessionInfoUpdated",
             );
             if (stateEvent === undefined) return;
+            const now = yield* DateTime.now;
             if (stateEvent._tag === "UsageUpdated") {
               yield* Ref.update(contextUsageBySessionId, (current) =>
                 new Map(current).set(notification.sessionId, stateEvent.usage),
@@ -5677,6 +5678,29 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               if (context?.nativeThreadId === notification.sessionId) {
                 context.contextUsage = stateEvent.usage;
                 context.turnContextUsage = stateEvent.usage;
+                if (!context.finalized) {
+                  const tokenUsage = acpProviderTurnTokenUsage(stateEvent.usage, now);
+                  const existingTurn = (yield* Ref.get(providerTurns)).get(
+                    String(context.providerTurnId),
+                  );
+                  if (tokenUsage !== undefined && existingTurn !== undefined) {
+                    const updatedTurn: OrchestrationV2ProviderTurn = {
+                      ...existingTurn,
+                      tokenUsage,
+                    };
+                    yield* Ref.update(providerTurns, (current) => {
+                      const updated = new Map(current);
+                      updated.set(String(updatedTurn.id), updatedTurn);
+                      return updated;
+                    });
+                    yield* emitProviderEvent({
+                      type: "provider_turn.updated",
+                      driver,
+                      threadId: context.input.threadId,
+                      providerTurn: updatedTurn,
+                    });
+                  }
+                }
               }
             } else {
               const metadata = yield* Ref.modify(nativeMetadataBySessionId, (current) => {
@@ -5694,7 +5718,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               notification.sessionId,
             );
             if (knownProviderThread !== undefined) {
-              const now = yield* DateTime.now;
               const providerThread: OrchestrationV2ProviderThread = {
                 ...knownProviderThread,
                 contextUsage:

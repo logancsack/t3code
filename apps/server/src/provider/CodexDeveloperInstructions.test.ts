@@ -94,6 +94,36 @@ describe("Codex device context", () => {
       else process.env[DISABLED_MCP_TOOLKITS_ENV] = prev;
     }
   });
+
+  it("omits secrets, schedules, and threadLaunch instructions when disabled via T3CODE_DISABLED_MCP_TOOLKITS", () => {
+    const orchestration = (disabled?: string) => {
+      const prev = process.env[DISABLED_MCP_TOOLKITS_ENV];
+      if (disabled === undefined) delete process.env[DISABLED_MCP_TOOLKITS_ENV];
+      else process.env[DISABLED_MCP_TOOLKITS_ENV] = disabled;
+      try {
+        return Object.entries(buildCodexAdditionalContext({ model: "gpt-6.1-sol" }))
+          .filter(([key]) => key.startsWith("t3_code_orchestration_"))
+          .map(([, entry]) => entry.value)
+          .join("\n");
+      } finally {
+        if (prev === undefined) delete process.env[DISABLED_MCP_TOOLKITS_ENV];
+        else process.env[DISABLED_MCP_TOOLKITS_ENV] = prev;
+      }
+    };
+
+    const full = orchestration();
+    NodeAssert.ok(full.includes("`request_secret`"));
+    NodeAssert.ok(full.includes("`schedule_task`"));
+    NodeAssert.ok(full.includes("`t3_thread_launch`"));
+    NodeAssert.ok(full.includes("`create_threads`"));
+
+    const trimmed = orchestration("secrets, schedules, threadLaunch");
+    NodeAssert.ok(!trimmed.includes("request_secret"));
+    NodeAssert.ok(!trimmed.includes("schedule_task"));
+    NodeAssert.ok(!trimmed.includes("t3_thread_launch"));
+    NodeAssert.ok(!trimmed.includes("create_threads"));
+    NodeAssert.ok(trimmed.includes("Use `delegate_task`"));
+  });
 });
 
 function runtimeInstructions(runtime: Parameters<typeof buildCodexAdditionalContext>[0]) {

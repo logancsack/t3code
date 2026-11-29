@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  activeOrchestrationInstructions,
+  activeOrchestrationSections,
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
@@ -139,6 +141,59 @@ describe("T3 device instructions", () => {
         },
       });
       assert.notInclude(envDisabled, "## T3 Code browser");
+    } finally {
+      if (prev === undefined) delete process.env[DISABLED_MCP_TOOLKITS_ENV];
+      else process.env[DISABLED_MCP_TOOLKITS_ENV] = prev;
+    }
+  });
+
+  it("omits secrets, schedules, threadLaunch, and preview instructions when disabled and matches default byte-for-byte when unset", () => {
+    const prev = process.env[DISABLED_MCP_TOOLKITS_ENV];
+    try {
+      delete process.env[DISABLED_MCP_TOOLKITS_ENV];
+      assert.equal(activeOrchestrationInstructions(), T3_CODE_ORCHESTRATION_INSTRUCTIONS);
+      assert.lengthOf(activeOrchestrationSections(), 3);
+      assert.include(activeOrchestrationInstructions(), "`request_secret`");
+      assert.include(activeOrchestrationInstructions(), "`schedule_task`");
+      assert.include(activeOrchestrationInstructions(), "`t3_thread_launch`");
+      assert.include(activeOrchestrationInstructions(), "`preview_*`");
+
+      process.env[DISABLED_MCP_TOOLKITS_ENV] = "secrets";
+      const withoutSecrets = activeOrchestrationInstructions();
+      assert.notInclude(withoutSecrets, "request_secret");
+      assert.include(withoutSecrets, "- Asked only to schedule: `schedule_task`");
+      assert.include(withoutSecrets, "`t3_thread_launch`");
+
+      process.env[DISABLED_MCP_TOOLKITS_ENV] = "schedules";
+      const withoutSchedules = activeOrchestrationInstructions();
+      assert.include(withoutSchedules, "`request_secret`");
+      assert.notInclude(withoutSchedules, "schedule_task");
+      assert.include(withoutSchedules, "`t3_thread_launch`");
+
+      process.env[DISABLED_MCP_TOOLKITS_ENV] = "secrets, schedules, threadLaunch, preview";
+      const allTrimmed = activeOrchestrationInstructions();
+      assert.notInclude(allTrimmed, "request_secret");
+      assert.notInclude(allTrimmed, "schedule_task");
+      assert.notInclude(allTrimmed, "t3_thread_launch");
+      assert.notInclude(allTrimmed, "create_threads");
+      assert.notInclude(allTrimmed, "preview_*");
+      assert.notInclude(allTrimmed, "\n- \n");
+      assert.include(allTrimmed, "Use `delegate_task`");
+      assert.include(allTrimmed, "`html_preview`");
+
+      const acpPrompt = t3AcpPromptWithInstructions({
+        prompt: "Help me.",
+        state: { interactionMode: "default", hasT3Mcp: true, hasDeviceTools: false },
+      });
+      assert.notInclude(acpPrompt, "request_secret");
+      assert.notInclude(acpPrompt, "schedule_task");
+      assert.notInclude(acpPrompt, "t3_thread_launch");
+
+      const systemPrompt = t3OrchestrationSystemPrompt(true, false);
+      assert.isDefined(systemPrompt);
+      assert.notInclude(systemPrompt!, "request_secret");
+      assert.notInclude(systemPrompt!, "schedule_task");
+      assert.notInclude(systemPrompt!, "t3_thread_launch");
     } finally {
       if (prev === undefined) delete process.env[DISABLED_MCP_TOOLKITS_ENV];
       else process.env[DISABLED_MCP_TOOLKITS_ENV] = prev;

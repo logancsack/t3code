@@ -1453,7 +1453,7 @@ const make = Effect.gen(function* () {
           messageWasAlreadyAccepted ||= accepted.replayed === true;
           messageSequence = accepted.sequence;
           const runCreated = accepted.storedEvents.find(
-            (stored) => stored.event.type === "run.created",
+            (stored) => stored.event.type === "run.created" && stored.event.threadId === threadId,
           );
           runId = runCreated?.event.type === "run.created" ? runCreated.event.payload.id : null;
           if (runId === null) {
@@ -1504,6 +1504,19 @@ const make = Effect.gen(function* () {
               runId,
             );
           }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
+        }
+        for (const stored of claimed.storedEvents) {
+          if (
+            stored.event.type === "run.created" &&
+            stored.event.threadId !== threadId &&
+            stored.event.payload.workspacePreparation !== undefined
+          ) {
+            yield* prepareRun({
+              commandId: CommandId.make(`${input.commandId}:delegate:${stored.event.threadId}`),
+              threadId: stored.event.threadId,
+              runId: stored.event.payload.id,
+            });
+          }
         }
         const projection = yield* threads
           .getThreadProjection(threadId)

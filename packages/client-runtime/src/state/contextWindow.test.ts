@@ -14,7 +14,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { compactBeforeSendTokens } from "./contextWindow.ts";
+import { compactBeforeSendTokens, deriveLatestContextWindowSnapshot } from "./contextWindow.ts";
 import type { ThreadStructure } from "./models.ts";
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
 
@@ -260,5 +260,105 @@ describe("compactBeforeSendTokens", () => {
     expect(compactBeforeSendTokens(sendInput(overrides as Parameters<typeof sendInput>[0]))).toBe(
       expected ? 293_611 : null,
     );
+  });
+});
+
+describe("deriveLatestContextWindowSnapshot", () => {
+  it("prefers fresher providerThread.contextUsage over an older completed turn's liveUsage", () => {
+    const t1 = "2026-10-30T14:20:00.000Z";
+    const t2 = "2026-10-30T14:25:00.000Z";
+    const turn1LiveUsage = {
+      usedTokens: 12_000,
+      maxTokens: 200_000,
+      inputTokens: 10_000,
+      outputTokens: 2_000,
+      updatedAt: t1,
+    };
+    const providerThread = {
+      id: ProviderThreadId.make("provider-thread-acp"),
+      contextUsage: {
+        usedTokens: 48_000,
+        maxTokens: 200_000,
+        inputTokens: 42_000,
+        outputTokens: 6_000,
+      },
+      updatedAt: DateTime.makeUnsafe(t2),
+    };
+
+    const snapshot = deriveLatestContextWindowSnapshot([], turn1LiveUsage, providerThread);
+    expect(snapshot).toMatchObject({
+      usedTokens: 48_000,
+      maxTokens: 200_000,
+      remainingTokens: 152_000,
+      usedPercentage: 24,
+      inputTokens: 42_000,
+      outputTokens: 6_000,
+      updatedAt: t2,
+    });
+  });
+
+  it("keeps liveUsage when providerThread.updatedAt is not newer than liveUsage.updatedAt", () => {
+    const t1 = "2026-10-30T14:20:00.000Z";
+    const t2 = "2026-10-30T14:25:00.000Z";
+    const liveUsage = {
+      usedTokens: 55_000,
+      maxTokens: 200_000,
+      updatedAt: t2,
+    };
+    const providerThread = {
+      id: ProviderThreadId.make("provider-thread-acp"),
+      contextUsage: {
+        usedTokens: 12_000,
+        maxTokens: 200_000,
+      },
+      updatedAt: DateTime.makeUnsafe(t1),
+    };
+
+    const snapshot = deriveLatestContextWindowSnapshot([], liveUsage, providerThread);
+    expect(snapshot).toMatchObject({
+      usedTokens: 55_000,
+      updatedAt: t2,
+    });
+  });
+
+  it("uses fresher providerThread.updatedAt when comparing against a completed compaction", () => {
+    const t1 = "2026-10-30T14:20:00.000Z";
+    const compactedAt = "2026-10-30T14:22:00.000Z";
+    const t2 = "2026-10-30T14:25:00.000Z";
+    const compactionEntry = {
+      item: {
+        id: "compaction-1" as never,
+        threadId: "thread-1" as never,
+        runId: null,
+        nodeId: null,
+        providerThreadId: ProviderThreadId.make("provider-thread-acp"),
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed" as const,
+        title: null,
+        startedAt: null,
+        completedAt: DateTime.makeUnsafe(compactedAt),
+        updatedAt: DateTime.makeUnsafe(compactedAt),
+        type: "compaction" as const,
+        driver: null,
+        beforeTokenCount: 150_000,
+        afterTokenCount: 18_000,
+      },
+    };
+    const snapshot = deriveLatestContextWindowSnapshot(
+      [compactionEntry],
+      { usedTokens: 150_000, maxTokens: 200_000, updatedAt: t1 },
+      {
+        id: ProviderThreadId.make("provider-thread-acp"),
+        contextUsage: { usedTokens: 32_000, maxTokens: 200_000 },
+        updatedAt: DateTime.makeUnsafe(t2),
+      },
+    );
+    expect(snapshot).toMatchObject({
+      usedTokens: 32_000,
+      updatedAt: t2,
+    });
   });
 });
