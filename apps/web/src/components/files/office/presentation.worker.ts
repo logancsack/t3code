@@ -12,8 +12,8 @@ import {
 import { slideFonts } from "./slide-fonts";
 import {
   applyChartAxisScales,
-  extractSlideAxisScales,
-  type AxisScaleSpec,
+  extractSlideChartMetadata,
+  type SlideChartMetadata,
 } from "./slide-chart-scale";
 import type { SlideMethods, SlidePainted, SlideSummary } from "./slide-protocol";
 import { maxImageSide, type VectorBitmap, type VectorRequest } from "./vector-pictures";
@@ -81,9 +81,9 @@ serveWorker<SlideMethods>({
     const text = deckText(bytes, snapshot);
     const fonts = slideFonts(handle, workerFonts());
 
-    const [axisScales] = await Promise.all([extractSlideAxisScales(bytes), fonts.load(text)]);
+    const [chartMetadata] = await Promise.all([extractSlideChartMetadata(bytes), fonts.load(text)]);
 
-    state.deck = createDeck(handle, fonts.layout, axisScales);
+    state.deck = createDeck(handle, fonts.layout, chartMetadata);
 
     const size = {
       width: snapshot.widthEmu / emuPerPixel,
@@ -123,7 +123,7 @@ function workerFonts() {
 function createDeck(
   handle: PresentationHandle,
   layout: (index: number) => Promise<SlideDisplayList>,
-  axisScales: ReadonlyMap<number, readonly AxisScaleSpec[]>,
+  chartMetadata: SlideChartMetadata,
 ) {
   // A frame depends on the slide alone, so a new scale or pixel ratio paints the frame laid out before.
   const frames = new Map<number, Promise<SlideDisplayList | undefined>>();
@@ -273,8 +273,9 @@ function createDeck(
       };
       const scaled = applyChartAxisScales(
         { ...laid, primitives },
-        axisScales.get(index),
+        chartMetadata.scales.get(index),
         measureAxis,
+        chartMetadata.duplicateAxisTitles.get(index),
       );
       const shadowed = await attempt(scaled);
 

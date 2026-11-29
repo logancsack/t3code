@@ -4,6 +4,7 @@ import type { SlideDisplayList } from "@betteroffice/pptx";
 import {
   applyChartAxisScales,
   extractSlideAxisScales,
+  extractSlideChartMetadata,
   parseAxisScale,
   scaleUnscaledAxisTick,
 } from "./slide-chart-scale";
@@ -135,33 +136,93 @@ describe("slide-chart-scale", () => {
     expect(scales.get(6)).toBeUndefined();
   });
 
-  it("drops spurious duplicate top category-axis titles while keeping distinct chart titles intact", () => {
-    const list = {
-      width: 960,
-      height: 540,
-      primitives: [
-        {
-          kind: "chart",
-          x: 0,
-          y: 0,
-          w: 600,
-          h: 350,
-          primitives: [
-            tickBox("Month (2026)", 240, 100, 32),
-            tickBox("Month (2026)", 240, 100, 320),
-            tickBox("Revenue ($k)", 20, 90, 180),
-          ],
-        },
-      ],
-    } as unknown as SlideDisplayList;
+  it("drops only confirmed duplicate category-axis titles from un-titled charts and keeps titled chart/legend pairs intact", async () => {
+    const zip = new JSZip();
+    zip.file(
+      "ppt/presentation.xml",
+      `<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    );
+    zip.file(
+      "ppt/_rels/presentation.xml.rels",
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="slides/slide1.xml"/><Relationship Id="rId2" Target="slides/slide2.xml"/></Relationships>`,
+    );
+    zip.file(
+      "ppt/slides/_rels/slide1.xml.rels",
+      `<Relationships><Relationship Id="rId1" Target="../charts/chart1.xml"/></Relationships>`,
+    );
+    zip.file(
+      "ppt/slides/_rels/slide2.xml.rels",
+      `<Relationships><Relationship Id="rId1" Target="../charts/chart2.xml"/></Relationships>`,
+    );
+    // Slide 1 chart has NO explicit chart <c:title> and DOES have <c:catAx><c:title>Month (2026)</c:title>
+    zip.file(
+      "ppt/charts/chart1.xml",
+      `<c:chartSpace><c:chart><c:plotArea><c:catAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Month (2026)</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx></c:plotArea></c:chart></c:chartSpace>`,
+    );
+    // Slide 2 chart HAS an explicit chart <c:title> ("Revenue") and a matching bottom legend ("Revenue")
+    zip.file(
+      "ppt/charts/chart2.xml",
+      `<c:chartSpace><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Revenue</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:catAx/></c:plotArea></c:chart></c:chartSpace>`,
+    );
 
-    const cleaned = applyChartAxisScales(list, undefined);
-    const chart = cleaned.primitives[0] as unknown as {
+    const bytes = await zip.generateAsync({ type: "uint8array" });
+    const meta = await extractSlideChartMetadata(bytes);
+    expect(meta.duplicateAxisTitles.get(0)).toEqual(["Month (2026)"]);
+    expect(meta.duplicateAxisTitles.get(1)).toBeUndefined();
+
+    const makeList = (topText: string, bottomText: string) =>
+      ({
+        width: 960,
+        height: 540,
+        primitives: [
+          {
+            kind: "chart",
+            x: 0,
+            y: 0,
+            w: 600,
+            h: 350,
+            primitives: [
+              tickBox(topText, 240, 100, 32),
+              tickBox(bottomText, 240, 100, 320),
+              tickBox("Revenue ($k)", 20, 90, 180),
+            ],
+          },
+        ],
+      }) as unknown as SlideDisplayList;
+
+    // Slide 1: confirmed un-titled category-axis duplicate IS dropped
+    const cleaned1 = applyChartAxisScales(
+      makeList("Month (2026)", "Month (2026)"),
+      undefined,
+      undefined,
+      meta.duplicateAxisTitles.get(0),
+    );
+    const chart1 = cleaned1.primitives[0] as unknown as {
       primitives: Array<{ lines: [{ baseline: number; runs: [{ text: string }] }] }>;
     };
-    expect(chart.primitives.map((tb) => [tb.lines[0].runs[0].text, tb.lines[0].baseline])).toEqual([
-      ["Month (2026)", 320],
-      ["Revenue ($k)", 180],
-    ]);
+    expect(chart1.primitives.map((tb) => [tb.lines[0].runs[0].text, tb.lines[0].baseline])).toEqual(
+      [
+        ["Month (2026)", 320],
+        ["Revenue ($k)", 180],
+      ],
+    );
+
+    // Slide 2: legitimate chart title "Revenue" + legend "Revenue" are BOTH preserved
+    const cleaned2 = applyChartAxisScales(
+      makeList("Revenue", "Revenue"),
+      undefined,
+      undefined,
+      meta.duplicateAxisTitles.get(1),
+    );
+    const chart2 = cleaned2.primitives[0] as unknown as {
+      primitives: Array<{ lines: [{ baseline: number; runs: [{ text: string }] }] }>;
+    };
+    expect(chart2.primitives.map((tb) => [tb.lines[0].runs[0].text, tb.lines[0].baseline])).toEqual(
+      [
+        ["Revenue", 32],
+        ["Revenue", 320],
+        ["Revenue ($k)", 180],
+      ],
+    );
   });
 });
