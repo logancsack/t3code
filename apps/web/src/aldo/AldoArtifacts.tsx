@@ -135,19 +135,33 @@ export default function AldoArtifacts(props: {
     /\/s\/[A-Za-z0-9_-]{16,32}(?:$|\?)|\/preview\/|\/p\/[a-z0-9]+\//i.test(link.url);
   const deliverableLinks = links.filter(isDeliverableLink);
   const sourceLinks = links.filter((link) => !isDeliverableLink(link));
-  // Several lead only as charts or pictures; pictures go side by side.
-  const pictures = lead.filter((a): a is AldoFileArtifact => a.kind === "file");
-  const hasDeliverables = rest.length + deliverableLinks.length > 0;
+  // Separate raster photos from editable SVGs when multiple images appear together so the
+  // primary 16:9 image renders uncropped with a visible label and SVG fallbacks sit cleanly as rows.
+  const allLeadPictures = lead.filter(
+    (a): a is AldoFileArtifact => a.kind === "file" && fileShape(a.contentType) === "image",
+  );
+  const isSvgFile = (file: AldoFileArtifact) =>
+    file.contentType.split(";")[0]!.trim().toLowerCase() === "image/svg+xml";
+  const rasterPictures = allLeadPictures.filter((f) => !isSvgFile(f));
+  const demotedSvgs = rasterPictures.length > 0 ? allLeadPictures.filter(isSvgFile) : [];
+  const pictures = rasterPictures.length > 0 ? rasterPictures : allLeadPictures;
+  const effectiveRest = demotedSvgs.length > 0 ? [...rest, ...demotedSvgs] : rest;
+  const hasDeliverables = effectiveRest.length + deliverableLinks.length > 0;
   // When a live preview link accompanies screenshots (e.g. an offline web app + running preview + screenshots),
   // place deliverable launch rows above the thumbnails so the primary action is immediately visible.
-  const rowsAboveMedia = deliverableLinks.length > 0 && pictures.length > 0;
+  const hasPreviewLink = deliverableLinks.some(
+    (link) => link.type === "Preview" || /\/preview\/|\/p\/[a-z0-9]+\//i.test(link.url),
+  );
+  const rowsAboveMedia = hasPreviewLink && pictures.length > 0;
   const mediaBlock =
     pictures.length > 1 ? (
-      <div className="grid w-full min-w-0 grid-cols-2 gap-1.5">
+      <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
         {pictures.map((file) => (
-          <Picture key={file.url} file={file} square />
+          <Picture key={file.url} file={file} gallery />
         ))}
       </div>
+    ) : demotedSvgs.length > 0 && pictures.length === 1 ? (
+      <Picture file={pictures[0]!} gallery />
     ) : (
       lead.map((artifact, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- A message's artifacts never change once it's said.
@@ -156,9 +170,13 @@ export default function AldoArtifacts(props: {
     );
   return (
     <div data-aldo-artifacts="" className="flex w-full min-w-0 max-w-full flex-col gap-2">
-      {rowsAboveMedia && hasDeliverables ? <Rows items={rest} links={deliverableLinks} /> : null}
+      {rowsAboveMedia && hasDeliverables ? (
+        <Rows items={effectiveRest} links={deliverableLinks} />
+      ) : null}
       {mediaBlock}
-      {!rowsAboveMedia && hasDeliverables ? <Rows items={rest} links={deliverableLinks} /> : null}
+      {!rowsAboveMedia && hasDeliverables ? (
+        <Rows items={effectiveRest} links={deliverableLinks} />
+      ) : null}
       {sourceLinks.length > 0 ? <SourceChips links={sourceLinks} /> : null}
       {choices.map((card, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- A message's artifacts never change once it's said.
@@ -326,58 +344,85 @@ function Unavailable(props: { readonly file: AldoFileArtifact; readonly onRetry:
   );
 }
 
-/** A picture: a slot that waits at 4:3, then takes its own shape (not too tall); in a grid, a square. */
-function Picture(props: { readonly file: AldoFileArtifact; readonly square?: boolean }) {
-  const { file } = props;
+/** Strips stray Markdown image prefix (`![`) from older stored titles as defense in depth. */
+function cleanArtifactTitle(title: string): string {
+  return title.replace(/^!+\s*\[?\s*/, "").trim() || title;
+}
+
+/** A picture: preserves composition (never square-crops 16:9 art) and labels gallery variants cleanly. */
+function Picture(props: { readonly file: AldoFileArtifact; readonly gallery?: boolean }) {
+  const { file, gallery } = props;
+  const label = cleanArtifactTitle(file.title);
   const [ratio, setRatio] = useState<number | null>(
     file.width && file.height ? file.width / file.height : null,
   );
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  const imgRef = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img?.complete && img.naturalWidth > 0) {
+      setLoaded(true);
+      if (img.naturalHeight > 0) setRatio(img.naturalWidth / img.naturalHeight);
+    }
+  }, [file.url]);
   if (failed) return <Unavailable file={file} onRetry={() => setFailed(false)} />;
-  const shape = props.square ? 1 : Math.min(2.4, Math.max(0.5, ratio ?? 4 / 3));
-  const size: CSSProperties = props.square
-    ? { aspectRatio: "1" }
+  const shape = gallery ? 16 / 9 : Math.min(2.4, Math.max(0.5, ratio ?? 4 / 3));
+  const size: CSSProperties = gallery
+    ? { aspectRatio: "16 / 9" }
     : {
         aspectRatio: String(shape),
         width: `min(100%, ${Math.round(TALLEST * shape * 100) / 100}rem)`,
       };
+  const ext = file.contentType.split("/")[1]?.split("+")[0]?.toUpperCase() ?? "IMG";
   return (
     <button
       type="button"
       onClick={() => openFile(file)}
-      aria-label={`Open ${file.title}`}
+      aria-label={`Open ${label}`}
       className={cn(
-        "relative block min-w-0 max-w-full overflow-hidden rounded-[16px] border border-foreground/[0.07] bg-foreground/[0.04] dark:border-white/[0.08] dark:bg-white/[0.05]",
+        "flex min-w-0 max-w-full flex-col overflow-hidden rounded-[16px] border border-foreground/[0.08] bg-card text-left dark:border-white/[0.1] dark:bg-white/[0.04]",
         FOCUS,
       )}
-      style={size}
     >
-      {!loaded ? (
-        <span
-          aria-hidden
-          data-aldo-image-placeholder=""
-          className="absolute inset-0 animate-pulse bg-foreground/[0.06] motion-reduce:animate-none dark:bg-white/[0.07]"
+      <span
+        className="relative block w-full overflow-hidden bg-foreground/[0.04] dark:bg-white/[0.05]"
+        style={size}
+      >
+        {!loaded ? (
+          <span
+            aria-hidden
+            data-aldo-image-placeholder=""
+            className="absolute inset-0 animate-pulse bg-foreground/[0.06] motion-reduce:animate-none dark:bg-white/[0.07]"
+          />
+        ) : null}
+        <img
+          ref={imgRef}
+          src={inlineSrc(file)}
+          alt={label}
+          loading={gallery ? "eager" : "lazy"}
+          decoding="async"
+          draggable={false}
+          className={cn(
+            "size-full object-contain transition-opacity duration-200 motion-reduce:transition-none",
+            loaded ? "opacity-100" : "opacity-0",
+          )}
+          onLoad={(event) => {
+            setLoaded(true);
+            const { naturalWidth, naturalHeight } = event.currentTarget;
+            if (naturalWidth > 0 && naturalHeight > 0) setRatio(naturalWidth / naturalHeight);
+          }}
+          onError={() => setFailed(true)}
         />
+      </span>
+      {gallery ? (
+        <span className="flex w-full min-w-0 items-center justify-between gap-2 border-foreground/[0.06] border-t px-3 py-2 text-[13px] leading-4 dark:border-white/[0.08]">
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{label}</span>
+          <span className="shrink-0 rounded bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground dark:bg-white/[0.08]">
+            {ext}
+          </span>
+        </span>
       ) : null}
-      <img
-        src={inlineSrc(file)}
-        alt={file.title}
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-        className={cn(
-          "size-full transition-opacity duration-200 motion-reduce:transition-none",
-          props.square ? "object-cover object-top" : "object-contain",
-          loaded ? "opacity-100" : "opacity-0",
-        )}
-        onLoad={(event) => {
-          setLoaded(true);
-          const { naturalWidth, naturalHeight } = event.currentTarget;
-          if (naturalWidth > 0 && naturalHeight > 0) setRatio(naturalWidth / naturalHeight);
-        }}
-        onError={() => setFailed(true)}
-      />
     </button>
   );
 }
@@ -545,36 +590,40 @@ function RowBody(props: {
 
 /**
  * The rest of what a reply has, and the links a thread's result lists, in one
- * list: a row each, a tap opening it whole (what a browser can't show saves).
+ * list: live preview links first, then files in order, then pull requests and other links.
  */
 function Rows(props: {
   readonly items: ReadonlyArray<Exclude<AldoArtifact, AldoChoicesArtifact>>;
   readonly links: ReadonlyArray<AldoLinkRow>;
 }) {
   const edge = "border-foreground/[0.06] border-t first:border-t-0 dark:border-white/[0.06]";
+  const isPreview = (link: AldoLinkRow) =>
+    link.type === "Preview" || /\/preview\/|\/p\/[a-z0-9]+\//i.test(link.url);
+  const previewLinks = props.links.filter(isPreview);
+  const otherLinks = props.links.filter((link) => !isPreview(link));
+  const renderLink = (link: AldoLinkRow) => (
+    <li key={link.url} className={edge}>
+      <a href={link.url} target="_blank" rel="noopener noreferrer" className={ROW}>
+        <RowBody
+          icon={
+            <Glyph icon={link.type === "Pull request" ? PullRequestGlyph.pullRequest : LinkIcon} />
+          }
+          title={cleanArtifactTitle(link.title)}
+          word={link.type}
+        />
+      </a>
+    </li>
+  );
   return (
     <ul className={cn(SURFACE, "flex w-full min-w-0 max-w-full flex-col overflow-hidden")}>
+      {previewLinks.map(renderLink)}
       {props.items.map((item, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- A message's artifacts never change once it's said.
         <li key={index} className={edge}>
           {item.kind === "file" ? <FileRow file={item} /> : <DataRow data={item} />}
         </li>
       ))}
-      {props.links.map((link) => (
-        <li key={link.url} className={edge}>
-          <a href={link.url} target="_blank" rel="noopener noreferrer" className={ROW}>
-            <RowBody
-              icon={
-                <Glyph
-                  icon={link.type === "Pull request" ? PullRequestGlyph.pullRequest : LinkIcon}
-                />
-              }
-              title={link.title}
-              word={link.type}
-            />
-          </a>
-        </li>
-      ))}
+      {otherLinks.map(renderLink)}
     </ul>
   );
 }
@@ -639,19 +688,26 @@ function Thumbnail(props: { readonly file: AldoFileArtifact }) {
 /** A file in the list: a tap opens it in the viewer, or saves what a browser can't show. */
 function FileRow(props: { readonly file: AldoFileArtifact }) {
   const { file } = props;
+  const isSvg = file.contentType.split(";")[0]!.trim().toLowerCase() === "image/svg+xml";
   const { word, Icon } = kindOf(file.contentType);
+  const displayWord = isSvg ? "Vector" : word;
+  const displayTitle = cleanArtifactTitle(file.title);
   const icon =
-    fileShape(file.contentType) === "image" ? <Thumbnail file={file} /> : <Glyph icon={Icon} />;
+    fileShape(file.contentType) === "image" && !isSvg ? (
+      <Thumbnail file={file} />
+    ) : (
+      <Glyph icon={Icon} />
+    );
   return aldoShareViewable(file.contentType) ? (
     <button type="button" onClick={() => openFile(file)} className={ROW}>
-      <RowBody icon={icon} title={file.title} word={word} />
+      <RowBody icon={icon} title={displayTitle} word={displayWord} />
     </button>
   ) : (
     <a href={downloadHref(file.url, origin(), file.contentType)} download="" className={ROW}>
       <RowBody
         icon={icon}
-        title={file.title}
-        word={word}
+        title={displayTitle}
+        word={displayWord}
         end={<DownloadIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
       />
     </a>
@@ -858,7 +914,15 @@ function Table(props: { readonly table: AldoTableArtifact }) {
   const columns = table.columns.slice(0, PREVIEW.columns);
   const rows = table.rows.slice(0, PREVIEW.rows);
   const numeric = numericColumns(table.rows);
-  const stackOnMobile = columns.length >= 4;
+  const maxRowChars = rows.reduce(
+    (max, row) =>
+      Math.max(
+        max,
+        row.reduce((sum, cell) => sum + cell.length, 0),
+      ),
+    0,
+  );
+  const stackOnMobile = columns.length >= 4 || (columns.length === 3 && maxRowChars > 55);
   const cut = [
     table.columns.length > columns.length ? `${table.columns.length} columns` : null,
     table.rows.length > rows.length ? `${table.rows.length} rows` : null,
@@ -891,8 +955,8 @@ function Table(props: { readonly table: AldoTableArtifact }) {
                       <dd
                         data-numeric={isNumberCell(value) || undefined}
                         className={cn(
-                          "min-w-0 break-words text-foreground",
-                          numeric[colIndex] && "text-right tabular-nums",
+                          "min-w-0 break-words text-left text-foreground",
+                          numeric[colIndex] && "tabular-nums",
                         )}
                       >
                         {value}

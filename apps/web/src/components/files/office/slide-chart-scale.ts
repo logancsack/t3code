@@ -257,15 +257,47 @@ function findValueAxisTickIndexes(
 }
 
 /**
+ * Removes duplicated category-axis titles that `@betteroffice/pptx` paints twice
+ * (once at the top as a fallback chart title and again under the x-axis).
+ */
+function dedupeChartAxisTitles(primitives: SlidePrimitive[]): SlidePrimitive[] {
+  type LabelBox = { readonly idx: number; readonly text: string; readonly y: number };
+  const boxes: LabelBox[] = [];
+  for (let i = 0; i < primitives.length; i++) {
+    const child = primitives[i];
+    if (!child || child.kind !== "textBox" || child.lines.length !== 1) continue;
+    const line = child.lines[0]!;
+    if (line.runs.length !== 1) continue;
+    const text = line.runs[0]!.text.trim();
+    if (!text || text.length < 3 || /^[$€£¥+-]?\d/.test(text)) continue;
+    boxes.push({ idx: i, text, y: line.baseline });
+  }
+  const drop = new Set<number>();
+  const byText = new Map<string, LabelBox[]>();
+  for (const box of boxes) {
+    const list = byText.get(box.text) ?? [];
+    list.push(box);
+    byText.set(box.text, list);
+  }
+  for (const group of byText.values()) {
+    if (group.length !== 2) continue;
+    const [top, bottom] = [...group].sort((a, b) => a.y - b.y) as [LabelBox, LabelBox];
+    // When the exact same non-numeric label appears once near the top of the chart and once far below it,
+    // keep the lower axis title and drop the spurious top duplicate.
+    if (bottom.y - top.y >= 40) drop.add(top.idx);
+  }
+  return drop.size === 0 ? primitives : primitives.filter((_, i) => !drop.has(i));
+}
+
+/**
  * Rewrites unscaled chart value-axis ticks (`$300,000k` -> `$300k`) in a slide's display list
- * when the slide's chart XML specifies trailing-comma scaling (`$0,"k"`), leaving data labels untouched.
+ * when the slide's chart XML specifies trailing-comma scaling (`$0,"k"`), and drops duplicate chart titles.
  */
 export function applyChartAxisScales(
   list: SlideDisplayList,
   specs: readonly AxisScaleSpec[] | undefined,
   measure?: (text: string, font: string) => number,
 ): SlideDisplayList {
-  if (!specs || specs.length === 0) return list;
   let chartIdx = 0;
 
   const rewrite = (primitive: SlidePrimitive): SlidePrimitive => {
@@ -273,16 +305,21 @@ export function applyChartAxisScales(
       return { ...primitive, primitives: primitive.primitives.map(rewrite) };
     }
     if (primitive.kind !== "chart") return primitive;
-    const spec = specs[chartIdx] ?? specs[0];
+    const deduped = dedupeChartAxisTitles(primitive.primitives);
+    const spec = specs && specs.length > 0 ? (specs[chartIdx] ?? specs[0]) : undefined;
     chartIdx++;
-    if (!spec) return primitive;
+    if (!spec) {
+      return deduped === primitive.primitives ? primitive : { ...primitive, primitives: deduped };
+    }
 
-    const axisTickIndexes = findValueAxisTickIndexes(primitive.primitives, spec);
-    if (axisTickIndexes.size === 0) return primitive;
+    const axisTickIndexes = findValueAxisTickIndexes(deduped, spec);
+    if (axisTickIndexes.size === 0) {
+      return deduped === primitive.primitives ? primitive : { ...primitive, primitives: deduped };
+    }
 
     return {
       ...primitive,
-      primitives: primitive.primitives.map((child, childIndex) => {
+      primitives: deduped.map((child, childIndex) => {
         if (!axisTickIndexes.has(childIndex)) return child;
         if (child.kind !== "textBox" || child.lines.length !== 1) return child;
         const line = child.lines[0]!;

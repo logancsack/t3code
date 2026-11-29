@@ -553,3 +553,50 @@ it("renders external web citations as compact source chips without redundant Lin
   );
   expect(chips).toEqual(["bls.gov", "UK CPI releaseons.gov.uk"]);
 });
+
+it("demotes SVG alongside raster PNGs into a labeled Vector row, preserves 16:9 gallery labels, and stacks dense 3-column prose tables on mobile", async () => {
+  await render([
+    {
+      kind: "file",
+      url: "/s/hero0000000000000001",
+      title: "![Cedar hero cover",
+      contentType: "image/png",
+    },
+    {
+      kind: "file",
+      url: "/s/vect0000000000000002",
+      title: "Editable vector version",
+      contentType: "image/svg+xml",
+    },
+    {
+      kind: "file",
+      url: "/s/prom0000000000000003",
+      title: "Prompt notes",
+      contentType: "text/plain",
+    },
+  ]);
+  const imgs = container.querySelectorAll("button img");
+  expect(imgs).toHaveLength(1);
+  expect(imgs[0]?.getAttribute("alt")).toBe("Cedar hero cover");
+  expect(imgs[0]?.getAttribute("loading")).toBe("eager");
+  const rows = [...container.querySelectorAll("ul li")].map((li) => li.textContent);
+  expect(rows).toEqual(["Prompt notesDocument", "Editable vector versionVector"]);
+
+  await render([
+    {
+      kind: "table",
+      title: "Schedule",
+      columns: ["Day", "Time", "Plan"],
+      rows: [
+        [
+          "Tuesday",
+          "9:00–11:30 AM",
+          "Deep work block on quarterly financial close and board pack narrative",
+        ],
+      ],
+    },
+  ]);
+  expect(container.querySelector("[data-aldo-table-mobile]")?.textContent).toContain(
+    "Deep work block",
+  );
+});
