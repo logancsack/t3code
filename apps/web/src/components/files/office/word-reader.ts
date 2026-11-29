@@ -74,11 +74,10 @@ type NumberingState = {
 };
 
 function formatCounter(value: number, fmt: string): string {
-  const n = Math.max(1, value);
   switch (fmt) {
     case "lowerLetter":
     case "upperLetter": {
-      let rem = n;
+      let rem = Math.max(1, value);
       let out = "";
       while (rem > 0) {
         rem--;
@@ -104,7 +103,7 @@ function formatCounter(value: number, fmt: string): string {
         [4, "IV"],
         [1, "I"],
       ];
-      let rem = n;
+      let rem = Math.max(1, value);
       let out = "";
       for (const [num, sym] of pairs) {
         while (rem >= num) {
@@ -115,7 +114,7 @@ function formatCounter(value: number, fmt: string): string {
       return fmt === "lowerRoman" ? out.toLowerCase() : out;
     }
     default:
-      return String(n);
+      return String(Math.max(0, Math.trunc(value)));
   }
 }
 
@@ -282,6 +281,7 @@ function parseTableXml(tblXml: string, numbering?: NumberingState): WordReaderBl
   for (const trMatch of tblXml.matchAll(/<w:tr\b[^>]*>([\s\S]*?)<\/w:tr>/gi)) {
     const cells: MutableCell[] = [];
     let gridCol = 0;
+    let hadVMergeContinue = false;
 
     for (const tcMatch of (trMatch[1] ?? "").matchAll(/<w:tc\b[^>]*>([\s\S]*?)<\/w:tc>/gi)) {
       const tcBody = tcMatch[1] ?? "";
@@ -297,6 +297,7 @@ function parseTableXml(tblXml: string, numbering?: NumberingState): WordReaderBl
         const origin = activeVMerge.get(gridCol);
         if (origin) {
           origin.rowSpan = (origin.rowSpan ?? 1) + 1;
+          hadVMergeContinue = true;
           gridCol += colSpan;
           continue;
         }
@@ -331,7 +332,7 @@ function parseTableXml(tblXml: string, numbering?: NumberingState): WordReaderBl
       gridCol += colSpan;
     }
 
-    if (cells.some((c) => c.text.length > 0)) {
+    if (hadVMergeContinue || cells.some((c) => c.text.length > 0)) {
       rows.push(cells);
     }
   }

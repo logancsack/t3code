@@ -20,7 +20,16 @@ const XML_ENTITY: Record<string, string> = {
 };
 
 function decodeXml(value: string): string {
-  return value.replace(/&(?:quot|apos|amp|lt|gt);/g, (entity) => XML_ENTITY[entity] ?? entity);
+  return value.replace(
+    /&(?:#x([0-9a-f]+)|#(\d+)|quot|apos|amp|lt|gt);/gi,
+    (entity, hex?: string, dec?: string) => {
+      if (hex || dec) {
+        const cp = Number.parseInt((hex ?? dec)!, hex ? 16 : 10);
+        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : entity;
+      }
+      return XML_ENTITY[entity.toLowerCase()] ?? entity;
+    },
+  );
 }
 
 /**

@@ -154,10 +154,10 @@ describe("slide-chart-scale", () => {
       "ppt/slides/_rels/slide2.xml.rels",
       `<Relationships><Relationship Id="rId1" Target="../charts/chart2.xml"/></Relationships>`,
     );
-    // Slide 1 chart has NO explicit chart <c:title> and DOES have <c:catAx><c:title>Month (2026)</c:title>
+    // Slide 1 chart has NO explicit chart <c:title> and DOES have <c:catAx><c:title> with numeric entity
     zip.file(
       "ppt/charts/chart1.xml",
-      `<c:chartSpace><c:chart><c:plotArea><c:catAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Month (2026)</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx></c:plotArea></c:chart></c:chartSpace>`,
+      `<c:chartSpace><c:chart><c:plotArea><c:catAx><c:title><c:tx><c:rich><a:p><a:r><a:t>R&#38;D Month (2026)</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx></c:plotArea></c:chart></c:chartSpace>`,
     );
     // Slide 2 chart HAS an explicit chart <c:title> ("Revenue") and a matching bottom legend ("Revenue")
     zip.file(
@@ -167,7 +167,7 @@ describe("slide-chart-scale", () => {
 
     const bytes = await zip.generateAsync({ type: "uint8array" });
     const meta = await extractSlideChartMetadata(bytes);
-    expect(meta.duplicateAxisTitles.get(0)).toEqual(["Month (2026)"]);
+    expect(meta.duplicateAxisTitles.get(0)).toEqual(["R&D Month (2026)"]);
     expect(meta.duplicateAxisTitles.get(1)).toBeUndefined();
 
     const makeList = (topText: string, bottomText: string) =>
@@ -192,7 +192,7 @@ describe("slide-chart-scale", () => {
 
     // Slide 1: confirmed un-titled category-axis duplicate IS dropped
     const cleaned1 = applyChartAxisScales(
-      makeList("Month (2026)", "Month (2026)"),
+      makeList("R&D Month (2026)", "R&D Month (2026)"),
       undefined,
       undefined,
       meta.duplicateAxisTitles.get(0),
@@ -202,7 +202,7 @@ describe("slide-chart-scale", () => {
     };
     expect(chart1.primitives.map((tb) => [tb.lines[0].runs[0].text, tb.lines[0].baseline])).toEqual(
       [
-        ["Month (2026)", 320],
+        ["R&D Month (2026)", 320],
         ["Revenue ($k)", 180],
       ],
     );

@@ -79,4 +79,51 @@ describe("extractWordReaderBlocks", () => {
       },
     ]);
   });
+
+  it("preserves zero-started decimal lists and empty rows spanned by vertical merges", async () => {
+    const zip = new JSZip();
+    zip.file(
+      "word/numbering.xml",
+      `<w:numbering ${NS}>
+        <w:abstractNum w:abstractNumId="0">
+          <w:lvl w:ilvl="0"><w:start w:val="0"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>
+        </w:abstractNum>
+        <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
+      </w:numbering>`,
+    );
+    zip.file(
+      "word/document.xml",
+      `<w:document ${NS}><w:body>
+        <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Baseline</w:t></w:r></w:p>
+        <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Step one</w:t></w:r></w:p>
+        <w:tbl>
+          <w:tr>
+            <w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>Group A</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>100</w:t></w:r></w:p></w:tc>
+          </w:tr>
+          <w:tr>
+            <w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>
+            <w:tc><w:p/></w:tc>
+          </w:tr>
+          <w:tr>
+            <w:tc><w:p><w:r><w:t>Group B</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>200</w:t></w:r></w:p></w:tc>
+          </w:tr>
+        </w:tbl>
+      </w:body></w:document>`,
+    );
+    const blocks = await extractWordReaderBlocks(await zip.generateAsync({ type: "uint8array" }));
+    expect(blocks).toEqual([
+      { kind: "paragraph", runs: [{ text: "Baseline" }], list: { level: 0, marker: "0." } },
+      { kind: "paragraph", runs: [{ text: "Step one" }], list: { level: 0, marker: "1." } },
+      {
+        kind: "table",
+        rows: [
+          [{ text: "Group A", rowSpan: 2 }, { text: "100" }],
+          [{ text: "" }],
+          [{ text: "Group B" }, { text: "200" }],
+        ],
+      },
+    ]);
+  });
 });
