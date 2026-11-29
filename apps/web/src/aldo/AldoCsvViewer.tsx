@@ -1,7 +1,8 @@
 // In-app CSV table viewer for AldoShareViewer.tsx: replaces the broken raw
 // <iframe> fallback for text/csv shares (browsers download CSVs instead of
-// rendering them in frames). Normal files (<= 5 MB) load into a searchable,
-// sortable tabular view; larger files stream via t3code's LargeTextViewer.
+// rendering them in frames). Small files within the rendered-cell budget load
+// into a searchable, sortable table; larger or wider files hand off to
+// t3code's virtualized LargeTextViewer.
 
 import { ArrowDownIcon, ArrowUpIcon, SearchIcon, XIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
@@ -11,8 +12,7 @@ import { Spinner } from "../components/ui/spinner";
 import { cn } from "../lib/utils";
 import {
   CSV_INLINE_MAX_BYTES,
-  CSV_MAX_COLUMNS,
-  CSV_MAX_ROWS,
+  exceedsInlineCsvBudget,
   filterAndSortCsvRows,
   parseCsvTable,
   type CsvSort,
@@ -56,6 +56,7 @@ export default function AldoCsvViewer(props: {
 }) {
   const [attempt, setAttempt] = useState(0);
   const [streamLarge, setStreamLarge] = useState((props.sizeBytes ?? 0) > CSV_INLINE_MAX_BYTES);
+  const [streamedText, setStreamedText] = useState<string | null>(null);
   const [table, setTable] = useState<ParsedCsvTable | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -64,9 +65,11 @@ export default function AldoCsvViewer(props: {
   useEffect(() => {
     if ((props.sizeBytes ?? 0) > CSV_INLINE_MAX_BYTES) {
       setStreamLarge(true);
+      setStreamedText(null);
       return;
     }
     setStreamLarge(false);
+    setStreamedText(null);
     setTable(null);
     setError(null);
     setQuery("");
@@ -75,8 +78,17 @@ export default function AldoCsvViewer(props: {
     void readBoundedText(props.src, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
-        if (result === "too-large") setStreamLarge(true);
-        else setTable(parseCsvTable(result));
+        if (result === "too-large") {
+          setStreamLarge(true);
+          return;
+        }
+        const parsed = parseCsvTable(result);
+        if (exceedsInlineCsvBudget(parsed)) {
+          setStreamedText(result);
+          setStreamLarge(true);
+        } else {
+          setTable(parsed);
+        }
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
@@ -102,8 +114,8 @@ export default function AldoCsvViewer(props: {
       >
         <LargeTextViewer
           name={props.name}
-          src={props.src}
           delimiter=","
+          {...(streamedText !== null ? { text: streamedText } : { src: props.src })}
           {...(props.sizeBytes === undefined ? {} : { sizeBytes: props.sizeBytes })}
         />
       </Suspense>
@@ -183,12 +195,6 @@ export default function AldoCsvViewer(props: {
           ) : null}
         </div>
       </div>
-      {table.truncated ? (
-        <div className="shrink-0 border-border/60 border-b bg-muted/50 px-3 py-1.5 text-muted-foreground text-xs sm:px-4">
-          Showing the first {CSV_MAX_ROWS.toLocaleString()} rows and {CSV_MAX_COLUMNS} columns.
-          Download for the full file.
-        </div>
-      ) : null}
       <div className="min-h-0 flex-1 overflow-auto">
         {visibleRows.length === 0 ? (
           <div className="flex h-full min-h-40 items-center justify-center p-6 text-muted-foreground text-sm">

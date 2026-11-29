@@ -4,10 +4,11 @@
 
 import { csvPreviewDelimiter, parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
 
-/** CSVs up to this size load into the searchable/sortable table; larger files stream via LargeTextViewer. */
-export const CSV_INLINE_MAX_BYTES = 5 * 1024 * 1024;
-export const CSV_MAX_ROWS = 2_000;
-export const CSV_MAX_COLUMNS = 100;
+/** CSVs within this byte and rendered-cell budget open in the searchable/sortable inline table; larger or wider files stream via LargeTextViewer's virtualized grid. */
+export const CSV_INLINE_MAX_BYTES = 512 * 1024;
+const CSV_INLINE_MAX_ROWS = 500;
+const CSV_INLINE_MAX_COLUMNS = 40;
+const CSV_INLINE_MAX_CELLS = 5_000;
 
 export interface ParsedCsvTable {
   readonly columns: ReadonlyArray<string>;
@@ -20,14 +21,14 @@ export interface CsvSort {
   readonly direction: "asc" | "desc";
 }
 
-/** Parses CSV/TSV text into a header row and normalized data rows, capped cleanly for responsive viewing. */
+/** Parses CSV/TSV text into a header row and normalized data rows within the inline table bounds. */
 export function parseCsvTable(text: string): ParsedCsvTable {
   const clean = text.startsWith("\uFEFF") ? text.slice(1) : text;
   if (!clean.trim()) return { columns: [], rows: [], truncated: false };
   const delimiter = csvPreviewDelimiter(clean.slice(0, 64 * 1024));
   const parsed = parseDelimitedPreview(clean, delimiter, {
-    maxRows: CSV_MAX_ROWS + 1,
-    maxColumns: CSV_MAX_COLUMNS,
+    maxRows: CSV_INLINE_MAX_ROWS + 1,
+    maxColumns: CSV_INLINE_MAX_COLUMNS,
     maxCellLength: 32 * 1024,
     detectCsv: false,
   });
@@ -44,6 +45,16 @@ export function parseCsvTable(text: string): ParsedCsvTable {
     rows,
     truncated: parsed.truncated,
   };
+}
+
+/** Whether a parsed CSV exceeds the inline DOM-cell budget and should hand off to LargeTextViewer's virtualized grid. */
+export function exceedsInlineCsvBudget(table: ParsedCsvTable): boolean {
+  return (
+    table.truncated ||
+    table.rows.length > CSV_INLINE_MAX_ROWS ||
+    table.columns.length > CSV_INLINE_MAX_COLUMNS ||
+    table.rows.length * table.columns.length > CSV_INLINE_MAX_CELLS
+  );
 }
 
 /** Parses currency/percent/accounting cells (e.g. "$1,234.50", "(450)", "12.5%") into numbers for sorting. */

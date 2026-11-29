@@ -775,7 +775,7 @@ export function AldoConversation(
         const absoluteIndex = since + index;
         let answeredWith: string | undefined;
         if (entry.kind === "message" && entry.role === "assistant") {
-          for (let j = absoluteIndex + 1; j < entries.length; j++) {
+          for (let j = index + 1; j < entries.length; j++) {
             const next = entries[j];
             if (next?.kind === "message" && next.role === "user") {
               answeredWith = next.text;
