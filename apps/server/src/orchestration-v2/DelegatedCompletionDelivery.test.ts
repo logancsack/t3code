@@ -6078,3 +6078,87 @@ it.effect(
       }
     }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect(
+  "passes isolation: worktree on initialDelegates through as independent worktree preparation",
+  () =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectId = ProjectId.make("project:collab-isolation");
+      yield* projects.create({
+        commandId: CommandId.make("collab-iso:project"),
+        projectId,
+        title: "Collaboration Isolation",
+        workspaceRoot: "/workspace/collaboration-isolation",
+      });
+      const threadId = ThreadId.make("thread:collab-isolation");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("collab-iso:start"),
+        createdBy: "user",
+        creationSource: "web",
+        threadId,
+        projectId,
+        title: "Isolated collaboration",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: "main",
+        worktreePath: "/workspace/collaboration-isolation",
+        initialMessage: {
+          messageId: MessageId.make("collab-iso:message"),
+          text: "Split the work",
+          attachments: [],
+          workspaceStrategy: { type: "root", branch: "main" },
+        },
+        initialDelegates: [
+          { modelSelection, task: "Shared worker", isolation: "shared" },
+          { modelSelection, task: "Worktree worker", isolation: "worktree" },
+        ],
+      });
+      const parent = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(parent.subagents, 2);
+      const sharedTask = parent.subagents.find((task) => task.prompt === "Shared worker")!;
+      const worktreeTask = parent.subagents.find((task) => task.prompt === "Worktree worker")!;
+      const sharedChildBefore = yield* orchestrator.getThreadProjection(sharedTask.childThreadId!);
+      const worktreeChildBefore = yield* orchestrator.getThreadProjection(
+        worktreeTask.childThreadId!,
+      );
+      assert.equal(sharedChildBefore.runs[0]!.status, "preparing");
+      assert.isUndefined(sharedChildBefore.runs[0]!.workspacePreparation);
+      assert.equal(worktreeChildBefore.runs[0]!.status, "preparing");
+      assert.deepEqual(worktreeChildBefore.runs[0]!.workspacePreparation, {
+        type: "worktree",
+        baseRef: "main",
+        startFromOrigin: false,
+      });
+      assert.isNull(worktreeChildBefore.thread.branch);
+      assert.isNull(worktreeChildBefore.thread.worktreePath);
+
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("collab-iso:workspace"),
+        threadId,
+        branch: "parent-branch",
+        worktreePath: "/workspace/parent-prepared",
+      });
+      yield* orchestrator.dispatch({
+        type: "prepared-run.release",
+        commandId: CommandId.make("collab-iso:release"),
+        threadId,
+        runId: parent.runs[0]!.id,
+      });
+
+      const sharedChildAfter = yield* orchestrator.getThreadProjection(sharedTask.childThreadId!);
+      const worktreeChildAfter = yield* orchestrator.getThreadProjection(
+        worktreeTask.childThreadId!,
+      );
+      assert.equal(sharedChildAfter.thread.branch, "parent-branch");
+      assert.equal(sharedChildAfter.thread.worktreePath, "/workspace/parent-prepared");
+      assert.equal(sharedChildAfter.runs[0]!.status, "starting");
+      assert.isNull(worktreeChildAfter.thread.branch);
+      assert.isNull(worktreeChildAfter.thread.worktreePath);
+      assert.equal(worktreeChildAfter.runs[0]!.status, "preparing");
+    }).pipe(Effect.provide(layerTest)),
+);

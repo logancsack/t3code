@@ -137,9 +137,17 @@ export function deriveLatestContextWindowSnapshot(
       entry.item.status === "completed" &&
       !isRetiredProviderThreadItem(entry.item, providerThread),
   )?.item;
-  const usageUpdatedAt =
-    liveUsage?.updatedAt ??
-    (providerThread?.contextUsage != null ? DateTime.formatIso(providerThread.updatedAt) : null);
+  const providerUsage = providerThread?.contextUsage ?? null;
+  const providerUsageUpdatedAt =
+    providerUsage !== null && providerThread?.updatedAt !== undefined
+      ? DateTime.formatIso(providerThread.updatedAt)
+      : null;
+  const preferProviderUsage =
+    providerUsageUpdatedAt !== null &&
+    (liveUsage == null || Date.parse(providerUsageUpdatedAt) > Date.parse(liveUsage.updatedAt));
+  const usageUpdatedAt = preferProviderUsage
+    ? providerUsageUpdatedAt
+    : (liveUsage?.updatedAt ?? providerUsageUpdatedAt);
   if (latestCompletedCompaction !== undefined) {
     const compactedAt = DateTime.formatIso(
       latestCompletedCompaction.completedAt ?? latestCompletedCompaction.updatedAt,
@@ -149,13 +157,15 @@ export function deriveLatestContextWindowSnapshot(
     if (usageUpdatedAt === null || Date.parse(compactedAt) > Date.parse(usageUpdatedAt)) {
       return compactionSnapshot(
         latestCompletedCompaction,
-        liveUsage?.maxTokens ?? asFiniteNumber(providerThread?.contextUsage?.maxTokens),
+        (preferProviderUsage ? asFiniteNumber(providerUsage?.maxTokens) : liveUsage?.maxTokens) ??
+          liveUsage?.maxTokens ??
+          asFiniteNumber(providerUsage?.maxTokens),
         compactedAt,
       );
     }
   }
 
-  if (liveUsage != null) {
+  if (liveUsage != null && !preferProviderUsage) {
     const usedTokens = Math.max(0, liveUsage.usedTokens);
     const maxTokens = liveUsage.maxTokens ?? null;
     const usedPercentage =
@@ -187,13 +197,7 @@ export function deriveLatestContextWindowSnapshot(
       updatedAt: liveUsage.updatedAt,
     };
   }
-  const providerUsage = providerThread?.contextUsage;
-  const providerUsageUpdatedAt = providerThread?.updatedAt;
-  if (
-    providerUsage !== null &&
-    providerUsage !== undefined &&
-    providerUsageUpdatedAt !== undefined
-  ) {
+  if (providerUsage !== null && providerUsageUpdatedAt !== null) {
     const maxTokens = asFiniteNumber(providerUsage.maxTokens);
     const usedTokens = providerUsage.usedTokens;
     const usedPercentage =
@@ -219,7 +223,7 @@ export function deriveLatestContextWindowSnapshot(
       compactsAutomatically: providerUsage.compactsAutomatically ?? null,
       cost: providerUsage.cost ?? null,
       autoCompactThreshold: providerUsage.autoCompactThreshold ?? null,
-      updatedAt: DateTime.formatIso(providerUsageUpdatedAt),
+      updatedAt: providerUsageUpdatedAt,
     };
   }
   for (let index = entries.length - 1; index >= 0; index -= 1) {

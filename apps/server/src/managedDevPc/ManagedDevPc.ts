@@ -246,6 +246,7 @@ export class ManagedDevPc extends Context.Service<
       readonly threadProviderContinuation: true;
       readonly threadModelHandoff: true;
       readonly initialDelegates: true;
+      readonly initialDelegateIsolation: true;
       readonly threadTools: readonly string[];
     }>;
     readonly dispatch: (
@@ -408,6 +409,7 @@ const make = Effect.gen(function* () {
       threadProviderContinuation: true as const,
       threadModelHandoff: true as const,
       initialDelegates: true as const,
+      initialDelegateIsolation: true as const,
       threadTools: registeredThreadToolNames(),
     })),
   );

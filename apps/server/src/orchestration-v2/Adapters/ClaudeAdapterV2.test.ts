@@ -909,6 +909,44 @@ describe("ClaudeAdapterV2 device instructions", () => {
     assert.notInclude(append({ mcp: false, deviceToolsAvailable: true }), "## T3 Code devices");
   });
 
+  it("omits send_to_user, device, and PR linking instructions when disabled via T3CODE_DISABLED_MCP_TOOLKITS", () => {
+    const prev = process.env.T3CODE_DISABLED_MCP_TOOLKITS;
+    process.env.T3CODE_DISABLED_MCP_TOOLKITS = "sendToUser, device, pullRequests";
+    try {
+      const text = append({ mcp: true, deviceToolsAvailable: true });
+      assert.notInclude(text, "send_to_user");
+      assert.notInclude(text, "## T3 Code devices");
+      assert.notInclude(text, "<pull_request_linking>");
+      assert.include(text, "Use `delegate_task`");
+    } finally {
+      if (prev === undefined) delete process.env.T3CODE_DISABLED_MCP_TOOLKITS;
+      else process.env.T3CODE_DISABLED_MCP_TOOLKITS = prev;
+    }
+  });
+
+  it("omits secrets, schedules, and threadLaunch instructions when disabled via T3CODE_DISABLED_MCP_TOOLKITS", () => {
+    const prev = process.env.T3CODE_DISABLED_MCP_TOOLKITS;
+    try {
+      delete process.env.T3CODE_DISABLED_MCP_TOOLKITS;
+      const full = append({ mcp: true, deviceToolsAvailable: false });
+      assert.include(full, "`request_secret`");
+      assert.include(full, "`schedule_task`");
+      assert.include(full, "`t3_thread_launch`");
+      assert.include(full, "`create_threads`");
+
+      process.env.T3CODE_DISABLED_MCP_TOOLKITS = "secrets, schedules, threadLaunch";
+      const trimmed = append({ mcp: true, deviceToolsAvailable: false });
+      assert.notInclude(trimmed, "request_secret");
+      assert.notInclude(trimmed, "schedule_task");
+      assert.notInclude(trimmed, "t3_thread_launch");
+      assert.notInclude(trimmed, "create_threads");
+      assert.include(trimmed, "Use `delegate_task`");
+    } finally {
+      if (prev === undefined) delete process.env.T3CODE_DISABLED_MCP_TOOLKITS;
+      else process.env.T3CODE_DISABLED_MCP_TOOLKITS = prev;
+    }
+  });
+
   it("gives native subagents the device block only in a session with device access", async () => {
     // Subagents start from their task prompt, not the parent's system prompt.
     const subagentContext = (input: {

@@ -174,6 +174,13 @@ describe("legacyThreadDetail", () => {
       ],
       turnItems: [
         item("tool", { type: "command_execution", input: "ls", status: "failed" }),
+        item("dynamic", {
+          type: "dynamic_tool",
+          toolName: "mcp__t3-code__delegate_task",
+          title: "Delegate task",
+          input: {},
+          status: "completed",
+        }),
         item("error", {
           type: "error",
           failure: {
@@ -201,7 +208,7 @@ describe("legacyThreadDetail", () => {
     [
       "provider.turn.dispatched",
       {
-        turnId: null,
+        turnId: run,
         payload: {
           requestId: "msg-1",
           modelSelection: { instanceId: "codex", model: "gpt" },
@@ -209,7 +216,6 @@ describe("legacyThreadDetail", () => {
         },
       },
     ],
-    ["tool.completed", { turnId: run, payload: { toolCallId: "tool", status: "failed" } }],
     [
       "runtime.error",
       {
@@ -230,6 +236,147 @@ describe("legacyThreadDetail", () => {
     const found = activity(kind);
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject(expected);
+  });
+
+  it("includes toolName on dynamic_tool items alongside standard tool items", () => {
+    const tools = activity("tool.completed");
+    expect(tools).toHaveLength(2);
+    expect(tools.find((entry) => entry.id === "tool")).toMatchObject({
+      turnId: run,
+      payload: { toolCallId: "tool", status: "failed" },
+    });
+    expect(tools.find((entry) => entry.id === "dynamic")).toMatchObject({
+      turnId: run,
+      payload: {
+        toolCallId: "dynamic",
+        itemType: "dynamic_tool",
+        toolName: "mcp__t3-code__delegate_task",
+        detail: "mcp__t3-code__delegate_task",
+        status: "completed",
+      },
+    });
+  });
+
+  it("falls back to turnTokenUsage or providerThreads contextUsage when turn.tokenUsage is missing", () => {
+    const turnUsageDetail = legacyThreadDetail({
+      shell: {
+        id: ThreadId.make("thread-1"),
+        status: "completed",
+        activeRunId: null,
+        latestRunId: run,
+        pendingRuntimeRequest: null,
+        createdAt: at(-60_000),
+        updatedAt: at(-1_000),
+      } as OrchestrationV2ThreadShell,
+      projection: {
+        updatedAt: at(-1_000),
+        runs: [],
+        attempts: [{ id: "attempt-1", runId: run }],
+        runtimeRequests: [],
+        messages: [],
+        plans: [],
+        checkpoints: [],
+        providerThreads: [
+          {
+            id: "pt-1",
+            contextUsage: {
+              usedTokens: 4_500,
+              totalProcessedTokens: 12_000,
+              maxTokens: 200_000,
+            },
+            updatedAt: at(-1_000),
+          },
+        ],
+        providerTurns: [
+          {
+            id: "provider-turn-1",
+            providerThreadId: "pt-1",
+            ordinal: 1,
+            runAttemptId: "attempt-1",
+            startedAt: at(-4_000),
+            completedAt: at(-2_000),
+            turnTokenUsage: {
+              usageScope: "main_agent",
+              usageStatus: "complete",
+              inputTokens: 3_000,
+              cachedInputTokens: 1_000,
+              outputTokens: 500,
+            },
+          },
+        ],
+        turnItems: [],
+      } as unknown as OrchestrationV2ThreadProjection,
+    });
+    expect(
+      turnUsageDetail.activities.filter((entry) => entry.kind === "context-window.updated"),
+    ).toMatchObject([
+      {
+        turnId: run,
+        payload: {
+          usedTokens: 4_500,
+          totalProcessedTokens: 12_000,
+          maxTokens: 200_000,
+          inputTokens: 3_000,
+          cachedInputTokens: 1_000,
+          outputTokens: 500,
+        },
+      },
+    ]);
+
+    const threadContextOnly = legacyThreadDetail({
+      shell: {
+        id: ThreadId.make("thread-1"),
+        status: "completed",
+        activeRunId: null,
+        latestRunId: run,
+        pendingRuntimeRequest: null,
+        createdAt: at(-60_000),
+        updatedAt: at(-1_000),
+      } as OrchestrationV2ThreadShell,
+      projection: {
+        updatedAt: at(-1_000),
+        runs: [],
+        attempts: [{ id: "attempt-1", runId: run }],
+        runtimeRequests: [],
+        messages: [],
+        plans: [],
+        checkpoints: [],
+        providerThreads: [
+          {
+            id: "pt-1",
+            contextUsage: {
+              usedTokens: 9_000,
+              totalProcessedTokens: 25_000,
+              maxTokens: 128_000,
+            },
+            updatedAt: at(-1_000),
+          },
+        ],
+        providerTurns: [
+          {
+            id: "provider-turn-1",
+            providerThreadId: "pt-1",
+            ordinal: 1,
+            runAttemptId: "attempt-1",
+            startedAt: at(-4_000),
+            completedAt: at(-2_000),
+          },
+        ],
+        turnItems: [],
+      } as unknown as OrchestrationV2ThreadProjection,
+    });
+    expect(
+      threadContextOnly.activities.filter((entry) => entry.kind === "context-window.updated"),
+    ).toMatchObject([
+      {
+        turnId: run,
+        payload: {
+          usedTokens: 9_000,
+          totalProcessedTokens: 25_000,
+          maxTokens: 128_000,
+        },
+      },
+    ]);
   });
 });
 

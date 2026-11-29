@@ -107,6 +107,7 @@ export type OrchestrationV2ThreadHistoryOrigin = typeof OrchestrationV2ThreadHis
 export const InitialDelegate = Schema.Struct({
   modelSelection: ModelSelection,
   task: TrimmedNonEmptyString.check(Schema.isMaxLength(50_000)),
+  isolation: Schema.optional(Schema.Literals(["shared", "worktree"])),
 });
 export const InitialDelegates = Schema.Array(InitialDelegate).check(
   Schema.isMinLength(1),

@@ -10009,11 +10009,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         text: command.task,
         attachments: launch?.attachments ?? [],
         modelSelection: command.modelSelection,
-        dispatchMode: launch?.waitForWorkspace
-          ? { type: "defer_start" }
-          : command.workspaceStrategy === undefined
-            ? { type: "start_immediately" }
-            : { type: "defer_start", workspaceStrategy: command.workspaceStrategy },
+        dispatchMode:
+          command.workspaceStrategy !== undefined
+            ? { type: "defer_start", workspaceStrategy: command.workspaceStrategy }
+            : launch?.waitForWorkspace
+              ? { type: "defer_start" }
+              : { type: "start_immediately" },
       } satisfies Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
       yield* dispatchMessage(childMessageCommand, events, effects);
 
@@ -15529,6 +15530,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               });
             }
             for (const [index, delegate] of command.initialDelegates.entries()) {
+              const parentWorkspace = command.initialMessage?.workspaceStrategy;
+              const delegateWorkspaceStrategy =
+                delegate.isolation === "worktree"
+                  ? parentWorkspace?.type === "worktree"
+                    ? {
+                        type: "worktree" as const,
+                        baseRef: parentWorkspace.baseRef,
+                        ...(parentWorkspace.startFromOrigin === undefined
+                          ? {}
+                          : { startFromOrigin: parentWorkspace.startFromOrigin }),
+                      }
+                    : {
+                        type: "worktree" as const,
+                        baseRef: parentWorkspace?.branch ?? command.branch ?? "HEAD",
+                        startFromOrigin: false,
+                      }
+                  : undefined;
               yield* dispatchDelegatedTaskRequest(
                 {
                   type: "delegated_task.request",
@@ -15542,6 +15560,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   task: delegate.task,
                   runtimeMode: command.runtimeMode,
                   interactionMode: command.interactionMode,
+                  ...(delegateWorkspaceStrategy === undefined
+                    ? {}
+                    : { workspaceStrategy: delegateWorkspaceStrategy }),
                   completionWake: "always",
                 },
                 events,

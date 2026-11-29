@@ -1,5 +1,6 @@
 import * as NodeAssert from "node:assert/strict";
 
+import { DISABLED_MCP_TOOLKITS_ENV } from "@t3tools/provider-core/server/mcpSession";
 import { T3_CODE_DEVICE_TOOL_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { describe, it } from "vite-plus/test";
 
@@ -76,6 +77,52 @@ describe("Codex device context", () => {
     NodeAssert.ok(tools(true).includes(T3_CODE_DEVICE_TOOL_INSTRUCTIONS));
     NodeAssert.ok(!tools(true).includes("ToolSearch"));
     NodeAssert.ok(!tools(false).includes("## T3 Code devices"));
+  });
+
+  it("omits browser, device, and PR linking instructions when disabled via T3CODE_DISABLED_MCP_TOOLKITS", () => {
+    const prev = process.env[DISABLED_MCP_TOOLKITS_ENV];
+    process.env[DISABLED_MCP_TOOLKITS_ENV] = "preview, device, pullRequests";
+    try {
+      const context = buildCodexAdditionalContext(
+        { model: "gpt-6.1-sol" },
+        { browser: true, device: true },
+      );
+      NodeAssert.equal(context.t3_code_tools, undefined);
+      NodeAssert.ok(!context.t3_code_runtime!.value.includes("<pull_request_linking>"));
+    } finally {
+      if (prev === undefined) delete process.env[DISABLED_MCP_TOOLKITS_ENV];
+      else process.env[DISABLED_MCP_TOOLKITS_ENV] = prev;
+    }
+  });
+
+  it("omits secrets, schedules, and threadLaunch instructions when disabled via T3CODE_DISABLED_MCP_TOOLKITS", () => {
+    const orchestration = (disabled?: string) => {
+      const prev = process.env[DISABLED_MCP_TOOLKITS_ENV];
+      if (disabled === undefined) delete process.env[DISABLED_MCP_TOOLKITS_ENV];
+      else process.env[DISABLED_MCP_TOOLKITS_ENV] = disabled;
+      try {
+        return Object.entries(buildCodexAdditionalContext({ model: "gpt-6.1-sol" }))
+          .filter(([key]) => key.startsWith("t3_code_orchestration_"))
+          .map(([, entry]) => entry.value)
+          .join("\n");
+      } finally {
+        if (prev === undefined) delete process.env[DISABLED_MCP_TOOLKITS_ENV];
+        else process.env[DISABLED_MCP_TOOLKITS_ENV] = prev;
+      }
+    };
+
+    const full = orchestration();
+    NodeAssert.ok(full.includes("`request_secret`"));
+    NodeAssert.ok(full.includes("`schedule_task`"));
+    NodeAssert.ok(full.includes("`t3_thread_launch`"));
+    NodeAssert.ok(full.includes("`create_threads`"));
+
+    const trimmed = orchestration("secrets, schedules, threadLaunch");
+    NodeAssert.ok(!trimmed.includes("request_secret"));
+    NodeAssert.ok(!trimmed.includes("schedule_task"));
+    NodeAssert.ok(!trimmed.includes("t3_thread_launch"));
+    NodeAssert.ok(!trimmed.includes("create_threads"));
+    NodeAssert.ok(trimmed.includes("Use `delegate_task`"));
   });
 });
 

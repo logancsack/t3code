@@ -1,8 +1,12 @@
 import type { ProviderInteractionMode } from "@t3tools/contracts";
 
-// Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
-export const T3_CODE_ORCHESTRATION_SECTIONS: ReadonlyArray<string> = [
-  `## T3 Code orchestration
+import {
+  isMcpToolkitDisabled,
+  parseDisabledMcpToolkits,
+  type McpToolkitGroup,
+} from "./mcpSession.ts";
+
+const ORCHESTRATION_SECTION_1 = `## T3 Code orchestration
 
 Ordinary coding tasks need no T3 tools.
 
@@ -10,19 +14,62 @@ Ordinary coding tasks need no T3 tools.
 - Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in \`task\`.
 - Every new delegate review or re-check is a new \`delegate_task\` (brief, findings, objections), never a \`t3_thread_send\`. Fix small review findings yourself; start no delegate for them. When told to proceed without a delegate, or to run fewer, \`task_cancel\` the extras. Start no replacement.
 - Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with \`task_cancel\`, never \`t3_thread_interrupt\` on a \`childThreadId\`.
-- As a subagent or child, do the work yourself. Start no subagents unless your task says to.`,
-  `- \`t3_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Otherwise independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.
-- Given a thread id, \`t3_thread_read\` it before you answer about it. Asked to settle a thread, this one too: \`t3_thread_organize\`.
-- Another machine: \`t3_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to T3 tools.
-- Unlinked ("delegate this to my vps"): \`t3_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat. No link tools: say to enable Settings → Labs → Linked environments.
-- In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
-- A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
-- T3 tools may load late. Try the name once before you call it absent.`,
-  `### Visuals and preview
+- As a subagent or child, do the work yourself. Start no subagents unless your task says to.`;
 
-- Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
-- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
-];
+const THREAD_LAUNCH_BULLET = `- \`t3_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Otherwise independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.`;
+
+const THREAD_AND_ENV_BULLETS = [
+  `- Given a thread id, \`t3_thread_read\` it before you answer about it. Asked to settle a thread, this one too: \`t3_thread_organize\`.`,
+  `- Another machine: \`t3_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to T3 tools.`,
+  `- Unlinked ("delegate this to my vps"): \`t3_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat. No link tools: say to enable Settings → Labs → Linked environments.`,
+  `- In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.`,
+] as const;
+
+const REQUEST_SECRET_SENTENCE = `A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument.`;
+
+const SCHEDULE_TASK_SENTENCE = `Asked only to schedule: \`schedule_task\` without running its prompt.`;
+
+const LATE_LOAD_BULLET = `- T3 tools may load late. Try the name once before you call it absent.`;
+
+const HTML_VISUALS_BULLET = `- Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.`;
+
+const PREVIEW_BROWSER_BULLET = `- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`;
+
+// Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
+export function activeOrchestrationSections(
+  disabled: ReadonlySet<McpToolkitGroup> = parseDisabledMcpToolkits(),
+): ReadonlyArray<string> {
+  const secretsAndSchedules = [
+    ...(disabled.has("secrets") ? [] : [REQUEST_SECRET_SENTENCE]),
+    ...(disabled.has("schedules") ? [] : [SCHEDULE_TASK_SENTENCE]),
+  ];
+  const section2 = [
+    ...(disabled.has("threadLaunch") ? [] : [THREAD_LAUNCH_BULLET]),
+    ...THREAD_AND_ENV_BULLETS,
+    ...(secretsAndSchedules.length > 0 ? [`- ${secretsAndSchedules.join(" ")}`] : []),
+    LATE_LOAD_BULLET,
+  ].join("\n");
+  const section3 = [
+    `### Visuals and preview`,
+    ``,
+    HTML_VISUALS_BULLET,
+    ...(disabled.has("preview") ? [] : [PREVIEW_BROWSER_BULLET]),
+  ].join("\n");
+  return [ORCHESTRATION_SECTION_1, section2, section3];
+}
+
+export function activeOrchestrationInstructions(
+  disabled: ReadonlySet<McpToolkitGroup> = parseDisabledMcpToolkits(),
+): string {
+  return `
+
+${activeOrchestrationSections(disabled).join("\n\n")}
+`;
+}
+
+const T3_CODE_ORCHESTRATION_SECTIONS: ReadonlyArray<string> = activeOrchestrationSections(
+  new Set(),
+);
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
 
@@ -71,6 +118,7 @@ export interface T3AcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly hasBrowserTools?: boolean;
 }
 
 /** ACP lacks system/developer fields; inject context on first prompt and tool/mode changes. */
@@ -81,10 +129,21 @@ export function t3AcpPromptWithInstructions(input: {
 }): string {
   // Native slash commands must remain at the start of the prompt.
   if (input.prompt.trimStart().startsWith("/")) return input.prompt;
+  const hasBrowserTools = (input.state.hasBrowserTools ?? true) && !isMcpToolkitDisabled("preview");
+  const previousHasBrowserTools =
+    input.previousState === undefined
+      ? undefined
+      : (input.previousState.hasBrowserTools ?? true) && !isMcpToolkitDisabled("preview");
+  const hasDeviceTools = input.state.hasDeviceTools && !isMcpToolkitDisabled("device");
+  const previousHasDeviceTools =
+    input.previousState === undefined
+      ? undefined
+      : input.previousState.hasDeviceTools && !isMcpToolkitDisabled("device");
   if (
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
-    input.previousState.hasDeviceTools === input.state.hasDeviceTools
+    previousHasDeviceTools === hasDeviceTools &&
+    previousHasBrowserTools === hasBrowserTools
   ) {
     return input.prompt;
   }
@@ -94,9 +153,9 @@ export function t3AcpPromptWithInstructions(input: {
       : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
     ...(input.state.hasT3Mcp
       ? [
-          T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim(),
-          ...(input.state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
-          T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
+          ...(hasBrowserTools ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
+          ...(hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
+          activeOrchestrationInstructions().trim(),
           T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS,
         ]
       : []),
@@ -104,10 +163,12 @@ export function t3AcpPromptWithInstructions(input: {
   return `<t3_code_instructions>\n${instructions.join("\n\n")}\n</t3_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean) =>
-  hasDeviceTools
-    ? `${T3_CODE_ORCHESTRATION_INSTRUCTIONS}\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n`
-    : T3_CODE_ORCHESTRATION_INSTRUCTIONS;
+const orchestrationInstructions = (hasDeviceTools: boolean) => {
+  const base = activeOrchestrationInstructions();
+  return hasDeviceTools && !isMcpToolkitDisabled("device")
+    ? `${base}\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n`
+    : base;
+};
 
 function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
   return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -122,13 +183,14 @@ export function t3OrchestrationPrompt(input: {
   readonly deviceInstructionsDelivered: boolean;
 }): string {
   if (!input.hasT3Mcp) return input.prompt;
+  const allowDeviceTools = input.hasDeviceTools && !isMcpToolkitDisabled("device");
   if (!input.orchestrationDelivered) {
     return prependT3OrchestrationInstructions(
       input.prompt,
-      orchestrationInstructions(input.hasDeviceTools),
+      orchestrationInstructions(allowDeviceTools),
     );
   }
-  return input.hasDeviceTools && !input.deviceInstructionsDelivered
+  return allowDeviceTools && !input.deviceInstructionsDelivered
     ? prependT3OrchestrationInstructions(input.prompt, T3_CODE_DEVICE_TOOL_INSTRUCTIONS)
     : input.prompt;
 }

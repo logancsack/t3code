@@ -72,6 +72,11 @@ function permissionRequest(
 }
 
 describe("AntigravityAdapterV2 flavor", () => {
+  it("uses HTTP MCP directly without hiding tools behind deferred tool_search", () => {
+    assert.isTrue(flavor.mcpOverHttp);
+    assert.isUndefined(flavor.deferMcpTools);
+  });
+
   it("keeps a successful subagent launch running until the parent turn becomes idle", () => {
     const batch = flavor.extractSubagentUpdate?.({
       toolCallId: "trajectory:4",

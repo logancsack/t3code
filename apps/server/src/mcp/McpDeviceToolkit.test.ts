@@ -10,6 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as ServerConfig from "../config.ts";
@@ -17,7 +18,10 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
+import { layerStandard as layerDeviceStandard } from "./toolkits/device/handlers.ts";
+import { DeviceStandardToolkit } from "./toolkits/device/tools.ts";
 
 const environmentId = EnvironmentId.make("environment-device-test");
 const threadId = ThreadId.make("thread-device-test");
@@ -226,18 +230,27 @@ it.effect("registers the device tools and returns the screenshot as image conten
         { type: "text", text: "No device host oliverMac. Known hosts: This machine (local)." },
       ]);
 
-      const denied = yield* server
+      // Without the `device` capability, device tools are hidden from MCP callers via EnabledWhen...
+      const hidden = yield* server
         .callTool({ name: "device_list", arguments: {} })
-        .pipe(callWith(["preview"]), Effect.provideService(McpSchema.McpServerClient, client));
-      expect(denied.isError).toBe(true);
-      // The agent can't see Settings, and a running session keeps the capabilities it started with,
-      // so the error says where the user turns access on and when it applies.
-      expect(denied.content).toEqual([
-        {
-          type: "text",
-          text: "Agent device access is turned off for this environment. Ask the user to turn on the Device hub and Agent device access in Settings > Integrations > Devices; it applies when the agent session next starts, such as in a new thread.",
-        },
-      ]);
+        .pipe(
+          callWith(["preview"]),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.flip,
+        );
+      expect(hidden.message).toContain("Tool 'device_list' not found");
+
+      // ...and the handler still enforces the capability as defense-in-depth with the Settings guidance.
+      const toolkit = yield* DeviceStandardToolkit.pipe(
+        Effect.provide(McpToolAccess.HandlersLayer.layer(layerDeviceStandard)),
+      );
+      const denied = yield* toolkit
+        .handle("device_list", {})
+        .pipe(Stream.unwrap, Stream.runCollect, callWith(["preview"]), Effect.flip);
+      expect(denied._tag).toBe("DeviceToolUnavailableError");
+      expect(denied.message).toBe(
+        "Agent device access is turned off for this environment. Ask the user to turn on the Device hub and Agent device access in Settings > Integrations > Devices; it applies when the agent session next starts, such as in a new thread.",
+      );
     }),
   ).pipe(Effect.provide(layerTest)),
 );

@@ -735,6 +735,80 @@ describe("evaluatePullRequestWatch", () => {
     assert.deepEqual(evaluatePullRequestWatch(watching, detail(), [own]).changes, []);
   });
 
+  it("ignores non-inline deploy/coverage status bot comments while keeping human and review-bot comments waking", () => {
+    const issueComment = (
+      login: string,
+      createdAt: string,
+      options?: { editedAt?: string; isBot?: boolean },
+    ): PullRequestComment => ({
+      id: `${login}-issue-${createdAt}`,
+      kind: "issue-comment",
+      author: {
+        login,
+        name: null,
+        avatarUrl: null,
+        ...(options?.isBot === undefined ? {} : { isBot: options.isBot }),
+      },
+      body: "Deployment preview updated.",
+      createdAt,
+      ...(options?.editedAt === undefined ? {} : { editedAt: options.editedAt }),
+      url: `https://github.com/o/r/pull/1#issuecomment-${login}`,
+      path: null,
+      reviewState: null,
+    });
+
+    const botIssueComments = [
+      issueComment("vercel[bot]", "2026-10-02T11:00:00Z", { editedAt: "2026-10-02T12:06:00Z" }),
+      // GitHub GraphQL returns Bot logins without `[bot]` and sets `isBot: true`.
+      issueComment("codecov", "2026-10-02T12:07:00Z", { isBot: true }),
+      issueComment("vercel", "2026-10-02T12:08:00Z", {
+        editedAt: "2026-10-02T12:08:30Z",
+        isBot: true,
+      }),
+      issueComment("netlify[bot]", "2026-10-02T12:09:00Z"),
+    ];
+    const quiet = evaluatePullRequestWatch(
+      watch({ headSha: "aaaaaaaaaa" }),
+      detail(),
+      botIssueComments,
+    );
+    assert.deepEqual(quiet.changes, []);
+    assert.equal(quiet.next.wakes, 0);
+
+    // Inline code-review comments from review bots (e.g. Codex) still wake.
+    const codexInline = remark(
+      "chatgpt-codex-connector[bot]",
+      "2026-10-02T12:10:00Z",
+      "Guard null.",
+    );
+    const inlineReport = evaluatePullRequestWatch(quiet.next, detail(), [
+      ...botIssueComments,
+      codexInline,
+    ]);
+    assert.deepEqual(inlineReport.changes, [{ kind: "remarks", remarks: [codexInline] }]);
+
+    // Top-level issue comments from code-review bots still wake.
+    const reviewBotIssue = issueComment("coderabbitai[bot]", "2026-10-02T12:10:30Z", {
+      isBot: true,
+    });
+    const reviewBotReport = evaluatePullRequestWatch(inlineReport.next, detail(), [
+      ...botIssueComments,
+      codexInline,
+      reviewBotIssue,
+    ]);
+    assert.deepEqual(reviewBotReport.changes, [{ kind: "remarks", remarks: [reviewBotIssue] }]);
+
+    // Human general PR issue comments still wake.
+    const humanIssue = issueComment("reviewer", "2026-10-02T12:11:00Z");
+    const humanReport = evaluatePullRequestWatch(reviewBotReport.next, detail(), [
+      ...botIssueComments,
+      codexInline,
+      reviewBotIssue,
+      humanIssue,
+    ]);
+    assert.deepEqual(humanReport.changes, [{ kind: "remarks", remarks: [humanIssue] }]);
+  });
+
   it("does not treat a failed check read as a rerun", () => {
     const failed = detail({ checks: [check("lint", "failure")] });
     const reported = evaluatePullRequestWatch(watch(), failed, noRemarks);
