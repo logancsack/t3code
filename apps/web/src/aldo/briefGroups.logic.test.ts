@@ -185,5 +185,28 @@ describe("briefHeadline", () => {
         NOW,
       ),
     ).toBe("Morning, Logan. Nothing needs you right now.");
+    // If another brand-new non-dismissed decision is waiting, do not falsely claim nothing needs attention.
+    const otherWaiting = home([
+      conversation({
+        ref: "other",
+        thread: at("other"),
+        state: "waiting",
+        at: ago(1),
+        pending: {
+          kind: "question",
+          requestId: "req-new",
+          questions: [
+            { id: "q2", header: "Budget", question: "Approve?", options: [], multiSelect: false },
+          ],
+        },
+      }),
+    ]);
+    expect(
+      briefHeadline(
+        { headline: "Morning, Logan. One thing needs you today.", groups },
+        otherWaiting,
+        NOW,
+      ),
+    ).toBe("Morning, Logan. One thing needs you today.");
   });
 });

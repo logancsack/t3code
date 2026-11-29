@@ -108,6 +108,8 @@ export function briefHeadline(
     (item) => briefItemState(item, "needs", home, liveKeys, now) === "needs",
   ).length;
   if (openNeeds > 0) return brief.headline;
+  // Don't declare "Nothing needs you right now." when another live non-dismissed decision is waiting.
+  if ([...(liveKeys?.values() ?? [])].some((dismissed) => !dismissed)) return brief.headline;
   return brief.headline.replace(
     /(?:(?:One|Two|Three|Four|Five|Six|Seven|Eight|Nine|\d+)\s+(?:of your \d+\s+)?things?)\s+needs?\s+you(?:\s+(?:today|right now))?\.?/i,
     "Nothing needs you right now.",

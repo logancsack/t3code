@@ -71,12 +71,14 @@ export function OfficePages(props: {
       (index: number, y = 0) => {
         const row = rows.current.get(index);
         const page = props.pages[index];
-        if (row && page)
+        if (row && page) {
+          const fit = Math.min(1, Math.max(0, width - gutter) / page.width);
           scroller.current?.scrollTo({
-            top: row.offsetTop + y * Math.min(1, Math.max(0, width - 48) / page.width) - 24,
+            top: row.offsetTop + y * fit * zoom - 24,
           });
+        }
       },
-    [props.pages, width],
+    [props.pages, width, gutter, zoom],
   );
   return (
     <div
