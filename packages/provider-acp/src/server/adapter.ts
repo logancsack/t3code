@@ -324,6 +324,32 @@ function addAcpUsage(
 }
 
 /**
+ * Maps a session context-usage snapshot onto the turn-level `tokenUsage` shape.
+ */
+export function acpProviderTurnTokenUsage(
+  usage: ThreadTokenUsageSnapshot | null | undefined,
+  updatedAt: DateTime.Utc,
+): OrchestrationV2ProviderTurn["tokenUsage"] {
+  if (usage == null) return undefined;
+  return {
+    usedTokens: usage.usedTokens,
+    ...(usage.maxTokens === undefined ? {} : { maxTokens: usage.maxTokens }),
+    ...(usage.inputTokens === undefined ? {} : { inputTokens: usage.inputTokens }),
+    ...(usage.cachedInputTokens === undefined
+      ? {}
+      : { cachedInputTokens: usage.cachedInputTokens }),
+    ...(usage.outputTokens === undefined ? {} : { outputTokens: usage.outputTokens }),
+    ...(usage.reasoningOutputTokens === undefined
+      ? {}
+      : { reasoningOutputTokens: usage.reasoningOutputTokens }),
+    ...(usage.autoCompactThreshold === undefined
+      ? {}
+      : { autoCompactThreshold: usage.autoCompactThreshold }),
+    updatedAt: DateTime.formatIso(updatedAt),
+  };
+}
+
+/**
  * Maps one per-turn usage sample (flavors with reportsPerTurnPromptUsage)
  * directly onto TurnTokenUsage: the response's counters already cover exactly
  * this prompt.
@@ -1623,6 +1649,7 @@ interface ActiveAcpTurn {
       }
     | undefined;
   contextUsage: ThreadTokenUsageSnapshot | null;
+  turnContextUsage: ThreadTokenUsageSnapshot | null;
   nativeMetadata: OrchestrationV2ProviderThreadNativeMetadata | null;
   readonly tools: Map<string, AcpToolCallState & { readonly backgroundCommandTaskId?: string }>;
   /** Tools the agent failed after Stop; later updates keep them interrupted. */
@@ -2254,6 +2281,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           yield* Ref.set(activeSessionSetup, setup);
         });
         const activeSelection = yield* Ref.make<ModelSelection | null>(null);
+        const activeAppliedModel = yield* Ref.make<string | null>(null);
         const activeInteractionMode = yield* Ref.make<ProviderInteractionMode | null>(null);
         const configuredRuntimeMode = yield* Ref.make<
           ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"] | null
@@ -4642,6 +4670,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             };
             if (status === "completed") {
               context.contextUsage = null;
+              context.turnContextUsage = null;
               yield* Ref.update(contextUsageBySessionId, (current) => {
                 const updated = new Map(current);
                 updated.delete(context.nativeThreadId);
@@ -5647,6 +5676,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               );
               if (context?.nativeThreadId === notification.sessionId) {
                 context.contextUsage = stateEvent.usage;
+                context.turnContextUsage = stateEvent.usage;
               }
             } else {
               const metadata = yield* Ref.modify(nativeMetadataBySessionId, (current) => {
@@ -7133,6 +7163,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           // The selection was configured against the provisional setup's
           // options, so the next turn re-applies it against the real ones.
           yield* Ref.set(activeSelection, null);
+          yield* Ref.set(activeAppliedModel, null);
           yield* Ref.set(activeInteractionMode, null);
           // A build snapshot saved before the adoption was seen holds the
           // provisional state; one saved by a deferred openSession
@@ -7884,6 +7915,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             yield* Ref.set(activeSessionId, candidate.sessionId);
             yield* setActiveSessionSetup(candidate);
             yield* Ref.set(activeSelection, null);
+            yield* Ref.set(activeAppliedModel, null);
             yield* Ref.set(activeInteractionMode, null);
             yield* Ref.set(promptInstructionStates, new Map());
             yield* Ref.set(promptRuntimeInstructions, new Map());
@@ -8021,6 +8053,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           unsetOptionDefaults: NonNullable<ModelSelection["options"]> = [],
         ) {
           yield* Ref.set(activeSelection, null);
+          yield* Ref.set(activeAppliedModel, null);
           yield* validateModelSelection(modelSelection);
           const requestedModel = flavor.resolveModelId?.(modelSelection) ?? modelSelection.model;
           // Invalid params is the agent refusing the value, and the runtime
@@ -8073,6 +8106,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           }
           if (appliedModel !== undefined) {
             const applied = appliedModel;
+            yield* Ref.set(activeAppliedModel, applied);
             yield* Ref.update(activeSessionSetup, (setup) => {
               if (setup === null) {
                 return setup;
@@ -8356,35 +8390,60 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           yield* pendingLateSessionSetup;
         }
 
-        const providerTurnPayload = (
+        const resolveTurnModel = Effect.fnUntraced(function* () {
+          const configOptions = yield* runtime.getConfigOptions.pipe(
+            Effect.orElseSucceed(() => [] as ReadonlyArray<EffectAcpSchema.SessionConfigOption>),
+          );
+          const modelOption = findModelConfigOption(configOptions);
+          const configModel = modelOption?.type === "select" ? modelOption.currentValue.trim() : "";
+          if (configModel.length > 0) return configModel;
+          const setupModel =
+            (yield* Ref.get(
+              activeSessionSetup,
+            ))?.sessionSetupResult.models?.currentModelId?.trim() ?? "";
+          if (setupModel.length > 0) return setupModel;
+          const applied = (yield* Ref.get(activeAppliedModel))?.trim() ?? "";
+          return applied.length > 0 ? applied : undefined;
+        });
+
+        const providerTurnPayload = Effect.fnUntraced(function* (
           context: ActiveAcpTurn,
           status: OrchestrationV2ProviderTurn["status"],
           completedAt: DateTime.Utc | null,
-        ): OrchestrationV2ProviderTurn => ({
-          id: context.providerTurnId,
-          providerThreadId: context.input.providerThread.id,
-          nodeId: context.input.rootNodeId,
-          runAttemptId: context.input.attemptId,
-          nativeTurnRef:
-            context.nativePromptId === undefined
-              ? { driver, nativeId: context.nativeTurnId, strength: "weak" }
-              : { driver, nativeId: context.nativePromptId, strength: "strong" },
-          ordinal: context.input.providerTurnOrdinal,
-          status,
-          startedAt: context.startedAt,
-          completedAt,
-          ...(status === "running" || status === "pending"
-            ? {}
-            : {
-                // The prompt tap only captures usage for flavors that declared
-                // per-turn counters, so undeclared agents stay unavailable here.
-                turnTokenUsage: acpPerTurnPromptUsage(
-                  context.promptUsage,
-                  context.subagents.size > 0,
-                  status,
-                  flavor.geminiPromptUsage,
-                ),
-              }),
+        ): Effect.fn.Return<OrchestrationV2ProviderTurn> {
+          const model = yield* resolveTurnModel();
+          const tokenUsage = acpProviderTurnTokenUsage(
+            context.turnContextUsage,
+            completedAt ?? context.startedAt,
+          );
+          return {
+            id: context.providerTurnId,
+            providerThreadId: context.input.providerThread.id,
+            nodeId: context.input.rootNodeId,
+            runAttemptId: context.input.attemptId,
+            nativeTurnRef:
+              context.nativePromptId === undefined
+                ? { driver, nativeId: context.nativeTurnId, strength: "weak" }
+                : { driver, nativeId: context.nativePromptId, strength: "strong" },
+            ordinal: context.input.providerTurnOrdinal,
+            status,
+            startedAt: context.startedAt,
+            completedAt,
+            ...(model === undefined ? {} : { model }),
+            ...(tokenUsage === undefined ? {} : { tokenUsage }),
+            ...(status === "running" || status === "pending"
+              ? {}
+              : {
+                  // The prompt tap only captures usage for flavors that declared
+                  // per-turn counters, so undeclared agents stay unavailable here.
+                  turnTokenUsage: acpPerTurnPromptUsage(
+                    context.promptUsage,
+                    context.subagents.size > 0,
+                    status,
+                    flavor.geminiPromptUsage,
+                  ),
+                }),
+          };
         });
 
         const terminalizeOpenRunOwnedItems = Effect.fnUntraced(function* (
@@ -8536,6 +8595,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             !context.tools.keys().some((id) => id.startsWith("acp-compaction:"))
           ) {
             context.contextUsage = null;
+            context.turnContextUsage = null;
             yield* Ref.update(contextUsageBySessionId, (current) => {
               const updated = new Map(current);
               updated.delete(context.nativeThreadId);
@@ -8565,7 +8625,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               },
             });
           }
-          const turn = providerTurnPayload(context, settledStatus, now);
+          const turn = yield* providerTurnPayload(context, settledStatus, now);
           yield* Ref.update(providerTurns, (current) => {
             const updated = new Map(current);
             updated.set(String(turn.id), turn);
@@ -8869,7 +8929,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const instructionState = {
             interactionMode: turnInput.runtimePolicy.interactionMode,
             hasT3Mcp: mcpSession !== undefined,
-            hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
+            hasDeviceTools:
+              mcpSession?.capabilities?.has("device") === true &&
+              !McpProviderSession.isMcpToolkitDisabled("device"),
+            hasBrowserTools:
+              (mcpSession?.browserToolsAvailable ?? true) &&
+              !McpProviderSession.isMcpToolkitDisabled("preview"),
           } satisfies T3AcpInstructionState;
           const userText =
             flavor.rewriteUserText === undefined
@@ -8948,6 +9013,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           yield* Ref.set(activeSessionId, null);
           yield* Ref.set(activeSessionSetup, null);
           yield* Ref.set(activeSelection, null);
+          yield* Ref.set(activeAppliedModel, null);
           yield* Ref.set(activeInteractionMode, null);
           // A failed prompt may have been dropped, so the fresh runtime sends T3's notes again.
           yield* Ref.set(promptInstructionStates, new Map());
@@ -9292,6 +9358,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               assistant: { current: null, nextSegment: 0, closedNamedSegments: new Map() },
               reasoning: { current: null, nextSegment: 0, closedNamedSegments: new Map() },
               contextUsage: rememberedContextUsage ?? turnInput.providerThread.contextUsage ?? null,
+              turnContextUsage: null,
               nativeMetadata: initialNativeMetadata,
               tools: new Map(),
               stoppedToolCallIds: new Set(),
@@ -9342,7 +9409,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             }
             yield* Ref.set(activeTurn, context);
             yield* Ref.set(stoppedRunQuarantine, false);
-            const runningTurn = providerTurnPayload(context, "running", null);
+            const runningTurn = yield* providerTurnPayload(context, "running", null);
             yield* Ref.update(providerTurns, (current) => {
               const updated = new Map(current);
               updated.set(String(runningTurn.id), runningTurn);
@@ -10414,6 +10481,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     yield* Ref.set(loadingSessionId, null);
                     yield* setActiveSessionSetup(activated);
                     yield* Ref.set(activeSelection, null);
+                    yield* Ref.set(activeAppliedModel, null);
                     yield* Ref.set(activeInteractionMode, null);
                   }
                   const state = yield* Ref.get(snapshot);
@@ -10553,6 +10621,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   yield* Ref.set(activeSessionId, forked.sessionId);
                   yield* setActiveSessionSetup(forked);
                   yield* Ref.set(activeSelection, null);
+                  yield* Ref.set(activeAppliedModel, null);
                   yield* Ref.set(activeInteractionMode, null);
                   itemIdentityVersion = 2;
                   const now = yield* DateTime.now;

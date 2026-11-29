@@ -61,7 +61,9 @@ import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
+import { DISABLED_MCP_TOOLKITS_ENV } from "@t3tools/provider-core/server/mcpSession";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
+import { DeviceToolkit } from "./toolkits/device/tools.ts";
 import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
@@ -2149,4 +2151,165 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "schedule_task"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "hides preview, previewControls, and device tools when the session lacks their capability",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const makeScope = (
+          token: string,
+          capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
+        ): McpInvocationContext.McpThreadInvocationScope => ({
+          environmentId,
+          requestNamespace: token,
+          thread: {
+            threadId: ThreadId.make(`thread-${token}`),
+            providerSessionId: token,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(capabilities),
+          issuedAt: 1,
+        });
+        const scopes = new Map([
+          ["none", makeScope("none", ["orchestration"])],
+          ["previewOnly", makeScope("previewOnly", ["orchestration", "preview"])],
+          ["deviceOnly", makeScope("deviceOnly", ["orchestration", "device"])],
+        ]);
+        const GatedToolkit = Toolkit.make(
+          OrchestratorToolkit.tools.orchestrator_capabilities,
+          PreviewToolkit.tools.preview_status,
+          PreviewControlsToolkit.tools.t3_preview_list,
+          DeviceToolkit.tools.device_list,
+        );
+        const ok = McpToolAccess.readsAsCaller(() => Effect.succeed({} as never));
+        const serverLayer = McpHttpServer.layerMcpTransport(
+          McpHttpServer.toolkitRegistration(
+            GatedToolkit,
+            McpToolAccess.toLayer(GatedToolkit, {
+              orchestrator_capabilities: McpToolAccess.reads(() => Effect.succeed({} as never)),
+              preview_status: ok,
+              t3_preview_list: ok,
+              device_list: ok,
+            }),
+          ),
+        ).pipe(
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+          Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
+          Layer.provide(Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({})),
+          Layer.provide(Layer.mock(PreviewManager.PreviewManager)({})),
+          Layer.provide(Layer.mock(DeviceService.DeviceService)({})),
+          Layer.provide(
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (token) => Effect.succeed(scopes.get(token)),
+            }),
+          ),
+        );
+        yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+        );
+        const httpClient = yield* HttpClient.HttpClient;
+        const listFor = (token: string) =>
+          Effect.gen(function* () {
+            const headers = {
+              accept: "application/json, text/event-stream",
+              authorization: `Bearer ${token}`,
+            };
+            const initialize = yield* httpClient.post("/mcp", {
+              headers,
+              body: HttpBody.text(
+                `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+                "application/json",
+              ),
+            });
+            const response = yield* httpClient.post("/mcp", {
+              headers: {
+                ...headers,
+                "mcp-session-id": initialize.headers["mcp-session-id"]!,
+                "mcp-protocol-version": "2025-06-18",
+              },
+              body: HttpBody.text(
+                `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
+                "application/json",
+              ),
+            });
+            const text = yield* response.text;
+            const payload = text
+              .split("\n")
+              .filter((line) => line.startsWith("data: ") || line.startsWith("{"))
+              .map((line) => JSON.parse(line.replace(/^data: /u, "")) as { id?: number })
+              .find((message) => message.id === 2) as {
+              result: { tools: ReadonlyArray<{ name: string }> };
+            };
+            return payload.result.tools.map((tool) => tool.name).sort();
+          });
+
+        expect(yield* listFor("none")).toEqual(["orchestrator_capabilities"]);
+        expect(yield* listFor("previewOnly")).toEqual([
+          "orchestrator_capabilities",
+          "preview_status",
+          "t3_preview_list",
+        ]);
+        expect(yield* listFor("deviceOnly")).toEqual(["device_list", "orchestrator_capabilities"]);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "omits toolkits disabled by T3CODE_DISABLED_MCP_TOOLKITS and marks delegation tools alwaysLoad",
+  () => {
+    const prev = process.env[DISABLED_MCP_TOOLKITS_ENV];
+    const restoreEnv = () => {
+      if (prev === undefined) delete process.env[DISABLED_MCP_TOOLKITS_ENV];
+      else process.env[DISABLED_MCP_TOOLKITS_ENV] = prev;
+    };
+    process.env[DISABLED_MCP_TOOLKITS_ENV] =
+      "preview, schedules, secrets, threadLaunch, sendToUser";
+    const PolicyToolkit = Toolkit.make(
+      OrchestratorToolkit.tools.orchestrator_capabilities,
+      OrchestratorToolkit.tools.delegate_task,
+      OrchestratorToolkit.tools.schedule_task,
+      OrchestratorToolkit.tools.request_secret,
+      OrchestratorToolkit.tools.create_threads,
+      PreviewToolkit.tools.preview_open,
+    );
+    const read = McpToolAccess.reads(() => Effect.succeed({} as never));
+    const caller = McpToolAccess.actsAsCaller(() => Effect.succeed({} as never));
+    const registration = McpHttpServer.toolkitRegistration(
+      PolicyToolkit,
+      McpToolAccess.toLayer(PolicyToolkit, {
+        orchestrator_capabilities: read,
+        delegate_task: caller,
+        schedule_task: read,
+        request_secret: caller,
+        create_threads: caller,
+        preview_open: caller,
+      }),
+    ).pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provide(
+        Layer.mergeAll(
+          McpToolAccessTestkit.liveThreadsLayer,
+          Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({}),
+          Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      expect(server.tools.map(({ tool }) => tool.name).sort()).toEqual([
+        "delegate_task",
+        "orchestrator_capabilities",
+      ]);
+      expect(
+        server.tools.map(({ tool }) => [tool.name, tool._meta?.["anthropic/alwaysLoad"]]).sort(),
+      ).toEqual([
+        ["delegate_task", true],
+        ["orchestrator_capabilities", true],
+      ]);
+    }).pipe(Effect.provide(registration), Effect.ensuring(Effect.sync(restoreEnv)));
+  },
 );

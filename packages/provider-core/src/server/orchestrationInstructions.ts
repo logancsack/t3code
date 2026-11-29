@@ -1,5 +1,7 @@
 import type { ProviderInteractionMode } from "@t3tools/contracts";
 
+import { isMcpToolkitDisabled } from "./mcpSession.ts";
+
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const T3_CODE_ORCHESTRATION_SECTIONS: ReadonlyArray<string> = [
   `## T3 Code orchestration
@@ -71,6 +73,7 @@ export interface T3AcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly hasBrowserTools?: boolean;
 }
 
 /** ACP lacks system/developer fields; inject context on first prompt and tool/mode changes. */
@@ -81,10 +84,21 @@ export function t3AcpPromptWithInstructions(input: {
 }): string {
   // Native slash commands must remain at the start of the prompt.
   if (input.prompt.trimStart().startsWith("/")) return input.prompt;
+  const hasBrowserTools = (input.state.hasBrowserTools ?? true) && !isMcpToolkitDisabled("preview");
+  const previousHasBrowserTools =
+    input.previousState === undefined
+      ? undefined
+      : (input.previousState.hasBrowserTools ?? true) && !isMcpToolkitDisabled("preview");
+  const hasDeviceTools = input.state.hasDeviceTools && !isMcpToolkitDisabled("device");
+  const previousHasDeviceTools =
+    input.previousState === undefined
+      ? undefined
+      : input.previousState.hasDeviceTools && !isMcpToolkitDisabled("device");
   if (
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
-    input.previousState.hasDeviceTools === input.state.hasDeviceTools
+    previousHasDeviceTools === hasDeviceTools &&
+    previousHasBrowserTools === hasBrowserTools
   ) {
     return input.prompt;
   }
@@ -94,8 +108,8 @@ export function t3AcpPromptWithInstructions(input: {
       : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
     ...(input.state.hasT3Mcp
       ? [
-          T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim(),
-          ...(input.state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
+          ...(hasBrowserTools ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
+          ...(hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
           T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
           T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS,
         ]
@@ -105,7 +119,7 @@ export function t3AcpPromptWithInstructions(input: {
 }
 
 const orchestrationInstructions = (hasDeviceTools: boolean) =>
-  hasDeviceTools
+  hasDeviceTools && !isMcpToolkitDisabled("device")
     ? `${T3_CODE_ORCHESTRATION_INSTRUCTIONS}\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n`
     : T3_CODE_ORCHESTRATION_INSTRUCTIONS;
 
@@ -122,13 +136,14 @@ export function t3OrchestrationPrompt(input: {
   readonly deviceInstructionsDelivered: boolean;
 }): string {
   if (!input.hasT3Mcp) return input.prompt;
+  const allowDeviceTools = input.hasDeviceTools && !isMcpToolkitDisabled("device");
   if (!input.orchestrationDelivered) {
     return prependT3OrchestrationInstructions(
       input.prompt,
-      orchestrationInstructions(input.hasDeviceTools),
+      orchestrationInstructions(allowDeviceTools),
     );
   }
-  return input.hasDeviceTools && !input.deviceInstructionsDelivered
+  return allowDeviceTools && !input.deviceInstructionsDelivered
     ? prependT3OrchestrationInstructions(input.prompt, T3_CODE_DEVICE_TOOL_INSTRUCTIONS)
     : input.prompt;
 }

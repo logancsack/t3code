@@ -192,6 +192,8 @@ export const hiddenFromSubagents = (): boolean => {
   return scope?.thread?.subagent !== true;
 };
 
+const threadOnlyPredicates = new WeakSet<() => boolean>();
+
 /**
  * `McpSchema.EnabledWhen` for tools that act as the calling thread: a client
  * from outside has none. Discovery only; `McpToolAccess` still refuses the
@@ -202,6 +204,27 @@ export const hiddenFromOutsideClients = (): boolean => {
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || scope.thread !== undefined;
 };
+threadOnlyPredicates.add(hiddenFromOutsideClients);
+
+/**
+ * `McpSchema.EnabledWhen` for thread-bound tools that also require a capability on the
+ * session scope (e.g. `"preview"` or `"device"`). Outside clients never see them, and
+ * threads without the capability do not advertise them either.
+ */
+export const hiddenWithoutThreadCapability = (capability: McpCapability): (() => boolean) => {
+  const predicate = (): boolean => {
+    const fiber = Fiber.getCurrent();
+    const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+    return (
+      scope === undefined || (scope.thread !== undefined && scope.capabilities.has(capability))
+    );
+  };
+  threadOnlyPredicates.add(predicate);
+  return predicate;
+};
+
+export const hidesFromOutsideClients = (predicate: unknown): boolean =>
+  typeof predicate === "function" && threadOnlyPredicates.has(predicate as () => boolean);
 
 /** `McpSchema.EnabledWhen` for tools that only serve links, hidden while the beta is off. */
 export const hiddenWhileLinksOff = (): boolean => {

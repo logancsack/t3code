@@ -357,6 +357,7 @@ function itemActivities(
         itemType: item.type,
         status: ended ? item.status : "inProgress",
         ...(detail ? { detail } : {}),
+        ...(item.type === "dynamic_tool" && item.toolName ? { toolName: item.toolName } : {}),
       },
       turnId: item.runId,
       createdAt: ended ? itemEndedAt(item) : itemAt(item),
@@ -414,34 +415,135 @@ export function legacyThreadDetail(input: {
           ? { instructions: input.instructions.get(run.id) }
           : {}),
       },
-      turnId: null,
+      turnId: run.id,
       createdAt: iso(run.startedAt ?? run.requestedAt),
     });
   }
   for (const item of projection.turnItems) {
     if (inPage(item.runId)) activities.push(...itemActivities(item, requests));
   }
+  const providerThreadsById = new Map(
+    (projection.providerThreads ?? []).map((thread) => [thread.id, thread]),
+  );
+  const latestTurnIdByProviderThread = new Map<string, string>();
+  const latestOrdinalByProviderThread = new Map<string, number>();
   for (const turn of projection.providerTurns) {
-    const usage = turn.tokenUsage;
+    if (turn.providerThreadId === undefined) continue;
+    const ordinal = turn.ordinal ?? 0;
+    const prevOrdinal = latestOrdinalByProviderThread.get(turn.providerThreadId) ?? -1;
+    if (ordinal >= prevOrdinal) {
+      latestOrdinalByProviderThread.set(turn.providerThreadId, ordinal);
+      latestTurnIdByProviderThread.set(turn.providerThreadId, turn.id);
+    }
+  }
+  const emittedContextForProviderThread = new Set<string>();
+  for (const turn of projection.providerTurns) {
     const runId = turn.runAttemptId === null ? null : (attemptRuns.get(turn.runAttemptId) ?? null);
-    if (usage === undefined || !inPage(runId)) continue;
-    activities.push({
-      id: `${turn.id}:context`,
-      tone: "info",
-      kind: "context-window.updated",
-      summary: "Context window updated",
-      payload: {
-        usedTokens: usage.usedTokens,
-        ...(usage.maxTokens == null ? {} : { maxTokens: usage.maxTokens }),
-        ...(usage.inputTokens === undefined ? {} : { inputTokens: usage.inputTokens }),
-        ...(usage.cachedInputTokens === undefined
-          ? {}
-          : { cachedInputTokens: usage.cachedInputTokens }),
-        ...(usage.outputTokens === undefined ? {} : { outputTokens: usage.outputTokens }),
-      },
-      turnId: runId,
-      createdAt: usage.updatedAt,
-    });
+    if (!inPage(runId)) continue;
+    const providerThread =
+      turn.providerThreadId === undefined
+        ? undefined
+        : providerThreadsById.get(turn.providerThreadId);
+    const isLatestForThread =
+      turn.providerThreadId !== undefined &&
+      latestTurnIdByProviderThread.get(turn.providerThreadId) === turn.id;
+    const threadUsage = isLatestForThread ? (providerThread?.contextUsage ?? null) : null;
+    if (turn.tokenUsage !== undefined) {
+      const usage = turn.tokenUsage;
+      if (turn.providerThreadId !== undefined) {
+        emittedContextForProviderThread.add(turn.providerThreadId);
+      }
+      activities.push({
+        id: `${turn.id}:context`,
+        tone: "info",
+        kind: "context-window.updated",
+        summary: "Context window updated",
+        payload: {
+          usedTokens: usage.usedTokens,
+          ...(threadUsage?.totalProcessedTokens === undefined
+            ? {}
+            : { totalProcessedTokens: threadUsage.totalProcessedTokens }),
+          ...(usage.maxTokens == null ? {} : { maxTokens: usage.maxTokens }),
+          ...(usage.inputTokens === undefined ? {} : { inputTokens: usage.inputTokens }),
+          ...(usage.cachedInputTokens === undefined
+            ? {}
+            : { cachedInputTokens: usage.cachedInputTokens }),
+          ...(usage.outputTokens === undefined ? {} : { outputTokens: usage.outputTokens }),
+        },
+        turnId: runId,
+        createdAt: usage.updatedAt,
+      });
+      continue;
+    }
+    const turnUsage = turn.turnTokenUsage;
+    const hasTurnCounts =
+      turnUsage !== undefined &&
+      turnUsage.usageStatus !== "unavailable" &&
+      (turnUsage.inputTokens !== undefined || turnUsage.outputTokens !== undefined);
+    if (threadUsage !== null) {
+      if (turn.providerThreadId !== undefined) {
+        emittedContextForProviderThread.add(turn.providerThreadId);
+      }
+      const inputTokens = hasTurnCounts ? turnUsage.inputTokens : threadUsage.inputTokens;
+      const cachedInputTokens = hasTurnCounts
+        ? turnUsage.cachedInputTokens
+        : threadUsage.cachedInputTokens;
+      const outputTokens = hasTurnCounts ? turnUsage.outputTokens : threadUsage.outputTokens;
+      const updatedAt = turn.completedAt ?? turn.startedAt ?? providerThread!.updatedAt;
+      activities.push({
+        id: `${turn.id}:context`,
+        tone: "info",
+        kind: "context-window.updated",
+        summary: "Context window updated",
+        payload: {
+          usedTokens: threadUsage.usedTokens,
+          ...(threadUsage.totalProcessedTokens === undefined
+            ? {}
+            : { totalProcessedTokens: threadUsage.totalProcessedTokens }),
+          ...(threadUsage.maxTokens == null ? {} : { maxTokens: threadUsage.maxTokens }),
+          ...(inputTokens === undefined ? {} : { inputTokens }),
+          ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
+          ...(outputTokens === undefined ? {} : { outputTokens }),
+        },
+        turnId: runId,
+        createdAt: iso(updatedAt),
+      });
+    }
+  }
+  if (runIds === undefined) {
+    for (const providerThread of projection.providerThreads ?? []) {
+      if (
+        providerThread.contextUsage == null ||
+        emittedContextForProviderThread.has(providerThread.id)
+      ) {
+        continue;
+      }
+      const threadUsage = providerThread.contextUsage;
+      activities.push({
+        id: `${providerThread.id}:context`,
+        tone: "info",
+        kind: "context-window.updated",
+        summary: "Context window updated",
+        payload: {
+          usedTokens: threadUsage.usedTokens,
+          ...(threadUsage.totalProcessedTokens === undefined
+            ? {}
+            : { totalProcessedTokens: threadUsage.totalProcessedTokens }),
+          ...(threadUsage.maxTokens == null ? {} : { maxTokens: threadUsage.maxTokens }),
+          ...(threadUsage.inputTokens === undefined
+            ? {}
+            : { inputTokens: threadUsage.inputTokens }),
+          ...(threadUsage.cachedInputTokens === undefined
+            ? {}
+            : { cachedInputTokens: threadUsage.cachedInputTokens }),
+          ...(threadUsage.outputTokens === undefined
+            ? {}
+            : { outputTokens: threadUsage.outputTokens }),
+        },
+        turnId: null,
+        createdAt: iso(providerThread.updatedAt),
+      });
+    }
   }
 
   const planItems = new Map(

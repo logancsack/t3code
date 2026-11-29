@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 
+import { DISABLED_MCP_TOOLKITS_ENV } from "./mcpSession.ts";
 import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
 describe("buildRuntimeInstructions", () => {
@@ -52,5 +53,18 @@ describe("buildRuntimeInstructions", () => {
       "For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup.",
     );
     assert.include(instructions, "call unwatch_pull_request");
+  });
+
+  it("omits PR linking instructions when pullRequests toolkit is disabled via env", () => {
+    const prev = process.env[DISABLED_MCP_TOOLKITS_ENV];
+    process.env[DISABLED_MCP_TOOLKITS_ENV] = "preview, pullRequests";
+    try {
+      const instructions = buildRuntimeInstructions({ harness: "Codex" });
+      assert.include(instructions, "<runtime_info>");
+      assert.notInclude(instructions, "<pull_request_linking>");
+    } finally {
+      if (prev === undefined) delete process.env[DISABLED_MCP_TOOLKITS_ENV];
+      else process.env[DISABLED_MCP_TOOLKITS_ENV] = prev;
+    }
   });
 });

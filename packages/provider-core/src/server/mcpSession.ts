@@ -7,6 +7,52 @@ import type * as Effect from "effect/Effect";
  */
 export const MCP_TOOL_EXPOSURE_HEADER = "t3-tool-exposure";
 
+/** Comma-separated toolkit/group tokens omitted by the T3 MCP server and prompt builders. */
+export const DISABLED_MCP_TOOLKITS_ENV = "T3CODE_DISABLED_MCP_TOOLKITS";
+
+const MCP_TOOLKIT_GROUPS = [
+  "preview",
+  "previewControls",
+  "pullRequests",
+  "issues",
+  "device",
+  "theme",
+  "projects",
+  "worktrees",
+  "environmentPreferences",
+  "schedules",
+  "secrets",
+  "threadLaunch",
+  "sendToUser",
+] as const;
+
+export type McpToolkitGroup = (typeof MCP_TOOLKIT_GROUPS)[number];
+
+const MCP_TOOLKIT_GROUP_BY_LOWER = new Map<string, McpToolkitGroup>(
+  MCP_TOOLKIT_GROUPS.map((group) => [group.toLowerCase(), group]),
+);
+
+export function parseDisabledMcpToolkits(
+  value: string | undefined = process.env[DISABLED_MCP_TOOLKITS_ENV],
+): ReadonlySet<McpToolkitGroup> {
+  if (!value) return new Set();
+  const disabled = new Set<McpToolkitGroup>();
+  for (const raw of value.split(",")) {
+    const token = raw.trim().toLowerCase();
+    if (token.length === 0) continue;
+    const group = MCP_TOOLKIT_GROUP_BY_LOWER.get(token);
+    if (group !== undefined) disabled.add(group);
+  }
+  return disabled;
+}
+
+export function isMcpToolkitDisabled(
+  group: McpToolkitGroup,
+  value: string | undefined = process.env[DISABLED_MCP_TOOLKITS_ENV],
+): boolean {
+  return parseDisabledMcpToolkits(value).has(group);
+}
+
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;

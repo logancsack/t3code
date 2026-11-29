@@ -52,7 +52,11 @@ import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
-import { MCP_TOOL_EXPOSURE_HEADER } from "@t3tools/provider-core/server/mcpSession";
+import {
+  MCP_TOOL_EXPOSURE_HEADER,
+  type McpToolkitGroup,
+  parseDisabledMcpToolkits,
+} from "@t3tools/provider-core/server/mcpSession";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
@@ -1274,6 +1278,76 @@ const provideRegistrationServices = <Services>() =>
     ),
   );
 
+const TOOLKIT_GROUP_TOOLS: Readonly<Record<McpToolkitGroup, ReadonlySet<string>>> = {
+  preview: new Set([
+    ...Object.keys(PreviewStandardToolkit.tools),
+    ...Object.keys(PreviewSnapshotToolkit.tools),
+  ]),
+  previewControls: new Set(Object.keys(PreviewControlsToolkit.tools)),
+  pullRequests: new Set(Object.keys(PullRequestsToolkit.tools)),
+  issues: new Set(Object.keys(IssuesToolkit.tools)),
+  device: new Set([
+    ...Object.keys(DeviceStandardToolkit.tools),
+    ...Object.keys(DeviceScreenshotToolkit.tools),
+  ]),
+  theme: new Set(Object.keys(ThemeToolkit.tools)),
+  projects: new Set(
+    Object.keys(ProjectToolkit.tools).filter((name) => name !== "t3_thread_launch"),
+  ),
+  worktrees: new Set(Object.keys(WorktreeToolkit.tools)),
+  environmentPreferences: new Set(Object.keys(EnvironmentToolkit.tools)),
+  schedules: new Set([
+    "schedule_task",
+    "list_scheduled_tasks",
+    "delete_scheduled_task",
+    "run_scheduled_task_now",
+  ]),
+  secrets: new Set(["request_secret"]),
+  threadLaunch: new Set(["t3_thread_launch", "create_threads"]),
+  sendToUser: new Set(Object.keys(MessageToolkit.tools)),
+};
+
+const ALWAYS_LOAD_WHEN_TOOLKITS_RESTRICTED: ReadonlySet<string> = new Set([
+  "delegate_task",
+  "orchestrator_capabilities",
+]);
+
+const isToolDisabled = (name: string, disabled: ReadonlySet<McpToolkitGroup>): boolean => {
+  for (const group of disabled) {
+    if (TOOLKIT_GROUP_TOOLS[group].has(name)) return true;
+  }
+  return false;
+};
+
+/**
+ * Applies `T3CODE_DISABLED_MCP_TOOLKITS` during registration: omits disabled tools
+ * and eagerly exposes core delegation tools when managed deployments trim toolkits.
+ */
+const withToolkitPolicy = Effect.fn("McpHttpServer.withToolkitPolicy")(function* <A, E, R>(
+  registration: Effect.Effect<A, E, R>,
+) {
+  const disabled = parseDisabledMcpToolkits();
+  if (disabled.size === 0) return yield* registration;
+  const server = yield* McpServer.McpServer;
+  const filteredServer = McpServer.McpServer.of({
+    ...server,
+    addTool: Effect.fn("McpServer.addTool")(function (options) {
+      if (isToolDisabled(options.tool.name, disabled)) return Effect.void;
+      if (!ALWAYS_LOAD_WHEN_TOOLKITS_RESTRICTED.has(options.tool.name)) {
+        return server.addTool(options);
+      }
+      return server.addTool({
+        ...options,
+        tool: new McpSchema.Tool({
+          ...options.tool,
+          _meta: { ...options.tool._meta, "anthropic/alwaysLoad": true },
+        }),
+      });
+    }),
+  });
+  return yield* registration.pipe(Effect.provideService(McpServer.McpServer, filteredServer));
+});
+
 /**
  * Tools declare their handler services as request-level dependencies. Those
  * built with the server are provided here; `McpInvocationContext` is left to
@@ -1284,9 +1358,11 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
   handlers: McpToolAccess.HandlersLayer<Tools, EX, RX>,
 ) =>
   Layer.effectDiscard(
-    withToolAnalytics(
-      withToolSpans(
-        withAdvertisedSchemas(toolkit, McpServer.registerToolkit(decodeAsAdvertised(toolkit))),
+    withToolkitPolicy(
+      withToolAnalytics(
+        withToolSpans(
+          withAdvertisedSchemas(toolkit, McpServer.registerToolkit(decodeAsAdvertised(toolkit))),
+        ),
       ),
     ),
   ).pipe(
@@ -1329,7 +1405,7 @@ const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, 
   register: Effect.Effect<A, E, R>,
   handlers: McpToolAccess.HandlersLayer<Tools, EX, RX>,
 ) =>
-  Layer.effectDiscard(withToolAnalytics(withToolSpans(register))).pipe(
+  Layer.effectDiscard(withToolkitPolicy(withToolAnalytics(withToolSpans(register)))).pipe(
     Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)),
   );
 

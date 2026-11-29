@@ -33,6 +33,34 @@ export interface PullRequestWatchReport {
 const isFailedCheck = (check: PullRequestCheck) =>
   check.status === "failure" || check.status === "cancelled";
 
+const DEPLOY_AND_STATUS_BOTS = new Set([
+  "vercel",
+  "netlify",
+  "codecov",
+  "codecov-commenter",
+  "cloudflare-pages",
+  "render",
+  "fly-io",
+]);
+
+const isStatusBotAuthor = (author: PullRequestComment["author"]): boolean => {
+  const login = author?.login;
+  if (!login) return false;
+  const lower = login.toLowerCase();
+  const normalized = lower.replace(/\[bot\]$/, "");
+  if (!DEPLOY_AND_STATUS_BOTS.has(normalized)) return false;
+  return author.isBot === true || lower.endsWith("[bot]") || normalized === "codecov-commenter";
+};
+
+/**
+ * Deploy and coverage status bots (e.g. `vercel`, `netlify`, `codecov`, `cloudflare-pages`)
+ * post and repeatedly edit general PR issue comments without a review path. Ignore those so
+ * preview-status edits do not trigger stale wakes while human comments and code-review bot
+ * comments (both inline and top-level review summaries) stay live.
+ */
+const isIgnoredBotRemark = (remark: PullRequestComment): boolean =>
+  remark.kind === "issue-comment" && remark.path === null && isStatusBotAuthor(remark.author);
+
 // A GitHub Actions job's URL extends its workflow run's URL; their names need not match.
 const workflowRunOf = (url: string | null) => url?.match(/^.*\/actions\/runs\/\d+/)?.[0] ?? null;
 const approvalKey = (check: PullRequestCheck) => workflowRunOf(check.url) ?? check.name;
@@ -191,7 +219,8 @@ export function evaluatePullRequestWatch(
     const at = Date.parse(activeAt(remark));
     return (
       (at > through || (at === through && !watch.remarkIds.includes(remark.id))) &&
-      remark.author?.login.toLowerCase() !== own
+      remark.author?.login.toLowerCase() !== own &&
+      !isIgnoredBotRemark(remark)
     );
   });
   if (fresh.length > 0) changes.push({ kind: "remarks", remarks: fresh });

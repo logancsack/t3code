@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
@@ -8,6 +9,7 @@ import {
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+import { DISABLED_MCP_TOOLKITS_ENV, parseDisabledMcpToolkits } from "./mcpSession.ts";
 
 describe("T3 device instructions", () => {
   it("route device work through device_open and give Claude the line that loads the tools", () => {
@@ -81,5 +83,65 @@ describe("T3 device instructions", () => {
       "Again.",
     );
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "## T3 Code devices");
+  });
+
+  it("omits browser tool instructions from ACP prompts when browser access is off or preview is disabled", () => {
+    const enabled = t3AcpPromptWithInstructions({
+      prompt: "Check the page.",
+      state: {
+        interactionMode: "default",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: true,
+      },
+    });
+    assert.include(enabled, T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim());
+
+    const disabled = t3AcpPromptWithInstructions({
+      prompt: "Check the page.",
+      state: {
+        interactionMode: "default",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.notInclude(disabled, "## T3 Code browser");
+
+    const toggled = t3AcpPromptWithInstructions({
+      prompt: "Now check it.",
+      state: {
+        interactionMode: "default",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: true,
+      },
+      previousState: {
+        interactionMode: "default",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.include(toggled, T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim());
+
+    const prev = process.env[DISABLED_MCP_TOOLKITS_ENV];
+    process.env[DISABLED_MCP_TOOLKITS_ENV] = " PREVIEW , PullRequests , unknown ";
+    try {
+      assert.deepEqual([...parseDisabledMcpToolkits()], ["preview", "pullRequests"]);
+      const envDisabled = t3AcpPromptWithInstructions({
+        prompt: "Check the page.",
+        state: {
+          interactionMode: "default",
+          hasT3Mcp: true,
+          hasDeviceTools: false,
+          hasBrowserTools: true,
+        },
+      });
+      assert.notInclude(envDisabled, "## T3 Code browser");
+    } finally {
+      if (prev === undefined) delete process.env[DISABLED_MCP_TOOLKITS_ENV];
+      else process.env[DISABLED_MCP_TOOLKITS_ENV] = prev;
+    }
   });
 });

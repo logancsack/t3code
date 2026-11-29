@@ -27,6 +27,8 @@ const dependencies = [
 
 const DeviceToolFailure = Schema.Union([DeviceToolError, OrchestratorMcpFailure]);
 
+const deviceEnabledWhen = McpInvocationContext.hiddenWithoutThreadCapability("device");
+
 const DeviceListTool = Tool.make("device_list", {
   description:
     "List iOS Simulators and Android Emulators on every device host, what each host can run, and what is open in this thread's Device panel. Call before `device_open` when you do not know a device id.",
@@ -46,7 +48,7 @@ const DeviceListTool = Tool.make("device_list", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, deviceEnabledWhen);
 
 const DeviceOpenTool = Tool.make("device_open", {
   description:
@@ -68,7 +70,7 @@ const DeviceOpenTool = Tool.make("device_open", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, deviceEnabledWhen);
 
 export const DeviceScreenshotTool = Tool.make("device_screenshot", {
   description:
@@ -83,7 +85,7 @@ export const DeviceScreenshotTool = Tool.make("device_screenshot", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, deviceEnabledWhen);
 
 const DeviceCloseTool = Tool.make("device_close", {
   description:
@@ -98,7 +100,7 @@ const DeviceCloseTool = Tool.make("device_close", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, deviceEnabledWhen);
 
 export const DeviceStandardToolkit = Toolkit.make(DeviceListTool, DeviceOpenTool, DeviceCloseTool);
 
