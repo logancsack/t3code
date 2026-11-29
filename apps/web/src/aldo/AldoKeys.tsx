@@ -9,7 +9,7 @@ const KEYS: ReadonlyArray<{ readonly keys: ReadonlyArray<string>; readonly what:
   { keys: [ALDO_SUMMON_LABEL], what: "Aldo, from any screen" },
   { keys: [ALDO_TALK_LABEL], what: "Talk to Aldo" },
   { keys: ["/"], what: "Type to Aldo, on the home screen" },
-  { keys: ["j", "k"], what: "Move through the board, or what needs you" },
+  { keys: ["j", "k"], what: "Move through what needs you" },
   { keys: ["↵"], what: "Open what's selected" },
 ];
 

@@ -5,13 +5,7 @@
 // reads from Aldo's one read of the user's work (homeApi.ts AldoHome).
 
 import { Link } from "@tanstack/react-router";
-import {
-  AlertTriangleIcon,
-  ArrowUpRightIcon,
-  ClockIcon,
-  MessageCircleQuestionIcon,
-  SparklesIcon,
-} from "lucide-react";
+import { AlertTriangleIcon, ArrowUpRightIcon, ClockIcon, SparklesIcon } from "lucide-react";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 
 import { PullRequestGlyph } from "../components/pullRequest/pullRequestIcons";
@@ -20,14 +14,12 @@ import { Button } from "../components/ui/button";
 import { toastManager } from "../components/ui/toast";
 import { requestConfirmDialog } from "../confirmDialog";
 import { cn } from "~/lib/utils";
-import { askAldoAbout, ThreadLink } from "./AldoHomeInbox";
-import { aldoComputerQueueLabel } from "./computer.logic";
+import { ThreadLink } from "./AldoHomeInbox";
 import {
   cancelAldoDelivery,
   sendAldoDeliveryNow,
   type AldoHome,
   type AldoHomeAction,
-  type AldoHomeConversation,
   type AldoHomeDelivery,
   type AldoHomePullRequest,
 } from "./homeApi";
@@ -37,12 +29,9 @@ import {
   capacityLines,
   deliveryLabel,
   dueIn,
-  elapsed,
   isNewSince,
-  isStuck,
   mergeCountdown,
   policyLines,
-  queuedComputer,
   relativeTime,
   repoName,
   shipLanes,
@@ -52,7 +41,6 @@ import {
   type ShipLane,
   type StageTone,
 } from "./home.logic";
-import { useAldoModelName } from "./modelNames";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -114,130 +102,6 @@ export function HealthStrip(props: { readonly issues: ReadonlyArray<HealthIssue>
         </li>
       ))}
     </ul>
-  );
-}
-
-const STATE_LABEL: Record<string, string> = {
-  scheduled: "Next step scheduled",
-  unfinished: "Stopped",
-  starting: "Starting",
-  queued: "Waiting for room",
-  retrying: "Trying again",
-};
-
-export function ConversationRow(props: {
-  readonly conversation: AldoHomeConversation;
-  readonly repos: ReadonlyArray<string>;
-  readonly now: number;
-  readonly isNew: boolean;
-  readonly selected: boolean;
-  readonly assistant: boolean;
-  readonly onSelect: () => void;
-  readonly onActed: () => void;
-}) {
-  const c = props.conversation;
-  const queue = queuedComputer(c);
-  const stuck = isStuck(c, props.now);
-  const working = c.state === "working";
-  const model = useAldoModelName(c.thread.environmentId, c.model);
-  return (
-    <li
-      data-selected={props.selected || undefined}
-      className={cn(
-        "flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition-colors hover:bg-accent/40",
-        props.selected && "bg-accent/50 ring-1 ring-primary/40",
-      )}
-      onClick={props.onSelect}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "mt-1.5 size-2 shrink-0 rounded-full",
-          !queue && c.state === "done" && c.result?.state === "finished"
-            ? "bg-success"
-            : stuck
-              ? "bg-warning"
-              : working
-                ? "bg-primary"
-                : "bg-muted-foreground/50",
-        )}
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <ThreadLink
-            target={c.thread}
-            className="min-w-0 truncate font-medium text-sm hover:underline"
-          >
-            {c.title}
-          </ThreadLink>
-          {stuck ? (
-            <Badge variant="warning" size="sm">
-              stuck
-            </Badge>
-          ) : queue || c.progress || STATE_LABEL[c.state] ? (
-            <Badge variant="outline" size="sm">
-              {queue
-                ? aldoComputerQueueLabel(queue.computer, queue.position, queue.concurrentLimit)
-                : (c.progress?.label ?? STATE_LABEL[c.state])}
-            </Badge>
-          ) : null}
-          {c.approvedPlan ? (
-            <Badge variant="outline" size="sm">
-              Plan approved
-            </Badge>
-          ) : null}
-          {props.isNew ? <NewBadge /> : null}
-        </div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
-          <span>{c.repos.map((r) => repoName(r, props.repos)).join(" + ")}</span>
-          {model ? <span>· {model}</span> : null}
-          <span>
-            ·{" "}
-            {!queue && c.state === "done"
-              ? `updated ${relativeTime(c.at, props.now)}`
-              : `for ${elapsed(c.at, props.now)}`}
-          </span>
-          {c.pullRequests?.map((pr) => (
-            <a
-              key={`${pr.repo}#${pr.number}`}
-              href={pr.url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-0.5 hover:text-foreground"
-            >
-              <PullRequestGlyph.pullRequest className="size-3" />#{pr.number}
-            </a>
-          ))}
-        </div>
-        {c.summary ? (
-          <p className="mt-1 line-clamp-2 text-muted-foreground text-xs">{c.summary}</p>
-        ) : null}
-        {c.pressure && working ? (
-          // Information only. Only a computer Aldo sizes itself gets more on its own.
-          <p className="mt-1.5 text-muted-foreground text-xs">
-            {c.pressure.kind !== "memory"
-              ? "Every CPU on its computer is busy, so this may take a little longer."
-              : c.machineSizing === "automatic"
-                ? "Its computer is short on memory, so it's getting more."
-                : "Its computer is short on memory."}
-          </p>
-        ) : null}
-      </div>
-      {props.assistant ? (
-        <Button
-          variant="ghost-muted"
-          size="icon-xs"
-          aria-label="Ask Aldo about this"
-          className="shrink-0"
-          onClick={(event) => {
-            event.stopPropagation();
-            askAldoAbout(c.title);
-          }}
-        >
-          <MessageCircleQuestionIcon />
-        </Button>
-      ) : null}
-    </li>
   );
 }
 
