@@ -5,29 +5,35 @@
 // sandboxed, as its link serves it; "Open in a new tab" leaves Aldo for it,
 // and "Copy link" takes its link to send.
 
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
+  ArrowUpIcon,
   CheckIcon,
   DownloadIcon,
   ExternalLinkIcon,
   FileIcon,
+  FileSpreadsheetIcon,
   GlobeIcon,
   LinkIcon,
   PinIcon,
   PinOffIcon,
   XIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 
 import { canShowPdfInFrame } from "../components/files/filePreviewMode";
+import { OfficeFilePreview } from "../components/files/OfficeFilePreview";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
-import { useAldoAssistant } from "./assistantSession";
+import { useAldoAssistantAvailable } from "./AldoAssistant";
+import { sendText, useAldoAssistant } from "./assistantSession";
 import { Sheet, SheetPopup, SheetTitle } from "../components/ui/sheet";
 import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { downloadHref } from "./artifacts.logic";
+import { askAboutFilePrompt, sameOriginShareSrc } from "./csvViewer.logic";
 import { aldoShareUpdated } from "./library.logic";
 import {
   aldoShareChanged,
@@ -35,7 +41,12 @@ import {
   useAldoOpenShare,
   type AldoOpenShare,
 } from "./shareViewer";
+import { setAldoSimplePlace } from "./simpleMode";
+import { FOCUS } from "./surface";
 import { pinAldoShare } from "./workspaceApi";
+
+const AldoCsvViewer = lazy(() => import("./AldoCsvViewer"));
+const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
@@ -90,16 +101,26 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
   const { open } = props;
   const listed = open.share;
   const type = open.contentType.split(";")[0]!.trim().toLowerCase();
+  const csv = type === "text/csv";
+  const xlsx = type === XLSX_TYPE;
+  const spreadsheet = csv || xlsx;
   // Chrome on Android has no PDF viewer for a frame: the PDF opens in a new tab instead.
   const pdfOutside =
     type === "application/pdf" &&
     !canShowPdfInFrame(typeof navigator === "undefined" ? undefined : navigator);
-  // A player shows itself at once, as does what's said in place of a PDF.
-  const [loaded, setLoaded] = useState(type.startsWith("audio/") || pdfOutside);
+  // Players and Aldo's own spreadsheet viewers draw their own loading state.
+  const [loaded, setLoaded] = useState(type.startsWith("audio/") || pdfOutside || spreadsheet);
   const [pinning, setPinning] = useState(false);
+  const [question, setQuestion] = useState("");
   const { copyToClipboard, isCopied } = useCopyToClipboard();
+  const assistantAvailable = useAldoAssistantAvailable();
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   // What /s/ serves as a page (Markdown too, as one to read): sandboxed here as well.
   const page = type === "text/html" || type === "image/svg+xml" || type === "text/markdown";
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const shareSrc = sameOriginShareSrc(open.url, open.id, origin);
+  const sizeBytes = listed?.bytes ?? open.bytes;
   const updated = listed ? aldoShareUpdated(listed, new Date()) : null;
   const pin = () => {
     if (!open.id || listed?.pinned === undefined) return;
@@ -115,8 +136,17 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
       )
       .finally(() => setPinning(false));
   };
+  const askAboutFile = () => {
+    const trimmed = question.trim();
+    if (!trimmed) return;
+    sendText(askAboutFilePrompt(open.title, trimmed));
+    setQuestion("");
+    closeAldoShare();
+    setAldoSimplePlace("aldo");
+    if (pathname !== "/") void navigate({ to: "/" });
+  };
   const liveCall = useAldoAssistant((s) => s.phase !== "idle" && s.phase !== "error");
-  const Icon = page ? GlobeIcon : FileIcon;
+  const Icon = spreadsheet ? FileSpreadsheetIcon : page ? GlobeIcon : FileIcon;
   return (
     <Sheet
       modal={!liveCall}
@@ -175,13 +205,30 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
             </IconButton>
           </span>
         </div>
-        <div className="relative min-h-0 flex-1 bg-muted/40">
+        <div className="relative flex min-h-0 flex-1 flex-col bg-muted/40">
           {!loaded ? (
             <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
               <Spinner />
             </div>
           ) : null}
-          {type.startsWith("image/") && !page ? (
+          {csv ? (
+            <Suspense
+              fallback={
+                <div className="flex size-full items-center justify-center text-muted-foreground">
+                  <Spinner />
+                </div>
+              }
+            >
+              <AldoCsvViewer src={shareSrc} name={open.title} sizeBytes={sizeBytes} />
+            </Suspense>
+          ) : xlsx ? (
+            <OfficeFilePreview
+              src={shareSrc}
+              name={open.title}
+              kind="xlsx"
+              {...(sizeBytes === undefined ? {} : { sizeBytes })}
+            />
+          ) : type.startsWith("image/") && !page ? (
             <img
               src={open.url}
               alt={open.title}
@@ -232,6 +279,36 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
             />
           )}
         </div>
+        {assistantAvailable === true ? (
+          <form
+            data-aldo-share-ask=""
+            onSubmit={(event) => {
+              event.preventDefault();
+              askAboutFile();
+            }}
+            className="flex shrink-0 items-center gap-2 border-border/60 border-t bg-background px-3 py-2.5 sm:px-4"
+          >
+            <input
+              type="text"
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              placeholder={`Ask Aldo about ${open.title}…`}
+              aria-label={`Ask Aldo about ${open.title}`}
+              className="h-10 min-w-0 flex-1 rounded-full border border-foreground/[0.10] bg-card px-4 text-[16px] text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-foreground/25 sm:text-[15px] dark:border-white/[0.12] dark:bg-white/[0.06] dark:focus:border-white/25"
+            />
+            <button
+              type="submit"
+              disabled={!question.trim()}
+              aria-label="Send question to Aldo"
+              className={cn(
+                "flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-[background-color,transform,opacity] duration-100 hover:bg-foreground/88 active:scale-95 disabled:opacity-35 pointer-coarse:size-11",
+                FOCUS,
+              )}
+            >
+              <ArrowUpIcon className="size-4" strokeWidth={2.25} />
+            </button>
+          </form>
+        ) : null}
       </SheetPopup>
     </Sheet>
   );

@@ -22,6 +22,7 @@ export function AldoReply(props: {
   readonly update?: AldoHomeUpdate | undefined;
   readonly artifacts?: ReadonlyArray<AldoArtifact> | undefined;
   readonly decisionThreads?: ReadonlyArray<AldoOpenTarget> | undefined;
+  readonly answeredWith?: string | undefined;
 }) {
   const artifacts = props.artifacts ?? [];
   const update = props.update ?? legacyHomeUpdate(props.text);
@@ -95,7 +96,7 @@ export function AldoReply(props: {
       ) : null}
       {artifacts.length || links.length ? (
         <Suspense fallback={null}>
-          <AldoArtifacts artifacts={artifacts} links={links} />
+          <AldoArtifacts artifacts={artifacts} links={links} answeredWith={props.answeredWith} />
         </Suspense>
       ) : null}
     </div>

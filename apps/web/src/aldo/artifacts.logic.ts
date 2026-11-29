@@ -83,7 +83,24 @@ export interface AldoTableArtifact {
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
 }
 
-export type AldoArtifact = AldoFileArtifact | AldoChartArtifact | AldoTableArtifact;
+export interface AldoChoiceOption {
+  readonly label: string;
+  readonly detail?: string;
+  readonly reply?: string;
+  readonly recommended?: boolean;
+}
+
+export interface AldoChoicesArtifact {
+  readonly kind: "choices";
+  readonly title?: string;
+  readonly options: ReadonlyArray<AldoChoiceOption>;
+}
+
+export type AldoArtifact =
+  | AldoFileArtifact
+  | AldoChartArtifact
+  | AldoTableArtifact
+  | AldoChoicesArtifact;
 
 const SHARE_PATH = /^\/s\/([A-Za-z0-9_-]{16,32})$/;
 const DEMO_URL =
@@ -117,6 +134,38 @@ function artifactOf(value: unknown): AldoArtifact | null {
       ...(isText(a.title) && a.title ? { title: a.title } : {}),
       columns,
       rows: rows.slice(0, 40),
+    };
+  }
+  if (a.kind === "choices") {
+    if (!Array.isArray(a.options)) return null;
+    const seen = new Set<string>();
+    let hasRecommended = false;
+    const options: AldoChoiceOption[] = [];
+    for (const raw of a.options) {
+      if (options.length >= 4) break;
+      if (!raw || typeof raw !== "object") continue;
+      const o = raw as Record<string, unknown>;
+      const label = isText(o.label) ? o.label.trim().slice(0, 80) : "";
+      if (!label) continue;
+      const key = label.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const detail = isText(o.detail) ? o.detail.trim().slice(0, 200) : "";
+      const reply = isText(o.reply) ? o.reply.trim().slice(0, 200) : "";
+      const recommended = o.recommended === true && !hasRecommended;
+      if (recommended) hasRecommended = true;
+      options.push({
+        label,
+        ...(detail ? { detail } : {}),
+        ...(reply && reply !== label ? { reply } : {}),
+        ...(recommended ? { recommended: true } : {}),
+      });
+    }
+    if (options.length < 2) return null;
+    return {
+      kind: "choices",
+      ...(isText(a.title) && a.title.trim() ? { title: a.title.trim().slice(0, 120) } : {}),
+      options,
     };
   }
   return null;
@@ -357,9 +406,11 @@ const shapeOf = (a: AldoArtifact) => (a.kind === "file" ? fileShape(a.contentTyp
  * first. A file sent twice (its link twice, or a copy of the same title,
  * type and size) is listed once.
  */
-export function arrange(artifacts: ReadonlyArray<AldoArtifact>): {
-  readonly lead: ReadonlyArray<AldoArtifact>;
-  readonly rest: ReadonlyArray<AldoArtifact>;
+export function arrange<T extends AldoArtifact>(
+  artifacts: ReadonlyArray<T>,
+): {
+  readonly lead: ReadonlyArray<T>;
+  readonly rest: ReadonlyArray<T>;
 } {
   const seen = new Set<string>();
   const once = artifacts.filter((a) => {
@@ -378,8 +429,26 @@ export function arrange(artifacts: ReadonlyArray<AldoArtifact>): {
       all("image"),
       all("page").slice(0, 1),
       all("audio").slice(0, 1),
+      all("choices").slice(0, 1),
     ].find((group) => group.length > 0) ?? [];
-  return { lead, rest: once.filter((a) => !lead.includes(a)) };
+  return { lead, rest: once.filter((a) => !lead.includes(a) && a.kind !== "choices") };
+}
+
+/** Which option in a choices card the user's following message picked, if it matches one. */
+export function matchedChoice(
+  choices: AldoChoicesArtifact,
+  answeredWith: string | undefined,
+): AldoChoiceOption | null {
+  if (!answeredWith) return null;
+  const normalized = answeredWith.trim().toLowerCase();
+  if (!normalized) return null;
+  return (
+    choices.options.find(
+      (option) =>
+        option.label.toLowerCase() === normalized ||
+        (option.reply && option.reply.toLowerCase() === normalized),
+    ) ?? null
+  );
 }
 
 /** A figure as the page shows it: "$12", "40%", "3.5 h"; `compact` for a scale's ticks ("$1.2K"). */

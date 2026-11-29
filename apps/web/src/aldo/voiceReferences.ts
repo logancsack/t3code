@@ -12,10 +12,12 @@ export function voiceReferencesOf(value: unknown): AldoVoiceReference[] {
     if (!raw || typeof raw !== "object") return [];
     const r = raw as Record<string, unknown>;
     if (r.kind === "artifact") {
-      return (artifactsField([r.artifact]).artifacts ?? []).map((artifact) => ({
-        kind: "artifact",
-        artifact,
-      }));
+      return (artifactsField([r.artifact]).artifacts ?? [])
+        .filter((artifact) => artifact.kind !== "choices")
+        .map((artifact) => ({
+          kind: "artifact",
+          artifact,
+        }));
     }
     if (typeof r.title !== "string") return [];
     if (r.kind === "thread") {

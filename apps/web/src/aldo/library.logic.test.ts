@@ -72,6 +72,7 @@ describe("aldoShareViewable", () => {
       "video/mp4",
       "audio/mpeg",
       "text/csv; charset=utf-8",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     ]) {
       expect(aldoShareViewable(type)).toBe(true);
     }

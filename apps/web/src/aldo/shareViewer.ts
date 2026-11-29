@@ -15,6 +15,8 @@ export interface AldoOpenShare {
   readonly contentType: string;
   /** Aldo's listing of it, when there is one. */
   readonly share: AldoShareView | null;
+  /** File size in bytes when known outside the Library listing (e.g. from Home artifacts). */
+  readonly bytes?: number | undefined;
   /** Expand to the whole app when presenting a file. */
   readonly fullScreen?: boolean;
 }

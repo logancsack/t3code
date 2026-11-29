@@ -5,6 +5,7 @@ import { act, createContext, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 
+import { AldoConversation } from "./AldoAssistant";
 import { AldoConversationPage } from "./AldoConversationPage";
 import { useAldoAssistant } from "./assistantSession";
 import type { AldoApproval, AldoHome } from "./homeApi";
@@ -1337,4 +1338,38 @@ it("keeps scheduled engineering updates off Home chat", async () => {
   await act(async () => root.render(<Page home={home()} />));
   expect(container.querySelectorAll("[data-aldo-update]")).toHaveLength(0);
   expect(container.textContent).not.toContain("1 scheduled");
+});
+
+it("collapses an answered choice card into a receipt even when AldoConversation starts at a nonzero since offset", async () => {
+  useAldoAssistant.setState({
+    entries: [
+      { kind: "message", role: "user", at: at(1), text: "Earlier question" },
+      { kind: "message", role: "assistant", at: at(2), text: "Earlier answer" },
+      {
+        kind: "message",
+        role: "assistant",
+        at: at(3),
+        text: "Stay at $0?",
+        artifacts: [
+          {
+            kind: "choices",
+            title: "Budget",
+            options: [
+              { label: "Stay at $0", reply: "Yes, stay at $0." },
+              { label: "Allow $80/mo", reply: "Allow $80/mo." },
+            ],
+          },
+        ],
+      },
+      { kind: "message", role: "user", at: at(4), text: "Yes, stay at $0." },
+    ],
+  });
+  await act(async () => {
+    root.render(<AldoConversation since={2} />);
+    await import("./AldoArtifacts");
+  });
+  expect(container.querySelectorAll("[data-aldo-direct-choice]")).toHaveLength(0);
+  expect(container.querySelector("[data-aldo-choices-receipt]")?.textContent).toContain(
+    "Stay at $0",
+  );
 });
