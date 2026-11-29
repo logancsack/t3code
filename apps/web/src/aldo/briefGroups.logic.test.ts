@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { AldoBriefGroupItem } from "./assistantApi";
-import { briefItemNote, briefItemState, briefRaised, liveDecisionKeys } from "./briefGroups.logic";
+import {
+  briefHeadline,
+  briefItemNote,
+  briefItemState,
+  briefRaised,
+  liveDecisionKeys,
+} from "./briefGroups.logic";
 import type { AldoHome, AldoHomeConversation } from "./homeApi";
 
 const NOW = Date.parse("2026-10-21T14:00:00Z");
@@ -152,5 +158,55 @@ describe("briefRaised", () => {
     });
     expect(raised.at).toBe("2026-10-21T14:00:00.000Z");
     expect([...raised.keys].sort()).toEqual(["a", "b"]);
+  });
+});
+
+describe("briefHeadline", () => {
+  it("reconciles cached 'needs you' headlines once every morning need is settled", () => {
+    const groups = {
+      needs: [needs],
+      watching: [],
+      later: [],
+      fyi: [],
+    };
+    const stillOpen = home([asking]);
+    expect(
+      briefHeadline(
+        { headline: "Morning, Logan. One thing needs you today.", groups },
+        stillOpen,
+        NOW,
+      ),
+    ).toBe("Morning, Logan. One thing needs you today.");
+    const allSettled = home([]);
+    expect(
+      briefHeadline(
+        { headline: "Morning, Logan. One thing needs you today.", groups },
+        allSettled,
+        NOW,
+      ),
+    ).toBe("Morning, Logan. Nothing needs you right now.");
+    // If another brand-new non-dismissed decision is waiting, do not falsely claim nothing needs attention.
+    const otherWaiting = home([
+      conversation({
+        ref: "other",
+        thread: at("other"),
+        state: "waiting",
+        at: ago(1),
+        pending: {
+          kind: "question",
+          requestId: "req-new",
+          questions: [
+            { id: "q2", header: "Budget", question: "Approve?", options: [], multiSelect: false },
+          ],
+        },
+      }),
+    ]);
+    expect(
+      briefHeadline(
+        { headline: "Morning, Logan. One thing needs you today.", groups },
+        otherWaiting,
+        NOW,
+      ),
+    ).toBe("Morning, Logan. One thing needs you today.");
   });
 });

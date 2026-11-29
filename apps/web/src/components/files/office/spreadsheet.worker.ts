@@ -11,7 +11,13 @@ import {
 import type { CellRange } from "@betteroffice/xlsx/headless";
 import { anchorRange, attempt, lastCell, parseRange, parseSpans } from "./sheet-cells";
 import type { WorkbookView } from "../officePreviewProtocol";
-import { chartFonts, drawFrame, paintFrame, withoutGridlines } from "./sheet-frame";
+import {
+  chartFonts,
+  drawFrame,
+  expandMergedCells,
+  paintFrame,
+  withoutGridlines,
+} from "./sheet-frame";
 import { maximumTrackSize, minimumTrackSize } from "./sheet-sizing";
 import { sheetFonts } from "./sheet-fonts";
 import { frozenSize } from "./sheet-paint";
@@ -27,6 +33,8 @@ type Opened = {
   info: SheetInfo;
   /** Where each sheet's last cell ends, by sheet and frozen panes' size; measured once, as it costs a frame. */
   readonly ends: Map<string, { readonly x: number; readonly y: number } | undefined>;
+  /** Merged cell ranges per sheet, cached on show so frames can expand merged backgrounds and text cleanly. */
+  readonly merges: Map<number, readonly CellRange[]>;
   /** The one canvas every frame paints on and hands over as a bitmap. */
   readonly surface: OffscreenCanvas;
   /** The sheets whose view hides gridlines, which the engine draws on every sheet. */
@@ -54,6 +62,7 @@ serveWorker<SheetMethods>({
       workbook,
       info,
       ends: new Map(),
+      merges: new Map(),
       surface: new OffscreenCanvas(1, 1),
       hiddenGridlines: new Set(input.view.hiddenGridlines),
       themeFonts: input.view.themeFonts,
@@ -115,8 +124,9 @@ serveWorker<SheetMethods>({
 
     if (!frame) return undefined;
 
+    const merged = expandMergedCells(frame, opened.merges.get(input.sheet) ?? []);
     const drawn = chartFonts(
-      opened.hiddenGridlines.has(input.sheet) ? withoutGridlines(frame) : frame,
+      opened.hiddenGridlines.has(input.sheet) ? withoutGridlines(merged) : merged,
       opened.themeFonts,
     );
 
@@ -211,8 +221,10 @@ function active(sheet: number) {
 function show(opened: Opened, sheet: number): SheetLayout {
   opened.workbook.setActiveSheet(sheet);
   opened.info = opened.workbook.sheetInfo();
+  const sheetLayout = layout(opened.workbook, sheet);
+  opened.merges.set(sheet, sheetLayout.merges);
 
-  return { info: opened.info, ...layout(opened.workbook, sheet) };
+  return { info: opened.info, ...sheetLayout };
 }
 
 /**

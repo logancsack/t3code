@@ -45,3 +45,26 @@ it("renders only the short reply by default, without checkmarks or Details clutt
   await act(async () => toggle.click());
   expect(container.textContent).not.toContain("Full details of the safeguards.");
 });
+
+it("shows a quiet task-title eyebrow and renders inline external citations as links", async () => {
+  await act(async () =>
+    root.render(
+      <AldoUpdateCard
+        update={{
+          ...update,
+          title: "Inflation comparison",
+          summary:
+            "US PCE rose 3.8% YoY ([BEA](https://www.bea.gov/news/2026/pce)), while UK CPI hit 3.4% ([ONS](https://www.ons.gov.uk/economy/inflation)).",
+        }}
+      />,
+    ),
+  );
+  expect(container.querySelector("[data-aldo-update-title]")?.textContent).toBe(
+    "Inflation comparison",
+  );
+  const links = [...container.querySelectorAll<HTMLAnchorElement>("article > p a")];
+  expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+    ["BEA", "https://www.bea.gov/news/2026/pce"],
+    ["ONS", "https://www.ons.gov.uk/economy/inflation"],
+  ]);
+});

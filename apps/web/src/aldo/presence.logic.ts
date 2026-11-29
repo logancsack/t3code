@@ -437,7 +437,11 @@ export function presenceLine(input: {
   if (unfinished > 0) return { text: `${plural(unfinished, "job", "jobs")} stopped`, state, dot };
   if (live > 1) return { text: `${live} working`, state, dot };
   if (live === 1 && first)
-    return { text: first.browsing ? `On ${first.browsing.site}` : first.title, state, dot };
+    return {
+      text: first.browsing ? `On ${first.browsing.site}` : `Working · ${first.title}`,
+      state,
+      dot,
+    };
   if (stuck > 0) return { text: `${stuck} with no word`, state, dot };
   if (input.upcoming) return { text: `${input.upcoming} scheduled`, state, dot };
   return input.fresh

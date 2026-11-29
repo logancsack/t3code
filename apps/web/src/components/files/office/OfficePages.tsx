@@ -26,6 +26,9 @@ export function OfficePages(props: {
   pages: readonly PageSize[];
   paint: PaintPage;
   kind: "slide" | "page";
+  /** User zoom multiplier over fit-to-width (1 = fit width). */
+  zoom?: number;
+  onToggleZoom?: () => void;
   overlay?: (index: number) => ReactNode;
   footer?: (index: number) => ReactNode;
   scrollRef?: RefObject<((index: number, y?: number) => void) | null>;
@@ -37,6 +40,8 @@ export function OfficePages(props: {
   const [width, setWidth] = useState(0);
   const [settledWidth, setSettledWidth] = useState(0);
   const [mounted, setMounted] = useState(6);
+  const zoom = Math.min(2.5, Math.max(1, props.zoom ?? 1));
+  const gutter = width > 0 && width < 480 ? 24 : 48;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Observe the scroll container width and debounce raster resizing, releasing the observer and timer on unmount.
   useEffect(() => {
     const root = scroller.current;
@@ -66,12 +71,14 @@ export function OfficePages(props: {
       (index: number, y = 0) => {
         const row = rows.current.get(index);
         const page = props.pages[index];
-        if (row && page)
+        if (row && page) {
+          const fit = Math.min(1, Math.max(0, width - gutter) / page.width);
           scroller.current?.scrollTo({
-            top: row.offsetTop + y * Math.min(1, Math.max(0, width - 48) / page.width) - 24,
+            top: row.offsetTop + y * fit * zoom - 24,
           });
+        }
       },
-    [props.pages, width],
+    [props.pages, width, gutter, zoom],
   );
   return (
     <div
@@ -96,22 +103,35 @@ export function OfficePages(props: {
         }
       }}
     >
-      <div className="flex flex-col items-center gap-4 py-6">
-        {props.pages.slice(0, mounted).map((page, index) => (
-          <OfficePage
-            key={index}
-            page={page}
-            index={index}
-            root={scroller}
-            register={(el) => {
-              if (el) rows.current.set(index, el);
-              else rows.current.delete(index);
-            }}
-            scale={Math.min(1, Math.max(0, width - 48) / page.width)}
-            rasterScale={Math.min(1, Math.max(0, (settledWidth || width) - 48) / page.width)}
-            {...props}
-          />
-        ))}
+      <div
+        className={
+          zoom > 1
+            ? "flex min-w-fit flex-col items-start gap-4 px-3 py-6"
+            : "flex flex-col items-center gap-4 py-6"
+        }
+      >
+        {props.pages.slice(0, mounted).map((page, index) => {
+          const fit = Math.min(1, Math.max(0, width - gutter) / page.width);
+          const settledFit = Math.min(
+            1,
+            Math.max(0, (settledWidth || width) - gutter) / page.width,
+          );
+          return (
+            <OfficePage
+              key={index}
+              page={page}
+              index={index}
+              root={scroller}
+              register={(el) => {
+                if (el) rows.current.set(index, el);
+                else rows.current.delete(index);
+              }}
+              scale={fit * zoom}
+              rasterScale={settledFit * zoom}
+              {...props}
+            />
+          );
+        })}
       </div>
     </div>
   );
@@ -126,6 +146,7 @@ function OfficePage(props: {
   rasterScale: number;
   paint: PaintPage;
   kind: "slide" | "page";
+  onToggleZoom?: () => void;
   overlay?: (index: number) => ReactNode;
   footer?: (index: number) => ReactNode;
   onError: (error: unknown) => void;
@@ -186,6 +207,7 @@ function OfficePage(props: {
             : gt("Page {number}", { number: String(index + 1) })
         }
         className="relative shrink-0 shadow-md"
+        onDoubleClick={() => props.onToggleZoom?.()}
         style={{
           width: page.width * scale,
           height: page.height * scale,

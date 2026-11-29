@@ -1,4 +1,5 @@
 import { AldoReply } from "./AldoReply";
+import { matchedChoice, type AldoChoicesArtifact } from "./artifacts.logic";
 import { legacyHomeUpdate } from "./homeUpdate.logic";
 // Talking to Aldo: the mark to talk, the composer to type (with a few things to
 // say when it's empty), and the conversation: what was said, and what Aldo
@@ -773,6 +774,31 @@ export function AldoConversation(
           return [marker, <AldoFeedRun key={item.key} events={item.events} />];
         const { entry, index } = item;
         const absoluteIndex = since + index;
+        // When the user tapped a direct choices button right after an assistant choices card,
+        // the collapsed choice receipt already shows "Question · Choice" cleanly without duplicating the tap bubble.
+        // Still render any attached planPicker below if the response triggered a plan-required 402.
+        const suppressChoiceEcho =
+          entry.kind === "message" &&
+          entry.role === "user" &&
+          !(entry.images && entry.images.length > 0) &&
+          !(entry.files && entry.files.length > 0) &&
+          (() => {
+            let prevAssistant: (typeof entries)[number] | undefined;
+            for (let j = index - 1; j >= 0; j--) {
+              const candidate = entries[j];
+              if (candidate?.kind === "message") {
+                if (candidate.role === "assistant") prevAssistant = candidate;
+                break;
+              }
+            }
+            const prevChoices =
+              prevAssistant?.kind === "message"
+                ? (prevAssistant.artifacts ?? []).filter(
+                    (a): a is AldoChoicesArtifact => a.kind === "choices",
+                  )
+                : [];
+            return prevChoices.some((card) => matchedChoice(card, entry.text) !== null);
+          })();
         let answeredWith: string | undefined;
         if (entry.kind === "message" && entry.role === "assistant") {
           for (let j = index + 1; j < entries.length; j++) {
@@ -785,19 +811,21 @@ export function AldoConversation(
         }
         return [
           marker,
-          <ConversationEntry
-            decisionThreads={props.decisionThreads}
-            key={
-              entry.kind === "action"
-                ? entry.id
-                : entry.kind === "call"
-                  ? `call-${entry.id}`
-                  : `${entry.at}-${absoluteIndex}`
-            }
-            entry={entry}
-            live={live.has(absoluteIndex)}
-            answeredWith={answeredWith}
-          />,
+          suppressChoiceEcho ? null : (
+            <ConversationEntry
+              decisionThreads={props.decisionThreads}
+              key={
+                entry.kind === "action"
+                  ? entry.id
+                  : entry.kind === "call"
+                    ? `call-${entry.id}`
+                    : `${entry.at}-${absoluteIndex}`
+              }
+              entry={entry}
+              live={live.has(absoluteIndex)}
+              answeredWith={answeredWith}
+            />
+          ),
           // A request kept until a plan's chosen: the plan picker under it.
           planPick?.entry === entry ? (
             <Suspense key={`plan-${planPick.requestId}`} fallback={null}>

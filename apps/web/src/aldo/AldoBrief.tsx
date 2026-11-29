@@ -41,7 +41,13 @@ import { useAldoHomeFeed } from "./homeFeed";
 import { useAldoBrief } from "./briefFeed";
 import { aldoBriefAudioUrl, type AldoBrief, type AldoBriefGroupItem } from "./assistantApi";
 import { OpenThread, WorkstreamGlyph } from "./AldoWorkstream";
-import { BRIEF_GROUPS, briefItemNote, briefItemState, liveDecisionKeys } from "./briefGroups.logic";
+import {
+  BRIEF_GROUPS,
+  briefHeadline,
+  briefItemNote,
+  briefItemState,
+  liveDecisionKeys,
+} from "./briefGroups.logic";
 import { showAldoDecisionKey } from "./show";
 import { WORKSTREAM_WORDS, type WorkstreamState } from "./workstream.logic";
 import type { AldoChoice } from "./decide";
@@ -210,6 +216,7 @@ export function AldoBriefEntry(props: { readonly text: string; readonly at: stri
 
 function BriefCard(props: { readonly brief: AldoBrief }) {
   const { brief } = props;
+  const home = useAldoHomeFeed((s) => s.home ?? null);
   const hidden = useAldoHomeFeed((s) =>
     [
       ...(s.home?.conversations ?? []),
@@ -224,6 +231,7 @@ function BriefCard(props: { readonly brief: AldoBrief }) {
 
   const arrive = useAldoArrive();
   const groups = brief.headline && brief.groups ? brief.groups : null;
+  const liveHeadline = briefHeadline(brief, home, Date.now());
   if (groups)
     return (
       <section
@@ -240,7 +248,7 @@ function BriefCard(props: { readonly brief: AldoBrief }) {
           <ListenButton key={hidden} brief={brief} revision={hidden} />
         </div>
         <div className="flex flex-col gap-1">
-          <p className="text-balance font-semibold text-[17px] leading-6">{brief.headline}</p>
+          <p className="text-balance font-semibold text-[17px] leading-6">{liveHeadline}</p>
           <p className="whitespace-pre-wrap text-[14.5px] text-foreground/80 leading-6">
             {brief.text}
           </p>

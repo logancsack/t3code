@@ -89,3 +89,29 @@ export function briefItemNote(
   if (state === "needs") return "needs you";
   return "put off";
 }
+
+/**
+ * Reconciles a morning brief's cached headline against live home decisions:
+ * once every item in `groups.needs` has been decided or put off, stop saying
+ * "One thing needs you today." while the header says "All caught up".
+ */
+export function briefHeadline(
+  brief: Pick<AldoBrief, "headline" | "groups">,
+  home: AldoHome | null,
+  now: number,
+): string | undefined {
+  if (!brief.headline || !brief.groups || !home || brief.groups.needs.length === 0) {
+    return brief.headline;
+  }
+  const liveKeys = liveDecisionKeys(home, now);
+  const openNeeds = brief.groups.needs.filter(
+    (item) => briefItemState(item, "needs", home, liveKeys, now) === "needs",
+  ).length;
+  if (openNeeds > 0) return brief.headline;
+  // Don't declare "Nothing needs you right now." when another live non-dismissed decision is waiting.
+  if ([...(liveKeys?.values() ?? [])].some((dismissed) => !dismissed)) return brief.headline;
+  return brief.headline.replace(
+    /(?:(?:One|Two|Three|Four|Five|Six|Seven|Eight|Nine|\d+)\s+(?:of your \d+\s+)?things?)\s+needs?\s+you(?:\s+(?:today|right now))?\.?/i,
+    "Nothing needs you right now.",
+  );
+}
