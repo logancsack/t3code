@@ -755,21 +755,31 @@ export function DecisionCard(props: {
       const c = d.conversation;
       const reason = c.progress?.execution === "failed" ? c.progress.detail : c.summary;
       const writtenSummary = failure?.summary;
-      const summary = plainCardText(
-        writtenSummary && !/^I couldn[’']t finish this attempt[.!]/i.test(writtenSummary)
-          ? writtenSummary
-          : reason || "",
+      const cutoff = [reason, c.summary, writtenSummary].find((text) =>
+        /cut off before it finished|your model went silent/i.test(text ?? ""),
       );
+      const summary = cutoff
+        ? /machine restarted/i.test(cutoff)
+          ? "Aldo’s computer restarted before this attempt finished."
+          : /machine was paused/i.test(cutoff)
+            ? "Aldo’s computer paused and lost its connection before this attempt finished."
+            : "Aldo stopped getting a response before this attempt finished."
+        : plainCardText(
+            writtenSummary && !/^I couldn[’']t finish this attempt[.!]/i.test(writtenSummary)
+              ? writtenSummary
+              : reason || "",
+          );
       headline = c.title || c.progress?.label || "Couldn’t finish";
       body = (
         <p className="text-sm text-muted-foreground leading-5">
-          {summary || "I couldn’t finish this attempt."}
+          {summary || "I couldn’t finish this attempt."} Your conversation and files saved so far
+          are still in this thread. Retry asks Aldo to pick up where it stopped.
         </p>
       );
       actions = (
         <Choice
           primary
-          className="w-full"
+          className="w-full rounded-[var(--control-radius)]"
           busy={busy === "continue"}
           disabled={busy !== null}
           onClick={() => void decide("continue", { kind: "continue" })}
@@ -816,6 +826,7 @@ function CardFrame(props: {
   readonly children: ReactNode;
 }) {
   const d = props.decision;
+  const surface = cn(SURFACE, d.kind === "failed" && "rounded-2xl");
   const openThread = useContext(AldoOpenContext);
   const arrive = useAldoArrive();
   const thread = decisionThread(d);
@@ -847,7 +858,7 @@ function CardFrame(props: {
   };
   if (!props.open)
     return (
-      <article {...shared} className={cn(SURFACE, FOCUS, "flex items-center overflow-hidden pe-2")}>
+      <article {...shared} className={cn(surface, FOCUS, "flex items-center overflow-hidden pe-2")}>
         <button
           type="button"
           className={cn(
@@ -874,7 +885,7 @@ function CardFrame(props: {
       </article>
     );
   return (
-    <article {...shared} className={cn(SURFACE, FOCUS, "flex w-full flex-col gap-3 p-4")}>
+    <article {...shared} className={cn(surface, FOCUS, "flex w-full flex-col gap-3 p-4")}>
       <header className="flex items-start gap-2">
         <h4 className="min-w-0 flex-1 pt-0.5 text-balance font-semibold text-[16px] leading-[22px] tracking-[-0.01em]">
           {props.headline}
