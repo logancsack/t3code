@@ -68,12 +68,16 @@ import {
 } from "./assistantSession";
 import {
   aldoAssistant,
-  aldoAssistantInfo,
   type AldoFileLimits,
   type AldoFileUpload,
   type AldoImageLimits,
   type AldoImageUpload,
 } from "./assistantApi";
+import {
+  knownAldoAssistantInfo,
+  watchAldoAssistantInfo,
+  type AldoAssistantInfo,
+} from "./assistantInfo";
 import { AldoAttachMenu, AldoFileChip } from "./AldoAttach";
 import { aldoAttachmentId } from "./held.logic";
 import { uploadAldoHomeFile } from "./threadApi";
@@ -96,51 +100,27 @@ const AldoPlanPicker = lazy(() =>
 
 const OVERVIEW_EVERY_MS = 20_000;
 
-/** The mark: tap to talk or hang up; its light follows whoever is speaking. */
-let assistantInfo: ReturnType<typeof aldoAssistantInfo> | null = null;
-let assistantAvailable: boolean | null = null;
+/** This Aldo's assistant info (assistantInfo.ts), not asked until `ask`; null until it's known. */
+function useAldoAssistantInfo(ask: boolean): AldoAssistantInfo | null {
+  const [info, setInfo] = useState<AldoAssistantInfo | null>(() =>
+    ask ? knownAldoAssistantInfo() : null,
+  );
+  useEffect(() => (ask ? watchAldoAssistantInfo(setInfo) : undefined), [ask]);
+  return info;
+}
 
 /** Whether this Aldo has the assistant, asked once per page (not until `ask`); null until it's known. */
 export function useAldoAssistantAvailable(ask = true): boolean | null {
-  // Known at once after the first answer, so a screen that opens again doesn't blank a frame.
-  const [available, setAvailable] = useState<boolean | null>(() =>
-    ask ? assistantAvailable : null,
-  );
-  useEffect(() => {
-    if (!ask) return;
-    let current = true;
-    assistantInfo ??= aldoAssistantInfo();
-    void assistantInfo.then((info) => {
-      assistantAvailable = info.available;
-      if (current) setAvailable(info.available);
-    });
-    return () => {
-      current = false;
-    };
-  }, [ask]);
-  return available;
+  return useAldoAssistantInfo(ask)?.available ?? null;
 }
 
-/** The images and files this Aldo's written messages take, asked once per page; each null when none (or not known yet). */
+/** The images and files this Aldo's written messages take; each null when none (or not known yet). */
 function useAldoAttachLimits(): {
   readonly images: AldoImageLimits | null;
   readonly files: AldoFileLimits | null;
 } {
-  const [limits, setLimits] = useState<{
-    images: AldoImageLimits | null;
-    files: AldoFileLimits | null;
-  }>({ images: null, files: null });
-  useEffect(() => {
-    let current = true;
-    assistantInfo ??= aldoAssistantInfo();
-    void assistantInfo.then((info) => {
-      if (current) setLimits({ images: info.images, files: info.files });
-    });
-    return () => {
-      current = false;
-    };
-  }, []);
-  return limits;
+  const info = useAldoAssistantInfo(true);
+  return { images: info?.images ?? null, files: info?.files ?? null };
 }
 
 /** A file attached in Home's composer: named as the message will name it, with its bytes while it uploads. */
@@ -188,6 +168,7 @@ async function imageUpload(
 /** How to talk to Aldo from anywhere (AldoAssistantDock listens for it). */
 const ALDO_SHORTCUT_LABEL = ALDO_TALK_LABEL;
 
+/** The mark: tap to talk or hang up; its light follows whoever is speaking. */
 export function AldoVoiceMark(props: {
   readonly size?: "xl" | "lg" | "sm" | "xs";
   readonly className?: string;

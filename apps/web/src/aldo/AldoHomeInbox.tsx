@@ -78,7 +78,7 @@ export function ThreadLink(props: {
 }
 
 /** "Ask Aldo" about a conversation: seeds the composer with its name. */
-export function askAldoAbout(title: string): void {
+function askAldoAbout(title: string): void {
   seedAldoComposer(`About "${title}": `);
 }
 

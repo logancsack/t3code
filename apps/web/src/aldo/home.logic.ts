@@ -369,50 +369,6 @@ export function repoName(repo: string, all: ReadonlyArray<string>): string {
   return sameName ? repo : name;
 }
 
-/** The board narrowed to one repository (every part of it). */
-export function filterHome(home: AldoHome, repo: string | null): AldoHome {
-  if (!repo) return home;
-  const threads = new Set(
-    home.conversations.filter((c) => c.repos.includes(repo)).map((c) => c.thread.environmentId),
-  );
-  return {
-    ...home,
-    conversations: home.conversations.filter((c) => c.repos.includes(repo)),
-    pullRequests: home.pullRequests.filter(
-      (pr) => pr.repo === repo || threads.has(pr.environmentId),
-    ),
-    upcoming: home.upcoming.filter((d) => threads.has(d.thread.environmentId)),
-    ...(home.routines
-      ? {
-          routines: home.routines.filter(
-            (r) =>
-              r.repos.includes(repo) || (r.thread !== null && threads.has(r.thread.environmentId)),
-          ),
-        }
-      : {}),
-    actions: home.actions.filter((a) => !a.thread || threads.has(a.thread.environmentId)),
-  };
-}
-
-/** Where the selection goes on j, k, Home or End; null when the key isn't one of those. */
-export function moveSelection(current: number | null, length: number, key: string): number | null {
-  if (length === 0) return null;
-  switch (key) {
-    case "j":
-    case "ArrowDown":
-      return current === null ? 0 : Math.min(length - 1, current + 1);
-    case "k":
-    case "ArrowUp":
-      return current === null ? length - 1 : Math.max(0, current - 1);
-    case "Home":
-      return 0;
-    case "End":
-      return length - 1;
-    default:
-      return current;
-  }
-}
-
 /** What Aldo did (or couldn't), in a few words, for its log: "Started a thread: Fix checkout". */
 export function actionLabel(action: AldoHomeAction): string {
   const plain = action.tool.replace(/_/g, " ");

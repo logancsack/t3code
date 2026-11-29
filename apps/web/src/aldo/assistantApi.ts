@@ -4,7 +4,7 @@ import { homeUpdateOf } from "./homeUpdate.logic";
 import { voiceReferencesOf, type AldoVoiceReference } from "./voiceReferences";
 import { artifactsField, type AldoArtifact } from "./artifacts.logic";
 import { type AldoHomeTarget } from "./homeApi";
-import { api, AldoApiError } from "./api";
+import { ALDO_READ_ANSWERS_WITHIN_MS, api, AldoApiError } from "./api";
 import type { AldoAssistantMessage, AldoCall, AldoCallEntry } from "./assistant.logic";
 import { aldoOnboardingFrom, type AldoInterest, type AldoOnboarding } from "./onboarding.logic";
 import { keptOf, resumedOf, type AldoKept, type AldoResumed } from "./planPicker.logic";
@@ -22,11 +22,6 @@ export interface AldoVoiceSession {
   readonly secondsLeft?: number;
 }
 
-/**
- * Whether this Aldo has the assistant: its tool list, as JSON. An older Aldo
- * answers a path it doesn't know with the web client's own page (200, HTML),
- * so the status alone doesn't tell.
- */
 /** The images a written message to Aldo takes: how many, how large each, and of which types. */
 export interface AldoImageLimits {
   readonly max: number;
@@ -43,17 +38,31 @@ export interface AldoFileLimits {
 /**
  * Whether this Aldo has the assistant, and the images and files its written
  * messages take (null: none, as on an older Aldo, or one that keeps no files).
+ * It has the assistant when it answers with its tool list, as JSON; an older
+ * Aldo answers a path it doesn't know with the web client's own page (200,
+ * HTML), so the status alone doesn't tell. A request that fails (offline, a
+ * phone waking, a restart, a session being renewed) rejects instead: that
+ * says nothing about the assistant, so it's asked again.
  */
 export async function aldoAssistantInfo(): Promise<{
   readonly available: boolean;
   readonly images: AldoImageLimits | null;
   readonly files: AldoFileLimits | null;
 }> {
-  const response = await fetch("/api/assistant/tools", { credentials: "same-origin" }).catch(
-    () => null,
-  );
-  if (!response?.ok) return { available: false, images: null, files: null };
-  const body = (await response.json().catch(() => null)) as {
+  const response = await fetch("/api/assistant/tools", {
+    credentials: "same-origin",
+    signal: AbortSignal.timeout(ALDO_READ_ANSWERS_WITHIN_MS),
+  });
+  if (!response.ok) throw new AldoApiError(response.status, "Aldo didn't answer.");
+  // A body cut off rejects here, and is asked again; one that isn't JSON is an older Aldo's page.
+  const text = await response.text();
+  const body = (() => {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return null;
+    }
+  })() as {
     tools?: unknown;
     images?: { max?: unknown; maxBytes?: unknown; types?: unknown };
     files?: { max?: unknown; maxBytes?: unknown } | null;
