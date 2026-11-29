@@ -896,19 +896,34 @@ function ConversationEntry({
   );
 }
 
-/** Aldo typing: three dots in a bubble of its own. `quiet` between a reply's beats, which the reply itself is there for. */
+/** Aldo typing: three dots in a bubble, calmly adding honest working copy if the reply takes more than a moment. */
 function TypingDots(props: { readonly quiet?: boolean }) {
+  const [phase, setPhase] = useState<0 | 1 | 2>(0);
+  useEffect(() => {
+    if (props.quiet) return;
+    const first = window.setTimeout(() => setPhase(1), 1_400);
+    const second = window.setTimeout(() => setPhase(2), 7_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearTimeout(second);
+    };
+  }, [props.quiet]);
+  const label =
+    phase === 2 ? "Still working on it…" : phase === 1 ? "Working on your request…" : null;
   return (
     <div
       data-aldo-typing=""
-      className="flex h-10 items-center gap-1 self-start rounded-[20px] rounded-bl-[8px] border border-foreground/[0.07] bg-card px-4 dark:border-white/[0.08] dark:bg-white/[0.045]"
+      className="flex min-h-10 items-center gap-2 self-start rounded-[20px] rounded-bl-[8px] border border-foreground/[0.07] bg-card px-4 py-2 dark:border-white/[0.08] dark:bg-white/[0.045]"
       {...(props.quiet
         ? { "aria-hidden": true }
-        : { role: "status", "aria-label": "Aldo is typing" })}
+        : { role: "status", "aria-label": label ?? "Aldo is typing" })}
     >
-      <span className="size-1.5 rounded-full bg-muted-foreground" />
-      <span className="size-1.5 rounded-full bg-muted-foreground" />
-      <span className="size-1.5 rounded-full bg-muted-foreground" />
+      <span className="flex items-center gap-1" aria-hidden>
+        <span className="size-1.5 rounded-full bg-muted-foreground" />
+        <span className="size-1.5 rounded-full bg-muted-foreground" />
+        <span className="size-1.5 rounded-full bg-muted-foreground" />
+      </span>
+      {label ? <span className="text-[13px] text-muted-foreground leading-4">{label}</span> : null}
     </div>
   );
 }

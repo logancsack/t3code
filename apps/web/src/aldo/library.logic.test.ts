@@ -73,14 +73,12 @@ describe("aldoShareViewable", () => {
       "audio/mpeg",
       "text/csv; charset=utf-8",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ]) {
       expect(aldoShareViewable(type)).toBe(true);
     }
-    for (const type of [
-      "application/zip",
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "",
-    ]) {
+    for (const type of ["application/zip", ""]) {
       expect(aldoShareViewable(type)).toBe(false);
     }
   });

@@ -124,7 +124,7 @@ export default function Spreadsheet(props: {
       <div
         role="tablist"
         aria-label={gt("Sheets")}
-        className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-t border-border px-2"
+        className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-t border-border px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         onKeyDown={(event) => {
           const current = opened.tabs.findIndex(
             (tab) => tab.index === opened.layout.info.activeSheet,
@@ -177,6 +177,7 @@ function SpreadsheetGrid(props: {
   const columnHeaderBand = useRef<HTMLDivElement>(null);
   const rowHeaderBand = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState("");
+  const [hasPainted, setHasPainted] = useState(false);
   const [reader, setReader] = useState<{ row: number; col: number; text: string }[]>([]);
   const [active, setActive] = useState({ row: 0, col: 0 });
   const navigate = useRef(onNavigate);
@@ -318,6 +319,7 @@ function SpreadsheetGrid(props: {
             setNotice("");
             painted?.frame.bitmap.close();
             painted = { request: input, frame: reply };
+            setHasPainted(true);
             end = reply.end;
             schedule();
           })
@@ -697,7 +699,10 @@ function SpreadsheetGrid(props: {
     }
     read();
     schedule();
+    // Re-measure once after a sheet drawer's slide-in transition finishes so desktop initial open never stays blank.
+    const settleTimer = window.setTimeout(schedule, 240);
     return () => {
+      window.clearTimeout(settleTimer);
       controller.abort();
       readController?.abort();
       cancelAnimationFrame(raf);
@@ -759,6 +764,14 @@ function SpreadsheetGrid(props: {
           ))}
         </div>
       </div>
+      {!hasPainted && !notice ? (
+        <div
+          data-office-sheet-loading=""
+          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-white/95"
+        >
+          <FileSurfaceLoading />
+        </div>
+      ) : null}
       {notice ? (
         <div
           role="status"

@@ -642,7 +642,11 @@ function mediaOutput(rest: string): string | null {
 
 function commandStep(command: string): AldoStep {
   // Claude's records lead with the tool: "Bash: ls -la".
-  const run = program(command.replace(/^(?:Bash|Shell|Terminal|run_shell_command):\s*/i, ""));
+  const run = program(
+    command
+      .replace(/^(?:Bash|Shell|Terminal|run_shell_command):\s*/i, "")
+      .replace(/^(?:\/bin\/)?(?:ba|z)?sh\s+-[lc]+\s+["']?/, ""),
+  );
   const ran = (done: string, doing: string) => step("run", done, doing);
   if (!run) return ran("Ran a command", "Running a command");
   const { name, rest } = run;
@@ -695,10 +699,19 @@ function commandStep(command: string): AldoStep {
   if (name === "blender") return step("make", "Rendered in Blender", "Rendering in Blender");
   if (/^python3?(\.\d+)?$/.test(name) || name === "node" || name === "bun" || name === "deno") {
     const script = /^([\w./-]+\.(py|js|mjs|ts))\b/.exec(rest)?.[1];
-    return script
-      ? ran(`Ran ${baseName(script)}`, `Running ${baseName(script)}`)
-      : ran("Ran a quick script", "Running a quick script");
+    if (script) return ran(`Ran ${baseName(script)}`, `Running ${baseName(script)}`);
+    if (/\b(?:openpyxl|xlsxwriter|xlsx|pandas|csv)\b/i.test(rest))
+      return step("make", "Built the spreadsheet", "Building the spreadsheet");
+    if (/\b(?:python-docx|docx|reportlab|weasyprint|fpdf)\b/i.test(rest))
+      return step("make", "Built the document", "Building the document");
+    if (/\b(?:python-pptx|pptx|matplotlib)\b/i.test(rest))
+      return step("make", "Built the slides", "Building the slides");
+    if (/\b(?:playwright|chromium|selenium)\b/i.test(rest))
+      return step("browse", "Checked the page", "Checking the page");
+    return ran("Processed the data", "Processing the data");
   }
+  if (/^(?:pdftoppm|pdfimages|gs|mutool|wkhtmltopdf)$/.test(name))
+    return step("read", "Checked the document layout", "Checking the document layout");
   if (name === "soffice" || name === "libreoffice") {
     const to = /--convert-to\s+(\w+)/.exec(rest)?.[1];
     const file = /([\w.-]+\.(?:docx?|xlsx?|pptx?|odt|ods|odp|csv|html))\b/.exec(rest)?.[1];
@@ -829,7 +842,18 @@ function workStep(entry: Entry): AldoStep | null {
   }
   const command =
     entry.command ?? (entry.itemType === "command_execution" ? text(entry.detail) : null);
-  if (command) return commandStep(command);
+  if (command) {
+    const described = text(call?.args?.description);
+    if (
+      described &&
+      described.length >= 4 &&
+      !/[|&;<>`$()]|^\s*(?:cd|ls|cat|python3?|node|sh|bash)\b/i.test(described)
+    ) {
+      const clean = clip(described.replace(/[.]+$/, ""), 52);
+      return step("run", clean, clean);
+    }
+    return commandStep(command);
+  }
   return null;
 }
 

@@ -134,6 +134,7 @@ const KIND_BY_TYPE: Record<string, AldoMadeKind> = {
   "text/html": "page",
   "application/pdf": "pdf",
   "text/csv": "sheet",
+  "text/calendar": "document",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "sheet",
   "application/vnd.ms-excel": "sheet",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "document",
@@ -190,11 +191,13 @@ export function aldoShareUpdated(
   return `Updated ${at.toLocaleDateString([], { month: "short", day: "numeric" })}`;
 }
 
-/** What opens in Aldo itself to read (as /s/ serves it inline, or in Aldo's spreadsheet viewer); the rest downloads. */
+/** What opens in Aldo itself to read (as /s/ serves it inline, or in Aldo's spreadsheet/Office viewers); the rest downloads. */
 export function aldoShareViewable(contentType: string): boolean {
   const type = contentType.split(";")[0]!.trim().toLowerCase();
   return (
     type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+    type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    type === "application/vnd.openxmlformats-officedocument.presentationml.presentation" ||
     /^(text\/(html|plain|csv|markdown)|application\/(pdf|json)|image\/|video\/|audio\/)/.test(type)
   );
 }

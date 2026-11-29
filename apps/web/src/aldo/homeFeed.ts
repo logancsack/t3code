@@ -33,7 +33,8 @@ import {
   type AldoHomeConversation,
   type AldoHomeTarget,
 } from "./homeApi";
-import { requestAldoDirectoryRefresh, subscribeAldoEnvironments } from "./directory";
+import * as aldoDirectory from "./directory";
+import type { AldoEnvironment } from "./directory";
 import { aldoPageInUseNow } from "./pageUse";
 
 import { reconcileAldoWalkthrough } from "./walkthrough";
@@ -344,9 +345,40 @@ async function readHome(): Promise<void> {
   }
 }
 
+function readDirectoryAttention(): Map<string, string> {
+  const envs: ReadonlyArray<AldoEnvironment> | null =
+    typeof aldoDirectory.getAldoEnvironments === "function"
+      ? aldoDirectory.getAldoEnvironments()
+      : null;
+  const states = new Map<string, string>();
+  if (!envs) return states;
+  for (const env of envs) {
+    if (!env.attention) continue;
+    for (const [threadId, att] of Object.entries(env.attention)) {
+      states.set(`${env.environmentId}:${threadId}`, att.state);
+    }
+  }
+  return states;
+}
+
+function directoryTransitionedToTerminal(
+  previous: ReadonlyMap<string, string>,
+  next: ReadonlyMap<string, string>,
+): boolean {
+  for (const [key, state] of next) {
+    const prev = previous.get(key);
+    if (prev === state) continue;
+    if (prev === "working" || state === "done" || state === "waiting" || state === "failed") {
+      if (prev !== undefined || state !== "done") return true;
+    }
+  }
+  return false;
+}
+
 function startFeed(): () => void {
   void refreshAldoHome();
   const hidden = () => document.visibilityState === "hidden";
+  let prevAttention = readDirectoryAttention();
   // With notifications off there's no push: Aldo's heads-ups show on the regular refresh too.
   const timer = window.setInterval(() => {
     if (!hidden()) void pullAldoConversation();
@@ -354,8 +386,18 @@ function startFeed(): () => void {
   const look = window.setInterval(() => {
     if (!hidden() && Date.now() - fetchedAt >= REFRESH_EVERY_MS) void refreshAldoHome();
   }, LOOK_EVERY_MS);
-  const unsubscribe = subscribeAldoEnvironments(() => {
-    if (!hidden()) void refreshAldoHome(false);
+  const unsubscribe = aldoDirectory.subscribeAldoEnvironments(() => {
+    const nextAttention = readDirectoryAttention();
+    const settled = directoryTransitionedToTerminal(prevAttention, nextAttention);
+    prevAttention = nextAttention;
+    if (hidden()) return;
+    if (settled) {
+      // A tracked thread just finished, failed or started waiting: reconcile Home and messages right away.
+      void refreshAldoHome(true);
+      void pullAldoConversation();
+    } else {
+      void refreshAldoHome(false);
+    }
   });
   const onVisible = () => {
     if (document.visibilityState !== "visible") return;
@@ -366,7 +408,7 @@ function startFeed(): () => void {
   // A push for a thread that finished or needs the user: refresh now rather than on the next poll.
   const onMessage = (event: MessageEvent) => {
     if ((event.data as { type?: unknown } | null)?.type !== "aldo-push") return;
-    requestAldoDirectoryRefresh();
+    aldoDirectory.requestAldoDirectoryRefresh();
     void refreshAldoHome();
     // A heads-up is Aldo speaking: it shows in the conversation too.
     void pullAldoConversation();

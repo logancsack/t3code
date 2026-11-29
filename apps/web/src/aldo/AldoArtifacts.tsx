@@ -64,7 +64,7 @@ import { FOCUS, ICON_BUTTON, SURFACE } from "./surface";
 import { isNumberCell, numericColumns } from "./tableNumbers.logic";
 
 /** What a table shows in place before its sheet: the rest is a tap away. */
-const PREVIEW = { rows: 8, columns: 4 } as const;
+const PREVIEW = { rows: 8, columns: 6 } as const;
 /** The tallest a picture shows in place, in rem. */
 const TALLEST = 28;
 
@@ -127,6 +127,13 @@ export default function AldoArtifacts(props: {
   const nonChoices = props.artifacts.filter((a) => a.kind !== "choices");
   const { lead, rest } = arrange(nonChoices);
   const links = props.links ?? [];
+  // Keep pull requests, live previews, and internal shares in the deliverable rows; show web citations as compact source chips.
+  const isDeliverableLink = (link: AldoLinkRow) =>
+    link.type === "Pull request" ||
+    link.type === "" ||
+    /\/s\/[A-Za-z0-9_-]{16,32}(?:$|\?)|\/preview\//.test(link.url);
+  const deliverableLinks = links.filter(isDeliverableLink);
+  const sourceLinks = links.filter((link) => !isDeliverableLink(link));
   // Several lead only as charts or pictures; pictures go side by side.
   const pictures = lead.filter((a): a is AldoFileArtifact => a.kind === "file");
   return (
@@ -143,7 +150,10 @@ export default function AldoArtifacts(props: {
           <Lead key={index} artifact={artifact} />
         ))
       )}
-      {rest.length + links.length > 0 ? <Rows items={rest} links={links} /> : null}
+      {rest.length + deliverableLinks.length > 0 ? (
+        <Rows items={rest} links={deliverableLinks} />
+      ) : null}
+      {sourceLinks.length > 0 ? <SourceChips links={sourceLinks} /> : null}
       {choices.map((card, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- A message's artifacts never change once it's said.
         <ChoicesCard key={index} choices={card} answeredWith={props.answeredWith} />
@@ -188,11 +198,13 @@ function ChoicesCard(props: {
       data-aldo-choices=""
       className={cn(
         SURFACE,
-        "flex w-full min-w-0 max-w-full flex-col gap-2.5 p-3.5 sm:max-w-[80%]",
+        "flex w-full min-w-0 max-w-full flex-col gap-2.5 p-3.5 sm:max-w-[85%]",
       )}
     >
       {choices.title ? (
-        <h3 className="px-0.5 font-medium text-[13px] text-muted-foreground">{choices.title}</h3>
+        <h3 className="px-0.5 font-semibold text-[15px] text-foreground leading-5">
+          {choices.title}
+        </h3>
       ) : null}
       <div
         role="group"
@@ -540,6 +552,45 @@ function Rows(props: {
   );
 }
 
+/** Compact, scannable web citation chips so sources sit calmly beside results without stacking giant rows. */
+function SourceChips(props: { readonly links: ReadonlyArray<AldoLinkRow> }) {
+  return (
+    <ul
+      data-aldo-sources=""
+      aria-label="Sources"
+      className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5"
+    >
+      {props.links.map((link) => {
+        const showHost =
+          Boolean(link.type) &&
+          link.type !== "Link" &&
+          link.title.trim().toLowerCase() !== link.type.trim().toLowerCase();
+        return (
+          <li key={link.url} className="max-w-full">
+            <a
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(
+                FOCUS,
+                "inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-foreground/[0.08] bg-card px-3 py-1 text-[13px] text-foreground/85 leading-4 transition-colors hover:bg-foreground/[0.04] hover:text-foreground dark:border-white/[0.1] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]",
+              )}
+            >
+              <GlobeIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate font-medium">{link.title}</span>
+              {showHost ? (
+                <span className="shrink-0 truncate text-[12px] text-muted-foreground">
+                  {link.type}
+                </span>
+              ) : null}
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** A picture's own, small, or its icon when it won't load. */
 function Thumbnail(props: { readonly file: AldoFileArtifact }) {
   const [failed, setFailed] = useState(false);
@@ -792,7 +843,7 @@ function Table(props: { readonly table: AldoTableArtifact }) {
       sheet={<FullTable {...table} />}
     >
       <div className="min-w-0 overflow-x-auto">
-        <table className="w-full border-collapse text-[14px] leading-5">
+        <table className="w-full min-w-max border-collapse text-[14px] leading-5">
           <thead>
             <tr>
               {columns.map((column, i) => (
@@ -801,7 +852,8 @@ function Table(props: { readonly table: AldoTableArtifact }) {
                   key={i}
                   scope="col"
                   className={cn(
-                    "border-border/60 border-b pe-3 pb-1.5 align-bottom font-medium text-[13px] text-muted-foreground last:pe-0",
+                    "border-border/60 border-b pe-3.5 pb-1.5 align-bottom font-medium text-[13px] text-muted-foreground last:pe-0",
+                    column.length <= 24 ? "whitespace-nowrap" : "max-w-44 break-normal",
                     numeric[i] ? "text-right" : "text-left",
                   )}
                 >
@@ -820,8 +872,12 @@ function Table(props: { readonly table: AldoTableArtifact }) {
                     key={c}
                     data-numeric={isNumberCell(cell) || undefined}
                     className={cn(
-                      "border-border/40 border-b py-1.5 pe-3 align-top last:pe-0",
-                      numeric[c] ? "whitespace-nowrap text-right tabular-nums" : "break-words",
+                      "border-border/40 border-b py-1.5 pe-3.5 align-top last:pe-0",
+                      numeric[c]
+                        ? "whitespace-nowrap text-right tabular-nums"
+                        : cell.length <= 24
+                          ? "whitespace-nowrap"
+                          : "max-w-52 break-normal",
                     )}
                   >
                     {cell}
