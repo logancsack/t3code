@@ -19,6 +19,7 @@ describe("claudeUsageResponseToLimits", () => {
             ...({
               model_scoped: [
                 { display_name: "Fable", utilization: 73, resets_at: "2026-07-24T08:59:00Z" },
+                { display_name: "Opus", utilization: 31, resets_at: null },
                 { display_name: "Ghost", utilization: null, resets_at: null },
               ],
             } as object),
@@ -32,7 +33,7 @@ describe("claudeUsageResponseToLimits", () => {
         },
       }),
     ).toEqual({
-      names: { overageIncluded: "Fable" },
+      names: { overageIncluded: undefined },
       limits: {
         checkedAt,
         windows: [
@@ -60,29 +61,47 @@ describe("claudeUsageResponseToLimits", () => {
             windowDurationMins: 10080,
             resetsAt: "2026-07-24T08:59:00.000Z",
           },
+          {
+            id: "seven_day_opus",
+            kind: "weekly",
+            label: "Weekly · Opus",
+            usedPercent: 31,
+            windowDurationMins: 10080,
+          },
         ],
       },
     });
   });
 
-  it("names the overage-included bucket only from a scoped entry that drew a row", () => {
-    expect(
-      claudeUsageResponseToLimits({
-        checkedAt,
-        response: {
-          rate_limits_available: true,
-          rate_limits: {
-            ...({
-              model_scoped: [
-                { display_name: "Ghost", utilization: null, resets_at: null },
-                { display_name: "Fable", utilization: 5, resets_at: null },
-              ],
-            } as object),
+  it.each([
+    { names: ["Fable"], expected: "Fable" },
+    { names: ["Fable", "Fable"], expected: "Fable" },
+    { names: ["Fable", "Opus"], expected: undefined },
+  ])(
+    "names an overage-included bucket only when its scope is unambiguous ($names)",
+    ({ names, expected }) => {
+      expect(
+        claudeUsageResponseToLimits({
+          checkedAt,
+          response: {
+            rate_limits_available: true,
+            rate_limits: {
+              ...({
+                model_scoped: [
+                  { display_name: "Ghost", utilization: null, resets_at: null },
+                  ...names.map((display_name) => ({
+                    display_name,
+                    utilization: 5,
+                    resets_at: null,
+                  })),
+                ],
+              } as object),
+            },
           },
-        },
-      }).names,
-    ).toEqual({ overageIncluded: "Fable" });
-  });
+        }).names,
+      ).toEqual({ overageIncluded: expected });
+    },
+  );
 
   it("skips a window the endpoint reports without a utilization", () => {
     expect(
@@ -240,6 +259,55 @@ describe("claudeUsageResponseToLimits", () => {
 });
 
 describe("claudeRateLimitEventToUpdate", () => {
+  it("keeps status-only rejections on the provider's named window", () => {
+    expect(
+      claudeRateLimitEventToUpdate(
+        {
+          status: "rejected",
+          rateLimitType: "seven_day_overage_included",
+          resetsAt: 1_784_000_000,
+        },
+        { overageIncluded: "Fable" },
+      ),
+    ).toEqual({
+      windows: [
+        {
+          id: "seven_day_fable",
+          kind: "weekly",
+          label: "Weekly · Fable",
+          usedPercent: 100,
+          windowDurationMins: 10080,
+          resetsAt: "2026-07-14T03:33:20.000Z",
+        },
+      ],
+    });
+    expect(
+      claudeRateLimitEventToUpdate(
+        { status: "rejected", rateLimitType: "seven_day_overage_included" },
+        noNames,
+      ),
+    ).toBeUndefined();
+    expect(
+      claudeRateLimitEventToUpdate({ status: "allowed", rateLimitType: "seven_day" }, noNames),
+    ).toBeUndefined();
+    expect(
+      claudeRateLimitEventToUpdate({ status: "rejected", rateLimitType: "seven_day_opus" }, noNames)
+        ?.windows[0],
+    ).toMatchObject({
+      id: "seven_day_opus",
+      usedPercent: 100,
+    });
+    expect(
+      claudeRateLimitEventToUpdate(
+        { status: "allowed", rateLimitType: "seven_day_opus", utilization: 0.4 },
+        noNames,
+      )?.windows[0],
+    ).toMatchObject({
+      id: "seven_day_opus",
+      usedPercent: 40,
+    });
+  });
+
   it("scales the 0–1 utilization and epoch-second reset onto the probe's window id", () => {
     expect(
       claudeRateLimitEventToUpdate(
