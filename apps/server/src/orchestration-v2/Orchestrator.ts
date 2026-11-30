@@ -110,6 +110,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "./ProjectStore.ts";
+import * as TurnInstructions from "../managedDevPc/TurnInstructions.ts";
 import {
   isCheckpointRestoreIsolated,
   SHARED_WORKSPACE_RESTORE_MESSAGE,
@@ -1644,6 +1645,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const turnInstructions = Option.getOrUndefined(
+    yield* Effect.serviceOption(TurnInstructions.TurnInstructions),
+  );
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
   const { managedPolicy } = serverSettings;
@@ -7471,7 +7475,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       dispatchMode = { type: "start_immediately" };
     }
-    const freshContext = command.freshContext === true;
+    const managedFreshContext =
+      turnInstructions !== undefined &&
+      command.scheduledTaskId === undefined &&
+      !isNativeMaintenanceCommand(command) &&
+      (dispatchMode.type === "start_immediately" || command.freshContext === true)
+        ? yield* turnInstructions.consumeFreshContext({
+            threadId: command.threadId,
+            alreadyFresh: command.freshContext === true,
+            userText: command.text,
+          })
+        : false;
+    const freshContext = command.freshContext === true || managedFreshContext;
     if (
       freshContext &&
       (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active")

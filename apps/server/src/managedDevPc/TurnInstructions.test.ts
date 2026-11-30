@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { RunId } from "@t3tools/contracts";
+import { RunId, ThreadId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -20,7 +20,10 @@ const base = ServerConfig.layerTest(process.cwd(), { prefix: "t3-turn-instructio
 /** The service as a server started with (or without) `T3CODE_MANAGED_DEVPC` builds it. */
 const withService = <A, E>(
   managedDevPc: boolean,
-  body: (service: TurnInstructions.TurnInstructions["Service"]) => Effect.Effect<A, E, never>,
+  body: (
+    service: TurnInstructions.TurnInstructions["Service"],
+    stateDir: string,
+  ) => Effect.Effect<A, E, never>,
 ) =>
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
@@ -37,7 +40,7 @@ const withService = <A, E>(
       sql<{ readonly name: string }>`
         SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'aldo_%' ORDER BY name
       `.pipe(Effect.map((rows) => rows.map((row) => row.name)));
-    return { result: yield* body(service), tables: yield* tables() };
+    return { result: yield* body(service, config.stateDir), tables: yield* tables() };
   }).pipe(Effect.provide(base));
 
 it.effect("gives a managed turn the file's text and records which version it was given", () =>
@@ -58,12 +61,145 @@ it.effect("gives a managed turn the file's text and records which version it was
   }),
 );
 
+it.effect("appends distinct per-thread packets after global instructions without cross-talk", () =>
+  Effect.gen(function* () {
+    const threadA = ThreadId.make("thread:alpha/one");
+    const threadB = ThreadId.make("thread:beta:two");
+    const threadC = ThreadId.make("thread:no-file");
+    const { result } = yield* withService(true, (service, stateDir) =>
+      Effect.gen(function* () {
+        const dir = NodePath.join(stateDir, "turn-instructions");
+        NodeFS.mkdirSync(dir, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(dir, TurnInstructions.threadInstructionFileName(threadA)),
+          JSON.stringify({
+            contract: "aldo-task-state",
+            version: 1,
+            rev: 3,
+            text: "TASK STATE [rev=3] Alpha rule: never use eval().",
+          }),
+        );
+        NodeFS.writeFileSync(
+          NodePath.join(dir, TurnInstructions.threadInstructionFileName(threadB)),
+          JSON.stringify({
+            contract: "aldo-task-state",
+            version: 1,
+            rev: 9,
+            text: "TASK STATE [rev=9] Beta rule: keep CSV header exact.",
+          }),
+        );
+        const a = yield* service.supply({
+          runId: RunId.make("run-a"),
+          threadId: threadA,
+          userText: "Continue alpha",
+        });
+        const b = yield* service.supply({
+          runId: RunId.make("run-b"),
+          threadId: threadB,
+          userText: "Continue beta",
+        });
+        const c = yield* service.supply({
+          runId: RunId.make("run-c"),
+          threadId: threadC,
+          userText: "Continue gamma",
+        });
+        return { a, b, c };
+      }),
+    );
+    assert.strictEqual(
+      result.a,
+      "End with the result block.\n\nTASK STATE [rev=3] Alpha rule: never use eval().",
+    );
+    assert.strictEqual(
+      result.b,
+      "End with the result block.\n\nTASK STATE [rev=9] Beta rule: keep CSV header exact.",
+    );
+    assert.strictEqual(result.c, "End with the result block.");
+  }),
+);
+
+it.effect("consumes one-shot freshContext rotation revisions exactly once per revision", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("thread:rotate-1");
+    const { result } = yield* withService(true, (service, stateDir) =>
+      Effect.gen(function* () {
+        const dir = NodePath.join(stateDir, "turn-instructions");
+        NodeFS.mkdirSync(dir, { recursive: true });
+        const file = NodePath.join(dir, TurnInstructions.threadInstructionFileName(threadId));
+        NodeFS.writeFileSync(
+          file,
+          JSON.stringify({
+            contract: "aldo-task-state",
+            version: 1,
+            rev: 5,
+            text: "TASK STATE [rev=5]",
+            freshContext: { rev: 5 },
+          }),
+        );
+        // Slash command does not consume rotation.
+        const slash = yield* service.consumeFreshContext({
+          threadId,
+          userText: "/compact",
+        });
+        // First normal turn consumes rev=5.
+        const first = yield* service.consumeFreshContext({
+          threadId,
+          userText: "Continue phase 2",
+        });
+        // Second turn at rev=5 does NOT rotate again.
+        const second = yield* service.consumeFreshContext({
+          threadId,
+          userText: "Next step",
+        });
+        // A newer rev=8 rotates again, unless caller already passed freshContext.
+        NodeFS.writeFileSync(
+          file,
+          JSON.stringify({
+            contract: "aldo-task-state",
+            version: 1,
+            rev: 8,
+            text: "TASK STATE [rev=8]",
+            freshContext: { rev: 8 },
+          }),
+        );
+        const already = yield* service.consumeFreshContext({
+          threadId,
+          alreadyFresh: true,
+          userText: "Delivered fresh",
+        });
+        const afterAlready = yield* service.consumeFreshContext({
+          threadId,
+          userText: "Follow-up after alreadyFresh",
+        });
+        return { slash, first, second, already, afterAlready };
+      }),
+    );
+    assert.strictEqual(result.slash, false);
+    assert.strictEqual(result.first, true);
+    assert.strictEqual(result.second, false);
+    assert.strictEqual(result.already, false);
+    assert.strictEqual(result.afterAlready, false);
+  }),
+);
+
 it.effect("leaves a server that is not managed alone: no text, no tables", () =>
   Effect.gen(function* () {
     const { result, tables } = yield* withService(false, (service) =>
-      service.supply({ runId: RunId.make("run-1"), userText: "Fix the bug" }),
+      Effect.gen(function* () {
+        const text = yield* service.supply({
+          runId: RunId.make("run-1"),
+          threadId: ThreadId.make("thread:1"),
+          userText: "Fix the bug",
+        });
+        const fresh = yield* service.consumeFreshContext({
+          threadId: ThreadId.make("thread:1"),
+          userText: "Fix the bug",
+        });
+        return { text, fresh };
+      }),
     );
-    assert.strictEqual(result, "");
+    assert.strictEqual(result.text, "");
+    assert.strictEqual(result.fresh, false);
     assert.deepStrictEqual(tables, []);
   }),
 );
@@ -80,7 +216,11 @@ it.effect("keeps its own ledger, so building it twice changes nothing", () =>
         Effect.asVoid,
       ),
     );
-    assert.deepStrictEqual(tables, ["aldo_schema_migrations", "aldo_turn_instructions"]);
+    assert.deepStrictEqual(tables, [
+      "aldo_consumed_fresh_context",
+      "aldo_schema_migrations",
+      "aldo_turn_instructions",
+    ]);
   }),
 );
 
@@ -92,4 +232,11 @@ it("drops instructions that are malformed or would push the turn past its limit"
     TurnInstructions.parseTurnInstructions('{"contract":"Bad Name","version":1,"text":"x"}'),
   );
   assert.isNull(TurnInstructions.parseTurnInstructions("not json"));
+  // Per-thread filename is injective and traversal-safe.
+  assert.notStrictEqual(
+    TurnInstructions.threadInstructionFileName("a/b"),
+    TurnInstructions.threadInstructionFileName("a_b"),
+  );
+  assert.isFalse(TurnInstructions.threadInstructionFileName("../../etc/passwd").includes("/"));
+  assert.isFalse(TurnInstructions.threadInstructionFileName("..").includes(".."));
 });

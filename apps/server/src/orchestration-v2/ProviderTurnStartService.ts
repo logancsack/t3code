@@ -2040,7 +2040,11 @@ export const layer: Layer.Layer<
           const managedInstructions =
             turnInstructions === undefined || compact || goalCommand || turnInput.resume
               ? ""
-              : yield* turnInstructions.supply({ runId: run.id, userText: providerMessage.text });
+              : yield* turnInstructions.supply({
+                  runId: run.id,
+                  threadId: run.threadId,
+                  userText: providerMessage.text,
+                });
           const context = [delivery.context, sideChatContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");

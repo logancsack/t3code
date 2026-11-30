@@ -15,6 +15,14 @@ const migrations: ReadonlyArray<readonly [id: number, name: string, statement: s
       version INTEGER NOT NULL
     )`,
   ],
+  [
+    2,
+    "TurnInstructionsFreshContext",
+    `CREATE TABLE aldo_consumed_fresh_context (
+      thread_id TEXT PRIMARY KEY,
+      rev INTEGER NOT NULL
+    )`,
+  ],
 ];
 
 export const ensureAldoSchema = Effect.fn("AldoSchema.ensure")(function* () {
