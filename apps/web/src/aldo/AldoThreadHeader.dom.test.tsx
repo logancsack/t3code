@@ -9,11 +9,33 @@ const host = vi.hoisted(() => ({
   close: vi.fn(),
   toggle: vi.fn(),
   actions: vi.fn(),
+  connection: { phase: "connected", protocol: 2, cachedProtocol: 2 },
+  providerConnected: true,
   feed: {
     home: { conversations: [] as AldoHomeConversation[], handoffs: [] },
     error: null,
     supported: true,
   },
+}));
+vi.mock("../state/presentation", () => ({
+  useEnvironmentPresentation: () => ({
+    presentation: {
+      connection: { phase: host.connection.phase },
+      serverConfig: {
+        environment: { orchestrationProtocolVersion: host.connection.cachedProtocol },
+      },
+    },
+  }),
+}));
+vi.mock("../state/session", async (original) => ({
+  ...(await original<typeof import("../state/session")>()),
+  usePreparedConnection: () => ({
+    _tag: "Some",
+    value: { descriptor: { orchestrationProtocolVersion: host.connection.protocol } },
+  }),
+}));
+vi.mock("./useAldoAccounts", () => ({
+  useAldoAccounts: () => ({ accounts: { opencode: { connected: host.providerConnected } } }),
 }));
 vi.mock("../hooks/useMediaQuery", () => ({ useIsMobile: () => host.phone }));
 vi.mock("./developerTools", () => ({ useAldoDeveloperTools: () => true }));
@@ -72,6 +94,8 @@ const thread = (threadId: string, name: string) =>
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host.phone = true;
+  host.connection = { phase: "connected", protocol: 2, cachedProtocol: 2 };
+  host.providerConnected = true;
   host.close.mockClear();
   host.toggle.mockClear();
   host.actions.mockClear();
@@ -161,3 +185,32 @@ it.each([true, false])("shows Stopped by you in the thread header on phone=%s", 
   expect(container.textContent).toContain("Stopped by you");
   expect(container.textContent).not.toContain("Working");
 });
+
+it.each([
+  { phase: "connecting", protocol: 1, providerConnected: true, showsAction: false },
+  { phase: "connected", protocol: 2, providerConnected: true, showsAction: false },
+  { phase: "connected", protocol: 1, providerConnected: false, showsAction: false },
+  { phase: "connected", protocol: 1, providerConnected: true, showsAction: true },
+])(
+  "offers the follow-up in Thread tools only for a connected older computer with a model ($phase, protocol $protocol, provider $providerConnected)",
+  async ({ phase, protocol, providerConnected, showsAction }) => {
+    host.connection = { phase, protocol, cachedProtocol: 1 };
+    host.providerConnected = providerConnected;
+    await render();
+    expect(container.textContent).not.toContain("Continue on a new machine");
+    expect(container.textContent).not.toContain("Start a follow-up with another model");
+    await click("Thread tools");
+    await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+    const actions = Array.from(document.querySelectorAll('[role="menuitem"]'));
+    const item = actions.find(
+      (action) => action.textContent === "Start a follow-up with another model",
+    );
+    expect(Boolean(item)).toBe(showsAction);
+    if (showsAction) {
+      await click("Start a follow-up with another model");
+      await vi.waitFor(() =>
+        expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Use OpenCode"),
+      );
+    }
+  },
+);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 
 import { Button } from "../components/ui/button";
 import {
@@ -10,22 +10,21 @@ import {
   DialogTitle,
 } from "../components/ui/dialog";
 import { api, threadIdForEnvironment } from "./api";
-import { useAldoAccounts } from "./useAldoAccounts";
 
-export function AldoLegacyContinuation(props: { environmentId: string; threadId: string }) {
-  const { accounts } = useAldoAccounts();
-  const [open, setOpen] = useState(false);
+export const aldoLegacyContinuationLabel = "Start a follow-up with another model";
+
+export function AldoLegacyContinuation(props: {
+  environmentId: string;
+  threadId: string;
+  open: boolean;
+  onClose: () => void;
+  returnFocus: RefObject<HTMLButtonElement | null>;
+  providers: ReadonlyArray<{ id: "opencode" | "antigravity"; label: string }>;
+}) {
   const [copyFiles, setCopyFiles] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const providers = [
-    ...(accounts?.opencode?.connected ? [{ id: "opencode", label: "OpenCode" }] : []),
-    ...(accounts?.antigravity?.connected
-      ? [{ id: "antigravity", label: "Google Antigravity" }]
-      : []),
-  ];
-  if (!providers.length) return null;
-  const start = async (provider: string) => {
+  const start = async (provider: (typeof props.providers)[number]["id"]) => {
     setBusy(true);
     setError(null);
     try {
@@ -44,25 +43,24 @@ export function AldoLegacyContinuation(props: { environmentId: string; threadId:
       if (!link?.startsWith("/aldo-")) throw new Error("The new conversation couldn’t be opened.");
       window.location.assign(link);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Couldn't start a new machine. Try again.");
+      setError(error instanceof Error ? error.message : "Couldn't start the follow-up. Try again.");
       setBusy(false);
     }
   };
   return (
     <Dialog
-      open={open}
+      open={props.open}
       onOpenChange={(next) => {
-        if (!busy) setOpen(next);
+        if (!next && !busy) props.onClose();
       }}
     >
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
-        Continue on a new machine
-      </Button>
-      <DialogPopup>
+      <DialogPopup finalFocus={props.returnFocus}>
         <DialogHeader>
-          <DialogTitle>Continue on a new machine</DialogTitle>
+          <DialogTitle>{aldoLegacyContinuationLabel}</DialogTitle>
           <DialogDescription>
-            The new thread can use your connected models and will pick up from this conversation.
+            This thread’s computer uses an older version of Aldo. Start a separate thread on a new
+            computer with a connected model. The new agent will read this conversation before
+            continuing.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="space-y-3">
@@ -75,7 +73,7 @@ export function AldoLegacyContinuation(props: { environmentId: string; threadId:
             Bring the workspace files the thread needs
           </label>
           <div className="flex flex-wrap gap-2">
-            {providers.map(({ id, label }) => (
+            {props.providers.map(({ id, label }) => (
               <Button
                 key={id}
                 disabled={busy}

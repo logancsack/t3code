@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { AldoPreviews } from "./workspaceApi";
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   takeover: vi.fn(),
   home: { conversations: [] as unknown[], handoffs: [] as unknown[] },
 }));
+vi.mock("./useAldoAccounts", () => ({ useAldoAccounts: () => ({ accounts: null }) }));
 vi.mock("./workspaceApi", () => ({
   fetchAldoPreviews: mocks.previews,
   fetchAldoPullRequests: async () => [],
@@ -52,7 +53,7 @@ async function render(id = "one") {
           onOpenBrowser={mocks.browser}
         />
         <AldoPreviewsControl
-          environmentId={id}
+          environmentId={id as EnvironmentId}
           threadId={"thread" as ThreadId}
           onOpenBrowser={mocks.browser}
         >
