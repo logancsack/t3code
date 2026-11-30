@@ -22,7 +22,14 @@ import { currentDecisionReport, legacyHomeUpdate } from "./homeUpdate.logic";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
 import { DismissChatDecision } from "./DismissChatDecision";
 import { ApprovalCard, ApprovalText, DecidedApproval, RewriteNote } from "./AldoApprovals";
-import { ApprovalChoices } from "./AldoApprovalChoices";
+import {
+  ApprovalChoices,
+  CHOICE_PRIMARY,
+  CHOICE_ROW,
+  CHOICE_SECONDARY,
+  DecisionChoices,
+  type DecisionChoiceItem,
+} from "./AldoApprovalChoices";
 import { approvalChoices, approvalQuestion } from "./approvals.logic";
 import { confirmQuickChoice, DecisionIcon } from "./AldoBrief";
 import { AldoHandoffActions } from "./AldoHandoffCard";
@@ -30,7 +37,6 @@ import { PendingForm, ThreadLink } from "./AldoHomeInbox";
 import { ContinueButton } from "./AldoContinue";
 import { AldoOpenContext } from "./AldoLiveCard";
 import { ApproveInLink, PaymentDetails } from "./AldoPaymentCard";
-import { AldoMark } from "./AldoMark";
 import { setAldoMergeHold } from "./mergeHold";
 import { AgentMarkdown, Quoted } from "./AldoQuoted";
 import { aldoApprovalLabel, approvalHeadline, recommendedOption } from "./approvalWords";
@@ -51,7 +57,7 @@ import { refreshAldoHome, useAldoHomeFeed } from "./homeFeed";
 import { elapsed } from "./home.logic";
 import { addAldoReceipt, useAldoReceipts } from "./receipts";
 import { movedOnText, receiptText } from "./receipts.logic";
-import { FOCUS, ICON_BUTTON, INSET, PRIMARY, SECONDARY, SURFACE } from "./surface";
+import { FOCUS, ICON_BUTTON, INSET, SECONDARY, SURFACE } from "./surface";
 import { revealAldoCard, scrollMotion, SHOW_ALDO_DECISION } from "./show";
 import { stalledOf, threadCardOf } from "./threadCard.logic";
 import { paymentWords } from "./payments.logic";
@@ -263,16 +269,12 @@ function useCardKeys(enabled: boolean): void {
   }, [enabled]);
 }
 
-/** A choice as a big button, the way a phone asks: the one to take filled, the rest quiet. */
-function Choice(props: {
+/** A compact rounded-xl action button matching DecisionChoices for merge and retry cards. */
+function ActionButton(props: {
   readonly children: ReactNode;
   readonly primary?: boolean;
   readonly busy?: boolean;
   readonly disabled?: boolean;
-  /** One of a question's answers: a row, its words at the start. */
-  readonly row?: boolean;
-  /** Marked at the row's end: the one Aldo would pick. */
-  readonly tag?: string | null;
   readonly className?: string;
   readonly onClick: () => void;
 }) {
@@ -282,10 +284,9 @@ function Choice(props: {
       disabled={props.disabled || props.busy}
       aria-busy={props.busy || undefined}
       className={cn(
-        props.primary ? PRIMARY : SECONDARY,
-        // What's chosen is read in full: long words wrap, the button grows.
-        "h-auto min-h-11 py-2.5",
-        props.row && "justify-between px-4 text-left font-normal text-[15px]",
+        "inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-semibold text-[15px] leading-5 transition-[background-color,transform,opacity] duration-150 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100",
+        FOCUS,
+        props.primary ? CHOICE_PRIMARY : CHOICE_SECONDARY,
         props.className,
       )}
       onClick={props.onClick}
@@ -293,12 +294,6 @@ function Choice(props: {
       <span className="min-w-0 break-words">{props.children}</span>
       {props.busy ? (
         <LoaderCircleIcon aria-hidden className="size-4 shrink-0 animate-spin" />
-      ) : props.tag ? (
-        <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-muted-foreground">
-          {/* The still mark, black or white by the theme alone, never a colour worked out at runtime. */}
-          <AldoMark className="size-3 shrink-0 text-black dark:text-white" />
-          {props.tag}
-        </span>
       ) : null}
     </button>
   );
@@ -315,6 +310,7 @@ function OwnWords(props: {
   readonly disabled: boolean;
   /** What asks for the field, and what it asks. */
   readonly ask?: string;
+  readonly detail?: string;
   readonly placeholder?: string;
   readonly onSend: (text: string) => void;
   readonly initiallyOpen?: boolean;
@@ -330,22 +326,38 @@ function OwnWords(props: {
     return (
       <button
         type="button"
+        {...(props.ask === "Request changes" ? { "data-aldo-choice-row": "" } : {})}
         className={cn(
-          FOCUS,
           props.ask === "Request changes"
-            ? cn(SECONDARY, "w-full")
-            : "mx-auto min-h-11 rounded-full px-3 py-2 text-sm text-muted-foreground hover:text-foreground",
+            ? cn(CHOICE_ROW, CHOICE_SECONDARY)
+            : cn(
+                FOCUS,
+                "flex min-h-11 w-full items-center rounded-xl border border-dashed border-foreground/[0.18] px-4 py-2.5 text-left font-medium text-[14px] leading-5 text-foreground/75 transition-colors hover:border-foreground/30 hover:bg-foreground/[0.03] hover:text-foreground dark:border-white/[0.2] dark:text-foreground/80 dark:hover:border-white/30 dark:hover:bg-white/[0.05]",
+              ),
         )}
         disabled={props.disabled}
         onClick={() => setOpen(true)}
       >
-        {props.ask ?? "Something else…"}
+        {props.ask === "Request changes" ? (
+          <>
+            <span data-aldo-choice-label="" className="font-semibold text-[15px] leading-5">
+              {props.ask}
+            </span>
+            {props.detail ? (
+              <span className="text-[13px] leading-[18px] text-muted-foreground">
+                {props.detail}
+              </span>
+            ) : null}
+          </>
+        ) : (
+          (props.ask ?? "Something else…")
+        )}
       </button>
     );
   return (
     <form
       data-aldo-arrive=""
-      className="flex h-11 items-center gap-1 rounded-full bg-foreground/[0.05] ps-4 pe-1 focus-within:bg-foreground/[0.07]"
+      className="flex min-h-11 items-center gap-1.5 rounded-xl border border-foreground/[0.1] bg-foreground/[0.025] ps-3.5 pe-1.5 focus-within:border-foreground/25 dark:border-white/[0.12] dark:bg-white/[0.03] dark:focus-within:border-white/25"
       onSubmit={(event) => {
         event.preventDefault();
         if (words.trim()) props.onSend(words.trim());
@@ -354,7 +366,7 @@ function OwnWords(props: {
       <input
         autoFocus
         aria-label={props.placeholder ?? "Your answer"}
-        className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground/70"
+        className="min-w-0 flex-1 bg-transparent py-2 text-[15px] leading-5 outline-none placeholder:text-muted-foreground/70"
         placeholder={props.placeholder ?? "Say it in your own words"}
         value={words}
         disabled={props.disabled}
@@ -365,7 +377,11 @@ function OwnWords(props: {
       />
       <button
         type="submit"
-        className={cn(PRIMARY, "h-9 px-4 text-sm")}
+        className={cn(
+          "inline-flex h-8 shrink-0 items-center justify-center rounded-lg px-3.5 font-semibold text-sm transition-[background-color,opacity] disabled:pointer-events-none disabled:opacity-50",
+          FOCUS,
+          CHOICE_PRIMARY,
+        )}
         disabled={props.disabled || !words.trim()}
       >
         Send
@@ -382,10 +398,13 @@ export function DecisionCard(props: {
   readonly receiptAt?: string | undefined;
   /** Shown in full; otherwise a line that opens it. */
   readonly open: boolean;
+  /** Show muted thread/source context above the headline (used in Needs you queue). */
+  readonly showContext?: boolean | undefined;
   readonly onOpen: () => void;
 }) {
   const d = props.decision;
   const [busy, setBusy] = useState<string | null>(null);
+  const [planOpen, setPlanOpen] = useState(false);
   const refreshed = useDecisionUpdates(
     (s) => "conversation" in d && s.refs.includes(d.conversation.ref),
   );
@@ -456,6 +475,7 @@ export function DecisionCard(props: {
     decision: d,
     who: who ?? "",
     when: elapsed(since, props.now),
+    showContext: props.showContext,
     cardRef: card,
     open: props.open,
     onOpen: props.onOpen,
@@ -572,32 +592,32 @@ export function DecisionCard(props: {
             </span>
           </p>
         );
+      const recommendedIndex = ordered.findIndex(
+        (o, index) => /\(recommended\)/i.test(o.label) || (Boolean(pick) && index === 0),
+      );
+      const choiceItems: DecisionChoiceItem[] = ordered.map((o, index) => ({
+        key: o.label,
+        label: o.label.replace(/\s*\(recommended\)/i, ""),
+        detail: o.description || null,
+        primary: index === recommendedIndex,
+        badge: /\(recommended\)/i.test(o.label)
+          ? "Recommended"
+          : pick && index === 0
+            ? "Aldo's pick"
+            : null,
+      }));
+      const busyIndex = busy === null ? null : ordered.findIndex((o) => o.label === busy);
       actions = (
         <div className="flex flex-col gap-2">
-          {ordered.map((o, index) => (
-            <Choice
-              key={o.label}
-              row
-              tag={
-                /\(recommended\)/i.test(o.label)
-                  ? "Recommended"
-                  : pick && index === 0
-                    ? "Aldo's pick"
-                    : null
-              }
-              busy={busy === o.label}
-              disabled={busy !== null}
-              onClick={() => void decide(o.label, answer(o.label))}
-            >
-              {o.label.replace(/\s*\(recommended\)/i, "")}
-              {/* What the choice means, where the thread says. */}
-              {o.description ? (
-                <span className="mt-0.5 block text-[13px] text-muted-foreground leading-5 dark:text-foreground/70">
-                  {o.description}
-                </span>
-              ) : null}
-            </Choice>
-          ))}
+          <DecisionChoices
+            choices={choiceItems}
+            busy={busyIndex !== null && busyIndex >= 0 ? busyIndex : null}
+            disabled={busy !== null}
+            onChoose={(_choice, index) => {
+              const option = ordered[index];
+              if (option) void decide(option.label, answer(option.label));
+            }}
+          />
           <OwnWords
             draft={d.key}
             disabled={busy !== null}
@@ -613,13 +633,10 @@ export function DecisionCard(props: {
         ...o,
         label: aldoApprovalLabel(o.decision, o.label),
       }));
-      // The answer Aldo recommends goes first, marked on its button.
+      // The answer Aldo recommends goes first, filled as primary and marked with its badge.
       const suggested = e ? recommendedOption(options, e.recommended) : undefined;
-      const ordered = suggested
-        ? [suggested, ...options.filter((o) => o !== suggested)]
-        : options.length === 2
-          ? [options[1]!, options[0]!]
-          : options;
+      const ordered = suggested ? [suggested, ...options.filter((o) => o !== suggested)] : options;
+      const primaryOption = suggested ?? options[0];
       headline = e ? approvalHeadline(e.what) : d.pending.summary;
       body = e ? (
         <ApprovalWords explain={e} detail={d.pending.detail} kind={d.pending.requestKind} />
@@ -630,24 +647,30 @@ export function DecisionCard(props: {
           </Quoted>
         </div>
       ) : null;
+      const choiceItems: DecisionChoiceItem[] = ordered.map((o) => ({
+        key: o.decision,
+        label: o.label,
+        primary: o === primaryOption,
+        badge: o === suggested ? "Recommended" : null,
+        dataChoice: o.decision,
+      }));
+      const busyIndex = busy === null ? null : ordered.findIndex((o) => o.decision === busy);
       actions = (
-        <div className="flex flex-col gap-2">
-          {ordered.map((o) => (
-            <Choice
-              key={o.decision}
-              row={Boolean(suggested)}
-              primary={!suggested && o === options[0]}
-              tag={o === suggested ? "Recommended" : null}
-              busy={busy === o.decision}
-              disabled={busy !== null}
-              onClick={() =>
-                void decide(o.decision, { kind: "decision", decision: o.decision, label: o.label })
-              }
-            >
-              {o.label}
-            </Choice>
-          ))}
-        </div>
+        <DecisionChoices
+          choices={choiceItems}
+          busy={busyIndex !== null && busyIndex >= 0 ? busyIndex : null}
+          disabled={busy !== null}
+          onChoose={(_choice, index) => {
+            const option = ordered[index];
+            if (option) {
+              void decide(option.decision, {
+                kind: "decision",
+                decision: option.decision,
+                label: option.label,
+              });
+            }
+          }}
+        />
       );
       break;
     }
@@ -667,7 +690,7 @@ export function DecisionCard(props: {
       headline = title ?? "Has a plan for you to approve";
       body = (
         <div className={cn(INSET, "flex flex-col gap-2")}>
-          <p className="text-sm text-muted-foreground leading-6 dark:text-foreground/70">
+          <p className="text-sm text-foreground/80 leading-6">
             {plainCardText(
               stripDisplayedPlanMarkdown(d.plan.text)
                 .replace(/^#+ .*\n?/, "")
@@ -675,29 +698,50 @@ export function DecisionCard(props: {
                 .split("\n\n")[0] ?? "",
             ).slice(0, 240)}
           </p>
-          <details>
-            <summary className={cn(FOCUS, "cursor-pointer rounded-sm py-2 text-sm font-medium")}>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              aria-expanded={planOpen}
+              className={cn(
+                FOCUS,
+                "-mx-2 inline-flex min-h-10 sm:min-h-8 pointer-coarse:min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-[13px] font-medium text-foreground/80 transition-colors hover:bg-foreground/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]",
+              )}
+              onClick={() => setPlanOpen((on) => !on)}
+            >
               View plan
-            </summary>
-            <AgentMarkdown text={title ? stripDisplayedPlanMarkdown(d.plan.text) : d.plan.text} />
-          </details>
+              <ChevronDownIcon
+                aria-hidden
+                className={cn("size-3.5 transition-transform", planOpen && "rotate-180")}
+                strokeWidth={1.75}
+              />
+            </button>
+            {planOpen ? (
+              <AgentMarkdown text={title ? stripDisplayedPlanMarkdown(d.plan.text) : d.plan.text} />
+            ) : null}
+          </div>
         </div>
       );
       actions = (
         <div className="flex flex-col gap-2">
-          <Choice
-            primary
-            className="w-full"
-            busy={busy === "plan"}
+          <DecisionChoices
+            choices={[
+              {
+                key: "plan",
+                label: "Approve the plan",
+                detail: "Start carrying out this plan",
+                primary: true,
+                dataChoice: "approve",
+              },
+            ]}
+            busy={busy === "plan" ? 0 : null}
             disabled={busy !== null}
-            onClick={() => void decide("plan", { kind: "plan" })}
-          >
-            Approve the plan
-          </Choice>
+            onChoose={() => void decide("plan", { kind: "plan" })}
+          />
           <OwnWords
             draft={d.key}
             disabled={busy !== null}
             ask="Request changes"
+            detail="Tell the agent what to revise"
             placeholder="What should change?"
             onSend={(changes) => void decide("changes", { kind: "plan", changes })}
           />
@@ -735,18 +779,27 @@ export function DecisionCard(props: {
       ) : null;
       actions = (
         <div className="grid grid-cols-2 gap-2">
-          <a href={pr.url} target="_blank" rel="noreferrer" className={SECONDARY}>
+          <a
+            href={pr.url}
+            target="_blank"
+            rel="noreferrer"
+            className={cn(
+              "inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-semibold text-[15px] leading-5 transition-[background-color,transform,opacity] duration-150",
+              FOCUS,
+              CHOICE_SECONDARY,
+            )}
+          >
             View changes
             <ArrowUpRightIcon className="-me-1 size-4" strokeWidth={1.75} />
           </a>
-          <Choice
+          <ActionButton
             primary
             busy={busy === "merge"}
             disabled={busy !== null}
             onClick={() => void decide("merge", { kind: "merge" })}
           >
             Merge
-          </Choice>
+          </ActionButton>
         </div>
       );
       break;
@@ -777,15 +830,15 @@ export function DecisionCard(props: {
         </p>
       );
       actions = (
-        <Choice
+        <ActionButton
           primary
-          className="w-full rounded-[var(--control-radius)]"
+          className="w-full"
           busy={busy === "continue"}
           disabled={busy !== null}
           onClick={() => void decide("continue", { kind: "continue" })}
         >
           Retry
-        </Choice>
+        </ActionButton>
       );
       break;
     }
@@ -819,6 +872,7 @@ function CardFrame(props: {
   readonly decision: AldoDecision;
   readonly who: string;
   readonly when: string;
+  readonly showContext?: boolean | undefined;
   readonly headline: string;
   readonly cardRef: RefObject<HTMLElement | null>;
   readonly open: boolean;
@@ -887,13 +941,24 @@ function CardFrame(props: {
   return (
     <article {...shared} className={cn(surface, FOCUS, "flex w-full flex-col gap-3 p-4")}>
       <header className="flex items-start gap-2">
-        <h4 className="min-w-0 flex-1 pt-0.5 text-balance font-semibold text-[16px] leading-[22px] tracking-[-0.01em]">
-          {props.headline}
-        </h4>
+        <div className="min-w-0 flex-1 pt-0.5">
+          {props.showContext && props.who && props.who !== props.headline ? (
+            <p className="mb-1 flex min-w-0 items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
+              {who}
+            </p>
+          ) : null}
+          <h4 className="text-balance font-semibold text-[16px] leading-[22px] tracking-[-0.01em]">
+            {props.headline}
+          </h4>
+        </div>
         <div className="-me-1.5 -mt-1 flex shrink-0 items-center">
           <DismissChatDecision decision={chatDecisionOf(d)} title={props.who} />
           {thread ? (
-            <ThreadLink target={thread} className={ICON_BUTTON} label="Open the thread">
+            <ThreadLink
+              target={thread}
+              className={cn(ICON_BUTTON, "text-foreground/65 hover:text-foreground")}
+              label="Open the thread"
+            >
               <ArrowUpRightIcon className="size-4" strokeWidth={1.75} />
             </ThreadLink>
           ) : null}

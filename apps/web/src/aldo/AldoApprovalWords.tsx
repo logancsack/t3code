@@ -34,13 +34,13 @@ export function ApprovalWords(props: {
         {e.safety.level === "risky" ? e.safety.text : e.why || e.safety.text}
       </p>
       {detail ? (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5 pb-1">
           <button
             type="button"
             aria-expanded={open}
             className={cn(
               FOCUS,
-              "-mx-1 inline-flex min-h-8 w-fit items-center gap-1 rounded-full px-1 text-[13px] text-muted-foreground hover:text-foreground",
+              "-mx-2 inline-flex min-h-10 sm:min-h-8 pointer-coarse:min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-[13px] font-medium text-foreground/75 transition-colors hover:bg-foreground/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]",
             )}
             onClick={() => setOpen((on) => !on)}
           >

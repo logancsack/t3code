@@ -10,16 +10,17 @@ import { requestAldoDirectoryRefresh } from "./directory";
 import { addAldoReceipt } from "./receipts";
 import type { ComputerRequest } from "./needsYou.logic";
 import { aldoComputerAskDescription } from "./computer.logic";
-import { PRIMARY, SECONDARY, SURFACE } from "./surface";
+import { DecisionChoices } from "./AldoApprovalChoices";
+import { SURFACE } from "./surface";
 
 export function AldoComputerRequest({ request }: { readonly request: ComputerRequest }) {
   const sending = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const answer = async (approve: boolean) => {
+  const answer = async (approve: boolean, index: number) => {
     if (sending.current) return;
     sending.current = true;
-    setBusy(true);
+    setBusy(index);
     setError(null);
     try {
       await answerAldoComputer(
@@ -48,12 +49,12 @@ export function AldoComputerRequest({ request }: { readonly request: ComputerReq
       ) {
         await refreshAldoHome();
         sending.current = false;
-        setBusy(false);
+        setBusy(null);
         return;
       }
       setError(cause instanceof Error ? cause.message : "Couldn't answer your agent. Try again.");
       sending.current = false;
-      setBusy(false);
+      setBusy(null);
       void refreshAldoHome();
     }
   };
@@ -65,8 +66,8 @@ export function AldoComputerRequest({ request }: { readonly request: ComputerReq
       className={cn(SURFACE, "flex min-w-0 flex-col gap-3 p-4 [overflow-wrap:anywhere]")}
     >
       <p className="text-xs text-muted-foreground">{request.conversation.title}</p>
-      <h3 className="text-sm font-medium">{request.title}</h3>
-      <p className="break-words text-sm text-muted-foreground">
+      <h3 className="font-semibold text-[15px] leading-5">{request.title}</h3>
+      <p className="break-words text-[13px] leading-[19px] text-muted-foreground">
         {aldoComputerAskDescription({
           why: request.computer.why ? plainCardText(request.computer.why) : null,
           creditsPerHour: request.computer.creditsPerHour,
@@ -81,24 +82,24 @@ export function AldoComputerRequest({ request }: { readonly request: ComputerReq
           {error}
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={busy}
-          className={cn(PRIMARY, "min-h-11 px-4 text-sm")}
-          onClick={() => void answer(true)}
-        >
-          {busy ? "Answering…" : `Start · ${request.computer.creditsPerHour} credits/hour`}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          className={cn(SECONDARY, "min-h-11 px-4 text-sm")}
-          onClick={() => void answer(false)}
-        >
-          Decline
-        </button>
-      </div>
+      <DecisionChoices
+        choices={[
+          {
+            key: "start",
+            label: `Start · ${request.computer.creditsPerHour} credits/hour`,
+            primary: true,
+            dataChoice: "approve",
+          },
+          {
+            key: "decline",
+            label: "Decline",
+            dataChoice: "discard",
+          },
+        ]}
+        busy={busy}
+        disabled={false}
+        onChoose={(choice, index) => void answer(choice.key === "start", index)}
+      />
     </article>
   );
 }
