@@ -139,10 +139,12 @@ export function AldoSimpleNeedsYou(props: {
     return map;
   }, [allDecisions]);
   const computerByConversation = useMemo(() => {
-    const map = new Map<string, ReturnType<typeof computerRequests>[number]>();
+    const map = new Map<string, ReturnType<typeof computerRequests>[number][]>();
     if (!home) return map;
     for (const req of computerRequests(home)) {
-      if (!map.has(req.conversation.ref)) map.set(req.conversation.ref, req);
+      const list = map.get(req.conversation.ref);
+      if (list) list.push(req);
+      else map.set(req.conversation.ref, [req]);
     }
     return map;
   }, [home]);
@@ -214,13 +216,15 @@ export function AldoSimpleNeedsYou(props: {
       {list && home && list.conversations.length > 0 ? (
         <Section title="Threads" count={list.conversations.length}>
           <div className="flex flex-col gap-3">
-            {list.conversations.map((c) => {
-              const computerReq = computerByConversation.get(c.ref);
-              if (computerReq)
-                return <AldoComputerRequest key={computerReq.key} request={computerReq} />;
+            {list.conversations.flatMap<ReactNode>((c) => {
+              const computerReqs = computerByConversation.get(c.ref) ?? [];
               const decision = decisionByConversation.get(c.ref);
-              if (decision)
-                return (
+              const cards: ReactNode[] = [];
+              for (const req of computerReqs) {
+                cards.push(<AldoComputerRequest key={req.key} request={req} />);
+              }
+              if (decision) {
+                cards.push(
                   <DecisionCard
                     key={decision.key}
                     decision={decision}
@@ -229,11 +233,13 @@ export function AldoSimpleNeedsYou(props: {
                     open
                     showContext
                     onOpen={() => undefined}
-                  />
+                  />,
                 );
+              }
+              if (cards.length > 0) return cards;
               if (isPausedMidTurn(c))
-                return <PausedCard key={c.ref} home={home} conversation={c} now={now} />;
-              return (
+                return [<PausedCard key={c.ref} home={home} conversation={c} now={now} />];
+              return [
                 <article
                   key={c.ref}
                   className={cn(SURFACE, "flex items-center justify-between gap-3 p-4")}
@@ -248,13 +254,13 @@ export function AldoSimpleNeedsYou(props: {
                     target={c.thread}
                     className={cn(
                       FOCUS,
-                      "shrink-0 rounded-xl border border-foreground/[0.1] px-3 py-1.5 font-medium text-[13px] hover:bg-foreground/[0.04] dark:border-white/[0.12]",
+                      "shrink-0 rounded-xl border border-foreground/[0.18] bg-foreground/[0.025] px-3 py-1.5 font-medium text-[13px] hover:bg-foreground/[0.06] dark:border-white/[0.2] dark:bg-white/[0.04]",
                     )}
                   >
                     Open
                   </ThreadLink>
-                </article>
-              );
+                </article>,
+              ];
             })}
           </div>
         </Section>
