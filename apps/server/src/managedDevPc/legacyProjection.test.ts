@@ -431,6 +431,57 @@ describe("managedActivity", () => {
     ).toBe(false);
   });
 
+  it("ignores projected prompt messages on provider-native subagent children so completed parents report idle", () => {
+    const parent = shell({
+      status: "completed",
+      latestRunId: run,
+      latestRunRequestedAt: at(-10_000),
+      latestRunStartedAt: at(-9_000),
+      latestRunCompletedAt: at(-1_000),
+      latestUserMessageAt: at(-10_000),
+    });
+    const providerSubagent = shell({
+      id: ThreadId.make("subagent-provider-1"),
+      status: "idle",
+      activeRunId: null,
+      latestRunId: null,
+      creationSource: "provider",
+      lineage: {
+        parentThreadId: ThreadId.make("thread-1"),
+        relationshipToParent: "subagent",
+        rootThreadId: ThreadId.make("thread-1"),
+      },
+      latestUserMessageAt: at(-5_000),
+    });
+    expect(providerSubagent.latestUserMessageAt).toBeNull();
+    expect(managedActivity([parent, providerSubagent], NOW_MS)).toEqual({
+      active: false,
+      working: false,
+      pendingWork: false,
+      backgroundWork: null,
+    });
+    expect(managedThreadNeedsTerminalization(providerSubagent, NOW_MS)).toBe(false);
+
+    // An app-owned delegated subagent (creationSource !== "provider") with a queued message still counts as working.
+    const delegatedSubagent = shell({
+      id: ThreadId.make("subagent-mcp-1"),
+      status: "idle",
+      activeRunId: null,
+      latestRunId: null,
+      creationSource: "mcp",
+      lineage: {
+        parentThreadId: ThreadId.make("thread-1"),
+        relationshipToParent: "subagent",
+        rootThreadId: ThreadId.make("thread-1"),
+      },
+      latestUserMessageAt: at(-5_000),
+    });
+    expect(managedActivity([parent, delegatedSubagent], NOW_MS)).toMatchObject({
+      active: false,
+      working: true,
+    });
+  });
+
   it("reports background work that outlives a settled turn, working above monitoring", () => {
     const settled = (tasks: ReadonlyArray<unknown>) =>
       shell({

@@ -6,6 +6,7 @@
  */
 import {
   isListedThreadLineage,
+  isProviderNativeSubagentThread,
   latestProviderTurnForAttempt,
   type OrchestrationProjectShell,
   type OrchestrationV2Run,
@@ -91,6 +92,10 @@ export function legacyThreadShell(shell: OrchestrationV2ThreadShell) {
   const pending = shell.pendingRuntimeRequest;
   const backgroundLiveness = legacyBackgroundLiveness(shell);
   const updatedAt = iso(shell.updatedAt);
+  // Provider-native subagent children carry their parent's prompt as a projected user message,
+  // but never run orchestration turns of their own (`latestRunId: null`). Counting that prompt as
+  // an unadopted turn start would keep `/api/_devpc/activity` stuck at `working: true` forever.
+  const providerNativeSubagent = shell.lineage != null && isProviderNativeSubagentThread(shell);
   return {
     id: shell.id,
     projectId: shell.projectId,
@@ -137,7 +142,7 @@ export function legacyThreadShell(shell: OrchestrationV2ThreadShell) {
             lastError: status === "failed" ? (shell.lastError ?? null) : null,
             updatedAt,
           },
-    latestUserMessageAt: isoOrNull(shell.latestUserMessageAt),
+    latestUserMessageAt: providerNativeSubagent ? null : isoOrNull(shell.latestUserMessageAt),
     hasPendingApprovals: pending !== null && pending.kind !== "user_input",
     hasPendingUserInput: pending !== null && pending.kind === "user_input",
     hasActionableProposedPlan: shell.hasActionableProposedPlan,
