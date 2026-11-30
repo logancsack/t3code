@@ -7,7 +7,9 @@ import {
   SettingsIcon,
   SquareTerminalIcon,
 } from "lucide-react";
-import type { ThreadId } from "@t3tools/contracts";
+import { isLegacyOrchestrationDescriptor } from "@t3tools/client-runtime/connection";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -33,10 +35,14 @@ import {
 import { Button } from "../components/ui/button";
 import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
+import { useEnvironmentPresentation } from "../state/presentation";
+import { usePreparedConnection } from "../state/session";
 import { AldoGpuComputerControl, useAldoComputerAsk } from "./AldoComputer";
 import { AldoMachineMenuSection, useAldoMachineOffer } from "./AldoMachine";
 import { useAldoBrowserRequests } from "./browserStore";
 import { aldoCostLine, type AldoCost } from "./costs.logic";
+import { AldoLegacyContinuation, aldoLegacyContinuationLabel } from "./AldoLegacyContinuation";
+import { useAldoAccounts } from "./useAldoAccounts";
 import { AldoActivityDialog } from "./AldoActivityDialog";
 import {
   aldoPreviewUrl,
@@ -72,7 +78,7 @@ export const aldoHeaderControl =
  * the thread's tools menu and a starting or running GPU computer.
  */
 export function AldoPreviewsControl(props: {
-  environmentId: string;
+  environmentId: EnvironmentId;
   /** The thread shown, where the thread's asks appear. */
   threadId: ThreadId;
   onOpenBrowser: () => void;
@@ -94,6 +100,24 @@ export function AldoPreviewsControl(props: {
   const [pullRequests, setPullRequests] = useState<ReadonlyArray<AldoFollowedPullRequest>>([]);
   const [cost, setCost] = useState<AldoCost | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
+  const { presentation } = useEnvironmentPresentation(props.environmentId);
+  const prepared = Option.getOrUndefined(usePreparedConnection(props.environmentId));
+  // The cached model catalog may come from another machine while this one starts.
+  const legacy =
+    presentation?.connection.phase === "connected" &&
+    prepared?.descriptor !== undefined &&
+    isLegacyOrchestrationDescriptor(prepared.descriptor);
+  const { accounts } = useAldoAccounts(legacy);
+  const followUpProviders = [
+    ...(accounts?.opencode?.connected ? [{ id: "opencode" as const, label: "OpenCode" }] : []),
+    ...(accounts?.antigravity?.connected
+      ? [{ id: "antigravity" as const, label: "Google Antigravity" }]
+      : []),
+  ];
+  const canStartFollowUp = legacy && followUpProviders.length > 0;
+  const toolsTrigger = useRef<HTMLButtonElement>(null);
+  const threadKey = JSON.stringify([props.environmentId, props.threadId]);
+  const [followUpThread, setFollowUpThread] = useState<string | null>(null);
   // The pull request whose Merge was chosen, waiting for the user to confirm.
   const [confirmMerge, setConfirmMerge] = useState<AldoFollowedPullRequest | null>(null);
   // The thread whose answers are wanted: one for a thread left since is dropped.
@@ -247,7 +271,11 @@ export function AldoPreviewsControl(props: {
 
   const tools = (
     <Menu onOpenChange={(open) => open && refresh()}>
-      <MenuTrigger aria-label="Thread tools" className={`${aldoHeaderControl} size-9 md:size-8`}>
+      <MenuTrigger
+        ref={toolsTrigger}
+        aria-label="Thread tools"
+        className={`${aldoHeaderControl} size-9 md:size-8`}
+      >
         <EllipsisIcon className="size-[18px]" />
       </MenuTrigger>
       <MenuPopup
@@ -330,6 +358,11 @@ export function AldoPreviewsControl(props: {
         ) : null}
         <MenuSeparator />
         <MenuItem onClick={() => setActivityOpen(true)}>Activity and evidence</MenuItem>
+        {canStartFollowUp ? (
+          <MenuItem onClick={() => setFollowUpThread(threadKey)}>
+            {aldoLegacyContinuationLabel}
+          </MenuItem>
+        ) : null}
         <AldoMachineMenuSection environmentId={props.environmentId} />
         {aldoCostLine(cost, props.threadId) ? (
           <div className="px-2 py-1.5 text-xs text-muted-foreground">
@@ -349,6 +382,17 @@ export function AldoPreviewsControl(props: {
         open={activityOpen}
         onOpenChange={setActivityOpen}
       />
+      {canStartFollowUp || followUpThread === threadKey ? (
+        <AldoLegacyContinuation
+          key={threadKey}
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          open={followUpThread === threadKey}
+          onClose={() => setFollowUpThread(null)}
+          providers={followUpProviders}
+          returnFocus={toolsTrigger}
+        />
+      ) : null}
       <AlertDialog
         open={confirmMerge !== null}
         onOpenChange={(open) => {
