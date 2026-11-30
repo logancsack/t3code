@@ -370,18 +370,88 @@ function reverses(call: Pick<AldoFunctionCall, "name" | "arguments">): boolean {
   }
 }
 
+/** Honest labels when a delivery was queued instead of delivered right away. */
+const QUEUED_LABELS: Record<string, string> = {
+  message_thread: "Queued a message",
+  answer_thread: "Queued your answer",
+  send_upcoming_now: "Still queued",
+};
+
+const THREAD_DELIVERY_TOOLS = new Set([
+  "answer_thread",
+  "approve_plan",
+  "message_thread",
+  "continue_thread",
+  "send_upcoming_now",
+]);
+
+interface DeliveryTarget {
+  readonly threadId: string;
+  readonly convPrefix: string | null;
+}
+
+function deliveryTargetOf(call: AldoFunctionCall, outcome?: unknown): DeliveryTarget | undefined {
+  if (!THREAD_DELIVERY_TOOLS.has(call.name)) return undefined;
+  const open = threadOf(outcome);
+  if (open?.environmentId) {
+    return {
+      threadId: open.environmentId.replace(/^aldo-/, ""),
+      convPrefix: open.threadId ? open.threadId.slice(0, 8).toLowerCase() : null,
+    };
+  }
+  const ref = typeof call.arguments.thread === "string" ? call.arguments.thread.trim() : "";
+  if (ref) {
+    const [threadId, convPart] = ref.split(":");
+    if (threadId) {
+      return {
+        threadId,
+        convPrefix: convPart ? convPart.slice(0, 8).toLowerCase() : null,
+      };
+    }
+  }
+  if (call.name === "send_upcoming_now" && typeof call.arguments.id === "string") {
+    const match = /^r_ans_([^_]+)_([^_]+)_/i.exec(call.arguments.id);
+    if (match?.[1] && match[2]) {
+      return { threadId: match[1], convPrefix: match[2].slice(0, 8).toLowerCase() };
+    }
+  }
+  return undefined;
+}
+
+function sameDeliveryRequest(
+  existingRequest: string | undefined,
+  incoming: DeliveryTarget,
+): boolean {
+  if (!existingRequest?.startsWith("delivery:")) return false;
+  const rest = existingRequest.slice("delivery:".length);
+  const [threadId, convPart] = rest.split(":");
+  if (threadId !== incoming.threadId) return false;
+  if (convPart && incoming.convPrefix) return convPart === incoming.convPrefix;
+  return true;
+}
+
 /**
  * Which request a call is, for those that can be refused and made again: a
- * start, for the same words of the user's (`asked`), title and plan. A retry
- * changes where or how (a ref, a model, `general`), not these; Aldo's chat
- * counts it so too (runner.ts there). Another tool acts on a target (pin one
- * thread, then another), so its calls are requests of their own.
+ * start, for the same words of the user's (`asked`), title and plan, or a
+ * thread delivery/answer action targeting a conversation (so a fallback tool
+ * that succeeds on the same conversation supersedes an earlier failed try).
  */
 const RETRIED = new Set(["start_thread", "start_plan"]);
-const requestOf = (call: AldoFunctionCall): string | undefined =>
-  RETRIED.has(call.name)
-    ? JSON.stringify([call.name, call.arguments.asked, call.arguments.title, call.arguments.plan])
-    : undefined;
+const requestOf = (call: AldoFunctionCall, outcome?: unknown): string | undefined => {
+  if (RETRIED.has(call.name)) {
+    return JSON.stringify([
+      call.name,
+      call.arguments.asked,
+      call.arguments.title,
+      call.arguments.plan,
+    ]);
+  }
+  const target = deliveryTargetOf(call, outcome);
+  if (!target) return undefined;
+  return target.convPrefix
+    ? `delivery:${target.threadId}:${target.convPrefix}`
+    : `delivery:${target.threadId}`;
+};
 
 function labelFor(call: AldoFunctionCall): string | undefined {
   return (reverses(call) ? REVERSE_LABELS[call.name] : undefined) ?? ACTION_LABELS[call.name];
@@ -408,21 +478,42 @@ export function actionFor(call: AldoFunctionCall, outcome: unknown): AldoAssista
   if ((outcome as { unasked?: unknown } | null)?.unasked === true) return null;
   // A plan that had started already: its card says so.
   if (call.name === "start_plan" && resultOf(outcome)?.alreadyStarted === true) return null;
-  const error = (outcome as { error?: unknown } | null)?.error;
+  const res = resultOf(outcome);
+  const topError = (outcome as { error?: unknown } | null)?.error;
+  const resultFailed = res?.status === "failed" || res?.status === "canceled";
+  const resultError = resultFailed
+    ? typeof res.error === "string" && res.error
+      ? res.error
+      : res.status === "canceled"
+        ? "Canceled"
+        : "Failed"
+    : undefined;
+  const error = typeof topError === "string" ? topError : resultError;
+  const queued =
+    !error &&
+    res?.delivered === false &&
+    typeof res.status === "string" &&
+    res.status.startsWith("queued");
   // A plan's thread is named by what started it.
-  const titled = call.name === "start_plan" ? resultOf(outcome)?.title : call.arguments.title;
+  const titled = call.name === "start_plan" ? res?.title : call.arguments.title;
   const title = typeof titled === "string" ? titled : null;
-  const request = requestOf(call);
+  const request = requestOf(call, outcome);
   const href = hrefOf(outcome);
   // A preview opens the app, not its thread.
   const open =
     call.name === "delete_thread" || call.name === "open_preview" ? null : threadOf(outcome);
   // open_preview reads; it's shown only when it opened something.
   if (call.name === "open_preview" && !href && typeof error !== "string") return null;
+  const baseLabel = queued ? (QUEUED_LABELS[call.name] ?? label) : label;
   return {
     id: call.callId,
     tool: call.name,
-    label: typeof error === "string" ? failedLabelFor(call) : title ? `${label}: ${title}` : label,
+    label:
+      typeof error === "string"
+        ? failedLabelFor(call)
+        : title
+          ? `${baseLabel}: ${title}`
+          : baseLabel,
     failed: typeof error === "string",
     ...(typeof error === "string" ? { detail: error } : {}),
     ...(typeof error === "string" && request ? { request } : {}),
@@ -433,7 +524,9 @@ export function actionFor(call: AldoFunctionCall, outcome: unknown): AldoAssista
 
 /**
  * The entries without the failed lines of the request `call` tries again
- * (a start refused, then started with another ref): the last try is how it
+ * (a start refused, then started with another ref) or handles via a fallback
+ * thread-delivery tool (e.g. `answer_thread` failed, then `message_thread` or
+ * `send_upcoming_now` succeeded on the same thread): the last try is how it
  * came out, and the conversation shows only that. On a call the tools run one
  * at a time, so the line of the first try is already there. Only this
  * response's own lines go: those after the user's last words, and from `from`
@@ -448,12 +541,27 @@ export function withoutRetriedFailures<
     readonly request?: string;
   },
 >(entries: ReadonlyArray<T>, call: AldoFunctionCall, outcome: unknown, from = 0): ReadonlyArray<T> {
-  const request = requestOf(call);
-  if (!request || (outcome as { unasked?: unknown } | null)?.unasked === true) return entries;
+  if ((outcome as { unasked?: unknown } | null)?.unasked === true) return entries;
+  const request = requestOf(call, outcome);
+  const res = resultOf(outcome);
+  const failed =
+    typeof (outcome as { error?: unknown } | null)?.error === "string" ||
+    res?.status === "failed" ||
+    res?.status === "canceled";
+  if (!request) return entries;
+  const deliveryTarget = deliveryTargetOf(call, outcome);
+  // A failed delivery call must not wipe an earlier failed delivery call unless it is an explicit start retry.
+  if (deliveryTarget && failed) return entries;
   const spoken = entries.findLastIndex((e) => e.kind === "message" && e.role === "user");
   const start = Math.max(from, spoken + 1);
   const kept = entries.filter(
-    (e, index) => index < start || !(e.kind === "action" && e.failed && e.request === request),
+    (e, index) =>
+      index < start ||
+      !(
+        e.kind === "action" &&
+        e.failed &&
+        (deliveryTarget ? sameDeliveryRequest(e.request, deliveryTarget) : e.request === request)
+      ),
   );
   return kept.length === entries.length ? entries : kept;
 }

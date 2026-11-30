@@ -16,9 +16,11 @@ import { cn } from "~/lib/utils";
 import { ApprovalsSection } from "./AldoApprovals";
 import { AldoMobileAccountButton } from "./AldoAccountMenu";
 import { AldoPlanCard } from "./AldoPlanCard";
+import { AldoComputerRequest } from "./AldoComputerRequest";
 import { confirmQuickChoice, DecisionIcon, quickChoice } from "./AldoBrief";
 import { HealthStrip, Section } from "./AldoHomeBoard";
-import { NeedsYouCard, ThreadLink } from "./AldoHomeInbox";
+import { ThreadLink } from "./AldoHomeInbox";
+import { DecisionCard, PausedCard } from "./AldoUpNext";
 import { AldoHandedToYou } from "./AldoHandedToYou";
 import { AldoSharedFiles } from "./AldoLibrary";
 import { AldoPaymentWaiting } from "./AldoPaymentCard";
@@ -28,11 +30,12 @@ import { type AldoHome } from "./homeApi";
 import { decideAldo } from "./decide";
 import { aldoDecisions, decisionAsk, decisionTitle, type AldoDecision } from "./decisions.logic";
 import { refreshAldoHome } from "./homeFeed";
-import { aldoWaitingCount, needsYouNow } from "./needsYou.logic";
-import { repoChips, type healthIssues } from "./home.logic";
+import { aldoWaitingCount, computerRequests, needsYouNow } from "./needsYou.logic";
+import { isPausedMidTurn, type healthIssues } from "./home.logic";
 import { setAldoSimplePlace } from "./simpleMode";
 import { simpleNeedsYou } from "./simpleMode.logic";
 import { startAldoWalkthrough } from "./walkthrough";
+import { FOCUS, SURFACE } from "./surface";
 
 function inField(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null;
@@ -122,12 +125,29 @@ export function AldoSimpleNeedsYou(props: {
 }) {
   const { home, now } = props;
   const list = useMemo(() => (home ? simpleNeedsYou(home, now) : null), [home, now]);
+  const allDecisions = useMemo(() => (home ? aldoDecisions(home, now) : []), [home, now]);
   const decisions = useMemo(() => {
     if (!home) return [];
     const keys = new Set(needsYouNow(home, now).map((item) => item.key));
-    return aldoDecisions(home, now).filter((d) => keys.has(d.key));
-  }, [home, now]);
-  const repos = useMemo(() => (home ? repoChips(home) : []), [home]);
+    return allDecisions.filter((d) => keys.has(d.key));
+  }, [allDecisions, home, now]);
+  const decisionByConversation = useMemo(() => {
+    const map = new Map<string, AldoDecision>();
+    for (const d of allDecisions) {
+      if ("conversation" in d && !map.has(d.conversation.ref)) map.set(d.conversation.ref, d);
+    }
+    return map;
+  }, [allDecisions]);
+  const computerByConversation = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof computerRequests>[number][]>();
+    if (!home) return map;
+    for (const req of computerRequests(home)) {
+      const list = map.get(req.conversation.ref);
+      if (list) list.push(req);
+      else map.set(req.conversation.ref, [req]);
+    }
+    return map;
+  }, [home]);
   const refresh = () => void refreshAldoHome();
   const nothing =
     list !== null &&
@@ -193,23 +213,56 @@ export function AldoSimpleNeedsYou(props: {
           </ul>
         </Section>
       ) : null}
-      {list && list.conversations.length > 0 ? (
+      {list && home && list.conversations.length > 0 ? (
         <Section title="Threads" count={list.conversations.length}>
-          <ul className="flex flex-col gap-2">
-            {list.conversations.map((c) => (
-              <NeedsYouCard
-                key={c.ref}
-                conversation={c}
-                repos={repos}
-                now={now}
-                isNew={false}
-                selected={false}
-                assistant={props.assistant}
-                onSelect={() => undefined}
-                onActed={refresh}
-              />
-            ))}
-          </ul>
+          <div className="flex flex-col gap-3">
+            {list.conversations.flatMap<ReactNode>((c) => {
+              const computerReqs = computerByConversation.get(c.ref) ?? [];
+              const decision = decisionByConversation.get(c.ref);
+              const cards: ReactNode[] = [];
+              for (const req of computerReqs) {
+                cards.push(<AldoComputerRequest key={req.key} request={req} />);
+              }
+              if (decision) {
+                cards.push(
+                  <DecisionCard
+                    key={decision.key}
+                    decision={decision}
+                    now={now}
+                    pick={null}
+                    open
+                    showContext
+                    onOpen={() => undefined}
+                  />,
+                );
+              }
+              if (cards.length > 0) return cards;
+              if (isPausedMidTurn(c))
+                return [<PausedCard key={c.ref} home={home} conversation={c} now={now} />];
+              return [
+                <article
+                  key={c.ref}
+                  className={cn(SURFACE, "flex items-center justify-between gap-3 p-4")}
+                >
+                  <div className="min-w-0">
+                    <h4 className="truncate font-semibold text-[15px] leading-5">{c.title}</h4>
+                    {c.progress?.label ? (
+                      <p className="mt-1 text-[13px] text-muted-foreground">{c.progress.label}</p>
+                    ) : null}
+                  </div>
+                  <ThreadLink
+                    target={c.thread}
+                    className={cn(
+                      FOCUS,
+                      "shrink-0 rounded-xl border border-foreground/[0.18] bg-foreground/[0.025] px-3 py-1.5 font-medium text-[13px] hover:bg-foreground/[0.06] dark:border-white/[0.2] dark:bg-white/[0.04]",
+                    )}
+                  >
+                    Open
+                  </ThreadLink>
+                </article>,
+              ];
+            })}
+          </div>
         </Section>
       ) : null}
       {list && list.merges.length > 0 ? (

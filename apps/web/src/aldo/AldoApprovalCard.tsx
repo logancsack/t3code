@@ -9,7 +9,7 @@ import { ApprovalChoices } from "./AldoApprovalChoices";
 import { aldoApprovalRulesChanged } from "./AldoApprovalRules";
 import { ApprovalBody, toastAldoRule } from "./AldoApprovals";
 import { ThreadLink } from "./AldoHomeInbox";
-import { FOCUS, SECONDARY } from "./surface";
+import { FOCUS, SECONDARY, SURFACE } from "./surface";
 import { AldoApiError } from "./api";
 import {
   APPROVAL_KIND_LABEL,
@@ -116,11 +116,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
   };
   const Wrapper = props.inline ? "div" : "li";
   return (
-    <Wrapper
-      className={
-        props.inline ? "min-w-0" : "list-none rounded-xl border border-border/60 bg-card/30 p-3.5"
-      }
-    >
+    <Wrapper className={props.inline ? "min-w-0" : `${SURFACE} list-none p-4`}>
       <div className="flex items-start gap-2.5">
         {!props.inline ? (
           <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />

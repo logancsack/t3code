@@ -19,7 +19,6 @@ vi.mock("./AldoHomeInbox", async (original) => ({
       {children}
     </a>
   ),
-  askAldoAbout: vi.fn(),
 }));
 vi.mock("./AldoFrame", () => ({ AldoFrame: () => null }));
 vi.mock("./presenceReactions", () => ({ completeAldo: vi.fn() }));
@@ -94,13 +93,11 @@ it("keeps the question visible while sending, prevents repeat taps and records s
   );
   await mount("question", undefined, "question");
   expect(el.textContent).toContain("Recommended");
-  const choose = button("Only my accountRecommended");
-  // The visible recommendation is separate from the submitted option label.
-  const choice =
-    choose ??
-    Array.from(el.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("Only my account"),
-    )!;
+  const choice = button("Only my account");
+  expect(choice.hasAttribute("data-aldo-choice-row")).toBe(true);
+  expect(choice.className).toContain("rounded-xl");
+  expect(choice.className).toContain("bg-foreground");
+  expect(choice.className).not.toContain("rounded-full");
   await act(async () => {
     choice.click();
     choice.click();
@@ -172,7 +169,15 @@ it("a turn's own ask is its question, answered with a tap, without extra link or
   expect(el.textContent).not.toMatch(JARGON);
   expect(el.querySelector("input")).toBeNull();
   expect(el.querySelector('a[aria-label="Open the thread"]')).not.toBeNull();
-  await act(async () => button("Aldo's included model usageRecommended").click());
+  const primaryChoice = button("Aldo's included model usage");
+  expect(primaryChoice.className).toContain("bg-foreground");
+  expect(primaryChoice.className).toContain("rounded-xl");
+  expect(primaryChoice.querySelector("[data-aldo-choice-badge]")?.textContent).toBe("Recommended");
+  const secondaryChoice = button("A separate subscription account");
+  expect(secondaryChoice.className).toContain("border");
+  expect(secondaryChoice.className).toContain("rounded-xl");
+  expect(secondaryChoice.className).not.toContain("rounded-full");
+  await act(async () => primaryChoice.click());
   expect(sent()).toEqual({
     action: "answer",
     t3ThreadId: "c-turn-ask",
@@ -212,19 +217,20 @@ it("no thread waiting on Home is left with only a text box", async () => {
         />,
       ),
     );
-    const choices = Array.from(el.querySelectorAll("button")).filter((b) =>
-      b.className.includes("justify-between"),
-    );
+    const choices = Array.from(el.querySelectorAll("button[data-aldo-choice-row]"));
     expect(choices.length, d.key).toBeGreaterThanOrEqual(2);
     expect(choices.length, d.key).toBeLessThanOrEqual(4);
     expect(el.querySelector("input"), d.key).toBeNull();
     expect(el.textContent, d.key).not.toMatch(JARGON);
-    // The recommended one's mark is black or white by the theme alone: nothing
-    // worked out at runtime that a theme switch or a copied page can leave stale.
-    const marked = choices.filter((b) => /Recommended|Aldo's pick/.test(b.textContent ?? ""));
+    // Every question ask renders in the unified stacked rounded-xl choice design with a solid primary Recommended row.
+    const marked = choices.filter((b) =>
+      /Recommended|Aldo's pick/.test(
+        b.querySelector("[data-aldo-choice-badge]")?.textContent ?? "",
+      ),
+    );
     for (const b of marked) {
-      const mark = b.querySelector("svg");
-      expect(mark?.getAttribute("class"), d.key).toContain("text-black dark:text-white");
+      expect(b.className, d.key).toContain("rounded-xl");
+      expect(b.className, d.key).toContain("bg-foreground");
       expect(b.querySelector("[data-aldo-frame], [style*='--aldo-frame-ink']"), d.key).toBeNull();
     }
     expect(marked.length, d.key).toBeGreaterThan(0);
@@ -284,15 +290,19 @@ it("an approval says what the step is, why, whether it's safe and which answer A
   expect(el.textContent).toContain("The agent is looking at its workspace.");
   expect(el.textContent).toContain("Safe to allow.");
   expect(el.textContent).not.toMatch(/Approval requested|git status/);
-  // The recommended answer is first, and marked on its own button.
-  const choices = Array.from(el.querySelectorAll("button")).filter((b) =>
-    b.className.includes("justify-between"),
-  );
-  expect(choices.map((b) => b.textContent)).toEqual(["AllowRecommended", "Don't allow"]);
+  // The recommended answer is first, primary-filled, and marked with its badge.
+  const choices = Array.from(el.querySelectorAll("button[data-aldo-choice-row]"));
+  expect(choices.map((b) => b.querySelector("[data-aldo-choice-label]")?.textContent)).toEqual([
+    "Allow",
+    "Don't allow",
+  ]);
+  expect(choices[0]?.querySelector("[data-aldo-choice-badge]")?.textContent).toBe("Recommended");
+  expect(choices[0]?.className).toContain("bg-foreground");
+  expect(choices[1]?.className).toContain("border");
   // The command is one tap away, not in the way.
   await act(async () => button("Details").click());
   expect(el.textContent).toContain("git status --short");
-  await act(async () => button("AllowRecommended").click());
+  await act(async () => button("Allow").click());
   expect(JSON.parse(backend.fetch.mock.calls[0]![1].body)).toMatchObject({
     action: "answer",
     decision: "accept",
@@ -315,10 +325,13 @@ it("an approval that could do harm recommends not allowing it, and says why in p
     ),
   );
   expect(el.textContent).toContain("Be careful.");
-  const choices = Array.from(el.querySelectorAll("button")).filter((b) =>
-    b.className.includes("justify-between"),
-  );
-  expect(choices.map((b) => b.textContent)).toEqual(["Don't allowRecommended", "Allow"]);
+  const choices = Array.from(el.querySelectorAll("button[data-aldo-choice-row]"));
+  expect(choices.map((b) => b.querySelector("[data-aldo-choice-label]")?.textContent)).toEqual([
+    "Don't allow",
+    "Allow",
+  ]);
+  expect(choices[0]?.querySelector("[data-aldo-choice-badge]")?.textContent).toBe("Recommended");
+  expect(choices[0]?.className).toContain("bg-foreground");
   expect(el.textContent).not.toMatch(/force origin|git push/);
 });
 

@@ -190,6 +190,44 @@ describe("actionFor", () => {
       "Couldn't start the plan",
     );
   });
+
+  it("shows honest queued or failed labels when a thread delivery reports queued or failed", () => {
+    const answerCall = {
+      callId: "q1",
+      name: "answer_thread",
+      arguments: { thread: "njce6bmhqs", answer: "Approve" },
+    };
+    expect(
+      actionFor(answerCall, {
+        result: { status: "queued (the thread is working)", delivered: false, thread },
+      }),
+    ).toMatchObject({
+      label: "Queued your answer",
+      failed: false,
+    });
+    const sendNowCall = {
+      callId: "q2",
+      name: "send_upcoming_now",
+      arguments: { id: "r_ans_njce6bmhqs_c1_ask:1" },
+    };
+    expect(
+      actionFor(sendNowCall, {
+        result: { status: "queued", delivered: false, waiting: "the thread is working", thread },
+      }),
+    ).toMatchObject({
+      label: "Still queued",
+      failed: false,
+    });
+    expect(
+      actionFor(sendNowCall, {
+        result: { status: "failed", delivered: false, error: "thread deleted", thread },
+      }),
+    ).toMatchObject({
+      label: "Couldn't send a queued message",
+      failed: true,
+      detail: "thread deleted",
+    });
+  });
 });
 
 describe("withoutImageNotes", () => {
@@ -740,6 +778,141 @@ describe("withoutRetriedFailures", () => {
     expect(ids(entries)).toEqual([
       ["n1", true],
       ["n2", false],
+    ]);
+  });
+
+  it("hides a failed answer_thread when a fallback message_thread or send_upcoming_now handles the same thread", () => {
+    const target = { environmentId: "aldo-njce6bmhqs", threadId: "c1" };
+    const failAnswer: AldoFunctionCall = {
+      callId: "a1",
+      name: "answer_thread",
+      arguments: { thread: "njce6bmhqs", answer: "Approve" },
+    };
+    const fallbackMessage: AldoFunctionCall = {
+      callId: "m1",
+      name: "message_thread",
+      arguments: { thread: "njce6bmhqs", text: "Approve" },
+    };
+    const fallbackSendNow: AldoFunctionCall = {
+      callId: "s1",
+      name: "send_upcoming_now",
+      arguments: { id: "r_ans_njce6bmhqs_c1_ask:1" },
+    };
+    const otherThreadMsg: AldoFunctionCall = {
+      callId: "m2",
+      name: "message_thread",
+      arguments: { thread: "other99999", text: "Hi" },
+    };
+    expect(
+      ids(
+        shown([
+          [failAnswer, { error: "The request changed. Review what it asks now." }],
+          [fallbackMessage, { result: { status: "sent", delivered: true, thread: target } }],
+        ]),
+      ),
+    ).toEqual([["m1", false]]);
+    expect(
+      ids(
+        shown([
+          [failAnswer, { error: "The request changed. Review what it asks now." }],
+          [fallbackSendNow, { result: { status: "sent", delivered: true, thread: target } }],
+        ]),
+      ),
+    ).toEqual([["s1", false]]);
+    expect(
+      ids(
+        shown([
+          [failAnswer, { error: "The request changed." }],
+          [
+            otherThreadMsg,
+            {
+              result: {
+                status: "sent",
+                delivered: true,
+                thread: { environmentId: "aldo-other99999", threadId: "c2" },
+              },
+            },
+          ],
+        ]),
+      ),
+    ).toEqual([
+      ["a1", true],
+      ["m2", false],
+    ]);
+    expect(
+      ids(
+        shown([
+          [failAnswer, { error: "The request changed." }],
+          [fallbackMessage, { error: "Waiting on user." }],
+        ]),
+      ),
+    ).toEqual([
+      ["a1", true],
+      ["m1", true],
+    ]);
+    // Different conversation on the same machine must NOT hide the failure on conversation A.
+    const failConvA: AldoFunctionCall = {
+      callId: "a2",
+      name: "answer_thread",
+      arguments: { thread: "njce6bmhqs:aaaa1111", answer: "Approve" },
+    };
+    const okConvB: AldoFunctionCall = {
+      callId: "m3",
+      name: "message_thread",
+      arguments: { thread: "njce6bmhqs:bbbb2222", text: "Hi" },
+    };
+    expect(
+      ids(
+        shown([
+          [failConvA, { error: "The request changed." }],
+          [
+            okConvB,
+            {
+              result: {
+                status: "sent",
+                delivered: true,
+                thread: { environmentId: "aldo-njce6bmhqs", threadId: "bbbb2222-xxxx" },
+              },
+            },
+          ],
+        ]),
+      ),
+    ).toEqual([
+      ["a2", true],
+      ["m3", false],
+    ]);
+    // A fallback that returns status: "failed" or "canceled" inside result must NOT hide the earlier failure.
+    expect(
+      ids(
+        shown([
+          [failAnswer, { error: "The request changed." }],
+          [
+            fallbackSendNow,
+            {
+              result: {
+                status: "failed",
+                delivered: false,
+                error: "machine offline",
+                thread: target,
+              },
+            },
+          ],
+        ]),
+      ),
+    ).toEqual([
+      ["a1", true],
+      ["s1", true],
+    ]);
+    expect(
+      ids(
+        shown([
+          [failAnswer, { error: "The request changed." }],
+          [fallbackSendNow, { result: { status: "canceled", delivered: false, thread: target } }],
+        ]),
+      ),
+    ).toEqual([
+      ["a1", true],
+      ["s1", true],
     ]);
   });
 });

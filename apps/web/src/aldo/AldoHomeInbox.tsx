@@ -8,21 +8,24 @@
 
 import { Link, useRouter } from "@tanstack/react-router";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { ArrowUpRightIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { ArrowUpRightIcon, CheckIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
-import { Badge } from "../components/ui/badge";
-import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { toastManager } from "../components/ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "~/lib/utils";
+import {
+  CHOICE_PRIMARY,
+  CHOICE_ROW,
+  CHOICE_SECONDARY,
+  DecisionChoices,
+  type DecisionChoiceItem,
+} from "./AldoApprovalChoices";
 import { AldoHandoffActions } from "./AldoHandoffCard";
 import { AgentMarkdown, Quoted } from "./AldoQuoted";
 import { ApprovalWords } from "./AldoApprovalWords";
 import { aldoApprovalLabel, approvalHeadline, recommendedOption } from "./approvalWords";
-import { seedAldoComposer } from "./assistantSession";
 import { AldoApiError } from "./api";
 import { plainCardText } from "./plainCardText";
 import {
@@ -32,9 +35,9 @@ import {
   type AldoHomePending,
   type AldoHomeTarget,
 } from "./homeApi";
-import { NEEDS_YOU_LABEL, needsYouKind } from "./home.logic";
+import { needsYouKind } from "./home.logic";
 import { sendAldoAnswer, useAldoHomeFeed } from "./homeFeed";
-import { PRIMARY, SECONDARY } from "./surface";
+import { FOCUS } from "./surface";
 import { aldoCanMorph, aldoMorphSource, morphIntoThread } from "./morph";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -74,81 +77,6 @@ export function ThreadLink(props: {
     >
       {props.children}
     </Link>
-  );
-}
-
-/** "Ask Aldo" about a conversation: seeds the composer with its name. */
-function askAldoAbout(title: string): void {
-  seedAldoComposer(`About "${title}": `);
-}
-
-export function NeedsYouCard(props: {
-  readonly conversation: AldoHomeConversation;
-  readonly repos: ReadonlyArray<string>;
-  readonly now: number;
-  readonly isNew: boolean;
-  readonly selected: boolean;
-  readonly assistant: boolean;
-  readonly onSelect: () => void;
-  /** Something was answered: the board should refresh. */
-  readonly onActed: () => void;
-}) {
-  const c = props.conversation;
-  const kind = needsYouKind(c) ?? "waiting";
-  return (
-    <li
-      data-selected={props.selected || undefined}
-      className={cn(
-        "rounded-xl border border-border/60 bg-card/30 p-3.5 transition-colors",
-        props.selected && "border-primary/60 ring-1 ring-primary/40",
-      )}
-      onClick={props.onSelect}
-    >
-      <div className="flex items-start gap-2.5">
-        <span
-          aria-hidden
-          className={cn(
-            "mt-1.5 size-2 shrink-0 rounded-full",
-            kind === "failed" ? "bg-destructive" : "bg-warning",
-          )}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Badge variant={kind === "failed" ? "error" : "warning"} size="sm">
-              {kind === "waiting"
-                ? (c.progress?.label ?? NEEDS_YOU_LABEL[kind])
-                : NEEDS_YOU_LABEL[kind]}
-            </Badge>
-            <ThreadLink
-              target={c.thread}
-              className="min-w-0 truncate font-medium text-sm hover:underline"
-            >
-              {c.title}
-            </ThreadLink>
-          </div>
-          {/* The form asks the question itself; a thread that only waits is asked in plain words, not with its notes. */}
-          {c.summary && kind !== "approval" && kind !== "question" && kind !== "waiting" ? (
-            <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-sm">
-              {plainCardText(c.summary ?? "")}
-            </p>
-          ) : null}
-          <div className="mt-3">
-            <PendingForm conversation={c} onActed={props.onActed} />
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="compact" render={<ThreadLink target={c.thread} />}>
-              Open
-            </Button>
-            {props.assistant ? (
-              <Button variant="ghost" size="compact" onClick={() => askAldoAbout(c.title)}>
-                <MessageCircleQuestionIcon />
-                Ask Aldo
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      </div>
-    </li>
   );
 }
 
@@ -284,6 +212,7 @@ function QuestionForm(props: {
   const [answers, setAnswers] = useState<Record<string, string | string[]>>(back?.answers ?? {});
   const [other, setOther] = useState(back?.other ?? "");
   const [busy, setBusy] = useState(false);
+  const [busyOption, setBusyOption] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(back?.error ?? null);
   const questions = props.pending.questions;
   const single = questions.length === 1;
@@ -291,8 +220,9 @@ function QuestionForm(props: {
     const a = answers[q.id];
     return Array.isArray(a) ? a.length > 0 : !!a;
   });
-  const submit = async (given: Record<string, string | string[]>) => {
+  const submit = async (given: Record<string, string | string[]>, index: number | null = null) => {
     setBusy(true);
+    setBusyOption(index);
     setError(null);
     returned.delete(requestId);
     props.onSending?.();
@@ -316,6 +246,7 @@ function QuestionForm(props: {
       if (movedOn(cause)) props.onActed();
     } finally {
       setBusy(false);
+      setBusyOption(null);
     }
   };
   return (
@@ -340,15 +271,44 @@ function QuestionForm(props: {
     >
       {questions.map((q) => {
         const chosen = answers[q.id];
+        const recommendedIndex = q.options.findIndex((o) => /\(recommended\)/i.test(o.label));
+        if (single && !q.multiSelect) {
+          const items: DecisionChoiceItem[] = q.options.map((o, index) => ({
+            key: o.label,
+            label: o.label.replace(/\s*\(recommended\)/i, ""),
+            detail: o.description || null,
+            primary: index === recommendedIndex,
+            badge: /\(recommended\)/i.test(o.label) ? "Recommended" : null,
+          }));
+          return (
+            <fieldset key={q.id} className="flex flex-col gap-2" disabled={busy}>
+              <legend className="font-medium text-sm leading-5">
+                {q.header ? <span>{q.header}: </span> : null}
+                {plainCardText(q.question)}
+              </legend>
+              <DecisionChoices
+                choices={items}
+                busy={busyOption}
+                disabled={busy}
+                onChoose={(_choice, index) => {
+                  const option = q.options[index];
+                  if (option) void submit({ [q.id]: option.label }, index);
+                }}
+              />
+            </fieldset>
+          );
+        }
         return (
-          <fieldset key={q.id} className="flex flex-col gap-1.5" disabled={busy}>
-            <legend className="text-sm">
-              {q.header ? <span className="font-medium">{q.header}: </span> : null}
+          <fieldset key={q.id} className="flex flex-col gap-2" disabled={busy}>
+            <legend className="font-medium text-sm leading-5">
+              {q.header ? <span>{q.header}: </span> : null}
               {plainCardText(q.question)}
             </legend>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-col gap-2">
               {q.options.map((o) => {
                 const on = Array.isArray(chosen) ? chosen.includes(o.label) : chosen === o.label;
+                const cleanLabel = o.label.replace(/\s*\(recommended\)/i, "");
+                const recommended = /\(recommended\)/i.test(o.label);
                 const choose = () => {
                   setAnswers((prev) => {
                     if (!q.multiSelect) return { ...prev, [q.id]: o.label };
@@ -360,60 +320,95 @@ function QuestionForm(props: {
                         : [...list, o.label],
                     };
                   });
-                  // A single question with one choice is answered with the tap.
-                  if (single && !q.multiSelect) void submit({ [q.id]: o.label });
                 };
-                const button = (
+                return (
                   <button
+                    key={o.label}
                     type="button"
+                    data-aldo-choice-row=""
                     aria-pressed={on}
-                    className={cn(
-                      on ? PRIMARY : SECONDARY,
-                      "h-auto min-h-11 whitespace-normal py-2.5 text-left",
-                    )}
+                    className={cn(CHOICE_ROW, on ? CHOICE_PRIMARY : CHOICE_SECONDARY)}
                     onClick={choose}
                   >
-                    {o.label}
+                    <span className="flex w-full min-w-0 items-start justify-between gap-2 font-semibold text-[15px] leading-5">
+                      <span data-aldo-choice-label="" className="min-w-0 break-words">
+                        {cleanLabel}
+                      </span>
+                      {on ? <CheckIcon aria-hidden className="mt-0.5 size-4 shrink-0" /> : null}
+                    </span>
+                    {recommended || o.description ? (
+                      <span
+                        className={cn(
+                          "flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13px] leading-[18px]",
+                          on ? "text-background/80" : "text-muted-foreground",
+                        )}
+                      >
+                        {recommended ? (
+                          <span
+                            data-aldo-choice-badge=""
+                            className={cn(
+                              "font-medium",
+                              on ? "text-background/90" : "text-foreground/75",
+                            )}
+                          >
+                            Recommended
+                          </span>
+                        ) : null}
+                        {recommended && o.description ? <span aria-hidden>·</span> : null}
+                        {o.description ? (
+                          <span className="min-w-0 break-words">{o.description}</span>
+                        ) : null}
+                      </span>
+                    ) : null}
                   </button>
-                );
-                return o.description ? (
-                  <Tooltip key={o.label}>
-                    <TooltipTrigger render={button} />
-                    <TooltipPopup side="bottom">{o.description}</TooltipPopup>
-                  </Tooltip>
-                ) : (
-                  <span key={o.label}>{button}</span>
                 );
               })}
             </div>
           </fieldset>
         );
       })}
-      <div className="flex items-center gap-2">
-        {single ? (
-          <Input
-            size="sm"
-            className="flex-1"
+      {single ? (
+        <div className="flex min-h-11 items-center gap-1.5 rounded-xl border border-foreground/[0.1] bg-foreground/[0.025] ps-3.5 pe-1.5 focus-within:border-foreground/25 dark:border-white/[0.12] dark:bg-white/[0.03] dark:focus-within:border-white/25">
+          <input
+            aria-label="Or answer in your own words"
+            className="min-w-0 flex-1 bg-transparent py-2 text-[15px] leading-5 outline-none placeholder:text-muted-foreground/70"
             placeholder="Or answer in your own words…"
             value={other}
             disabled={busy}
             onChange={(event) => setOther(event.target.value)}
           />
-        ) : null}
-        {!single || other.trim() || (questions[0]!.multiSelect && complete) ? (
-          <Button
-            type="submit"
-            size="sm"
-            disabled={busy || (single ? !(other.trim() || complete) : !complete)}
-          >
-            {busy ? "Sending…" : "Send"}
-          </Button>
-        ) : null}
-        {busy && single && !other.trim() ? (
-          <span className="text-muted-foreground text-xs">Sending…</span>
-        ) : null}
-      </div>
-      {error ? <p className="text-destructive-foreground text-xs">{error}</p> : null}
+          {other.trim() || (questions[0]!.multiSelect && complete) ? (
+            <button
+              type="submit"
+              className={cn(
+                "inline-flex h-8 shrink-0 items-center justify-center rounded-lg px-3.5 font-semibold text-sm transition-[background-color,opacity] disabled:pointer-events-none disabled:opacity-50",
+                FOCUS,
+                CHOICE_PRIMARY,
+              )}
+              disabled={busy || !(other.trim() || complete)}
+            >
+              {busy ? "Sending…" : "Send"}
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <button
+          type="submit"
+          className={cn(
+            "inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 py-2.5 font-semibold text-[15px] leading-5 transition-[background-color,opacity] disabled:pointer-events-none disabled:opacity-50",
+            FOCUS,
+            CHOICE_PRIMARY,
+          )}
+          disabled={busy || !complete}
+        >
+          {busy ? "Sending…" : "Send"}
+        </button>
+      )}
+      {error ? (
+        <p role="alert" className="text-destructive-foreground text-sm">
+          {error}
+        </p>
+      ) : null}
     </form>
   );
 }
@@ -425,11 +420,11 @@ function ApprovalForm(props: {
   readonly onSending?: (() => void) | undefined;
 }) {
   const { requestId } = props.pending;
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(returned.get(requestId)?.error ?? null);
   const [showDetail, setShowDetail] = useState(false);
-  const decide = async (decision: string) => {
-    setBusy(decision);
+  const decide = async (decision: string, index: number) => {
+    setBusy(index);
     setError(null);
     returned.delete(requestId);
     props.onSending?.();
@@ -461,11 +456,22 @@ function ApprovalForm(props: {
   }));
   const suggested = e ? recommendedOption(options, e.recommended) : undefined;
   const ordered = suggested ? [suggested, ...options.filter((o) => o !== suggested)] : options;
+  const primaryOption =
+    suggested ??
+    options.find((o) => o.decision !== "decline" && o.decision !== "cancel") ??
+    options[0];
+  const choiceItems: DecisionChoiceItem[] = ordered.map((o) => ({
+    key: o.decision,
+    label: o.label,
+    primary: o === primaryOption,
+    badge: o === suggested ? "Recommended" : null,
+    dataChoice: o.decision,
+  }));
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2.5">
       {e ? (
         <>
-          <p className="font-medium text-sm">{approvalHeadline(e.what)}</p>
+          <p className="font-semibold text-[15px] leading-5">{approvalHeadline(e.what)}</p>
           <ApprovalWords
             explain={e}
             detail={props.pending.detail}
@@ -474,7 +480,7 @@ function ApprovalForm(props: {
         </>
       ) : (
         <>
-          <p className="text-sm">{plainCardText(props.pending.summary)}</p>
+          <p className="text-sm leading-5">{plainCardText(props.pending.summary)}</p>
           {props.pending.detail ? (
             <div>
               <button
@@ -493,35 +499,20 @@ function ApprovalForm(props: {
           ) : null}
         </>
       )}
-      <div className="flex flex-wrap gap-1.5">
-        {ordered.map((o) => {
-          const refuses = o.decision === "decline" || o.decision === "cancel";
-          return (
-            <Button
-              key={o.decision}
-              size="sm"
-              variant={
-                suggested
-                  ? o === suggested
-                    ? "default"
-                    : "outline"
-                  : refuses
-                    ? "outline"
-                    : "default"
-              }
-              disabled={busy !== null}
-              onClick={() => void decide(o.decision)}
-            >
-              {busy === o.decision
-                ? "Sending…"
-                : o === suggested
-                  ? `${o.label} (recommended)`
-                  : o.label}
-            </Button>
-          );
-        })}
-      </div>
-      {error ? <p className="text-destructive-foreground text-xs">{error}</p> : null}
+      <DecisionChoices
+        choices={choiceItems}
+        busy={busy}
+        disabled={busy !== null}
+        onChoose={(_choice, index) => {
+          const option = ordered[index];
+          if (option) void decide(option.decision, index);
+        }}
+      />
+      {error ? (
+        <p role="alert" className="text-destructive-foreground text-sm">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -569,8 +560,8 @@ function PlanForm(props: {
     }
   };
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-col gap-1.5 rounded-md bg-muted/50 p-2.5">
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-col gap-1.5 rounded-xl bg-foreground/[0.035] p-3 dark:bg-white/[0.04]">
         <Quoted lines={10} className="text-sm leading-6">
           <AgentMarkdown text={props.plan.text} />
         </Quoted>
@@ -591,32 +582,61 @@ function PlanForm(props: {
             disabled={busy}
             onChange={(event) => setChanges(event.target.value)}
           />
-          <div className="flex gap-1.5">
-            <Button type="submit" size="sm" disabled={busy || !changes.trim()}>
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              className={cn(
+                "inline-flex min-h-11 flex-1 items-center justify-center rounded-xl px-4 py-2.5 font-semibold text-[15px] leading-5 transition-[background-color,opacity] disabled:pointer-events-none disabled:opacity-50",
+                FOCUS,
+                CHOICE_PRIMARY,
+              )}
+              disabled={busy || !changes.trim()}
+            >
               {busy ? "Sending…" : "Send changes"}
-            </Button>
-            <Button
+            </button>
+            <button
               type="button"
-              size="sm"
-              variant="ghost"
+              className={cn(
+                "inline-flex min-h-11 items-center justify-center rounded-xl px-4 py-2.5 font-semibold text-[15px] leading-5 transition-[background-color,opacity] disabled:pointer-events-none disabled:opacity-50",
+                FOCUS,
+                CHOICE_SECONDARY,
+              )}
               disabled={busy}
               onClick={() => setChanging(false)}
             >
               Cancel
-            </Button>
+            </button>
           </div>
         </form>
       ) : (
-        <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" disabled={busy} onClick={() => void act()}>
-            {busy ? "Starting…" : "Approve plan"}
-          </Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setChanging(true)}>
-            Ask for changes
-          </Button>
-        </div>
+        <DecisionChoices
+          choices={[
+            {
+              key: "approve",
+              label: "Approve the plan",
+              detail: "Start carrying out this plan",
+              primary: true,
+              dataChoice: "approve",
+            },
+            {
+              key: "changes",
+              label: "Request changes",
+              primary: false,
+            },
+          ]}
+          busy={busy ? 0 : null}
+          disabled={busy}
+          onChoose={(choice) => {
+            if (choice.key === "approve") void act();
+            else setChanging(true);
+          }}
+        />
       )}
-      {error ? <p className="text-destructive-foreground text-xs">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-destructive-foreground text-sm">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
