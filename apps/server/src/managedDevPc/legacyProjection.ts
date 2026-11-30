@@ -569,6 +569,8 @@ export function legacyThreadDetail(input: {
         ...(message.attachments.length === 0 ? {} : { attachments: message.attachments }),
         turnId: message.runId,
         streaming: message.streaming,
+        ...(message.createdBy !== "user" ? { createdBy: message.createdBy } : {}),
+        ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
         createdAt: iso(message.createdAt),
         updatedAt: iso(message.updatedAt),
       }))
