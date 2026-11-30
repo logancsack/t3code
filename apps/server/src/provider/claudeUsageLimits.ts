@@ -19,12 +19,14 @@ import {
 const SESSION_MINS = 5 * 60;
 const WEEK_MINS = 7 * 24 * 60;
 
-const WINDOWS: Readonly<
-  Record<string, Pick<ServerProviderUsageWindow, "kind" | "label" | "windowDurationMins">>
-> = {
+const WINDOWS = {
   five_hour: { kind: "session", label: "Session", windowDurationMins: SESSION_MINS },
   seven_day: { kind: "weekly", label: "Weekly", windowDurationMins: WEEK_MINS },
-};
+  seven_day_opus: { kind: "weekly", label: "Weekly · Opus", windowDurationMins: WEEK_MINS },
+  seven_day_sonnet: { kind: "weekly", label: "Weekly · Sonnet", windowDurationMins: WEEK_MINS },
+} satisfies Readonly<
+  Record<string, Pick<ServerProviderUsageWindow, "kind" | "label" | "windowDurationMins">>
+>;
 
 /** Reuse probed display names for streamed bucket types so mid-turn updates target the same row. */
 const OVERAGE_INCLUDED_EVENT_TYPE = "seven_day_overage_included";
@@ -52,15 +54,6 @@ const scopeToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "
 
 function scopedWindowId(displayName: string): string {
   return `${SCOPED_WINDOW_PREFIX}${scopeToken(displayName)}`;
-}
-
-/** A model-scoped weekly allowance blocks only its own model; an unknown model is not blocked. */
-export function windowLimitsModel(
-  window: Pick<ServerProviderUsageWindow, "id">,
-  model: string | null,
-): boolean {
-  if (!window.id.startsWith(SCOPED_WINDOW_PREFIX)) return true;
-  return model !== null && scopeToken(model).includes(window.id.slice(SCOPED_WINDOW_PREFIX.length));
 }
 
 function scopedWindow(
@@ -150,11 +143,11 @@ function isoFromString(value: string | null | undefined): string | undefined {
 }
 
 function makeWindow(
-  id: keyof typeof WINDOWS & string,
+  id: keyof typeof WINDOWS,
   usedPercent: number,
   resetsAt: string | undefined,
 ): ServerProviderUsageWindow {
-  const window = WINDOWS[id]!;
+  const window = WINDOWS[id];
   return {
     id,
     ...window,
@@ -163,19 +156,20 @@ function makeWindow(
   };
 }
 
-/** Stream utilization is 0-1. Drop unnamed overage buckets until probed to avoid unreconcilable rows. */
+/** Stream utilization is 0-1. Unnamed overage buckets cannot be assigned to a model. */
 export function claudeRateLimitEventToUpdate(
   info: SDKRateLimitInfo,
   names: ClaudeScopedLimitNames,
 ): ProviderUsageLimitsUpdate | undefined {
   const type: string | undefined = info.rateLimitType;
-  if (!type || typeof info.utilization !== "number") {
+  if (!type) {
     return undefined;
   }
-  const usedPercent = info.utilization * 100;
+  const usedPercent = info.status === "rejected" ? 100 : (info.utilization ?? NaN) * 100;
+  if (!Number.isFinite(usedPercent)) return undefined;
   const resetsAt = isoFromEpochSeconds(info.resetsAt);
-  if (type in WINDOWS) {
-    return { windows: [makeWindow(type, usedPercent, resetsAt)] };
+  if (Object.hasOwn(WINDOWS, type)) {
+    return { windows: [makeWindow(type as keyof typeof WINDOWS, usedPercent, resetsAt)] };
   }
   if (type === OVERAGE_INCLUDED_EVENT_TYPE && names.overageIncluded) {
     return { windows: [scopedWindow(names.overageIncluded, usedPercent, resetsAt)] };
@@ -198,25 +192,29 @@ export function claudeUsageResponseToLimits(input: {
       names: { overageIncluded: undefined },
     };
   }
-  const windows: ServerProviderUsageWindow[] = [];
-  for (const id of Object.keys(WINDOWS)) {
-    const window = response.rate_limits[id as "five_hour" | "seven_day"];
+  const windows = new Map<string, ServerProviderUsageWindow>();
+  for (const id of Object.keys(WINDOWS) as (keyof typeof WINDOWS)[]) {
+    const window = response.rate_limits[id];
     if (!window || typeof window.utilization !== "number") continue;
-    windows.push(makeWindow(id, window.utilization, isoFromString(window.resets_at)));
+    windows.set(id, makeWindow(id, window.utilization, isoFromString(window.resets_at)));
   }
-  // The CLI's overage allowlist currently has one model; events refer to its first entry.
-  let overageIncluded: string | undefined;
+  // Unnamed streamed buckets are attributable only when the probe established one distinct scope.
+  const scopedNames = new Map<string, string>();
   for (const entry of readModelScoped(response.rate_limits)) {
     if (typeof entry.utilization !== "number") continue;
-    windows.push(
-      scopedWindow(entry.display_name, entry.utilization, isoFromString(entry.resets_at)),
+    const window = scopedWindow(
+      entry.display_name,
+      entry.utilization,
+      isoFromString(entry.resets_at),
     );
-    overageIncluded ??= entry.display_name;
+    windows.set(window.id, window);
+    scopedNames.set(window.id, entry.display_name);
   }
+  const overageIncluded = scopedNames.size === 1 ? scopedNames.values().next().value : undefined;
   const spendPercent = readSpendPercent(response.rate_limits);
   const extra = response.rate_limits.extra_usage;
   if (spendPercent !== undefined) {
-    windows.push({
+    windows.set("monthly_spend", {
       id: "monthly_spend",
       kind: "monthly",
       label: "Monthly spend",
@@ -225,7 +223,7 @@ export function claudeUsageResponseToLimits(input: {
   }
   return {
     limits: {
-      ...makeUsageLimits({ checkedAt, windows }),
+      ...makeUsageLimits({ checkedAt, windows: windows.values() }),
       ...(extra?.is_enabled && extra.monthly_limit === 0 ? { zeroSpendCap: true } : {}),
     },
     names: { overageIncluded },

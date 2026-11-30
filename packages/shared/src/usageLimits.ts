@@ -23,6 +23,17 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+export function claudeWindowLimitsModel(
+  window: Pick<ServerProviderUsageWindow, "id">,
+  model: string | null,
+): boolean {
+  const prefix = "seven_day_";
+  if (!window.id.startsWith(prefix)) return true;
+  const scope = window.id.slice(prefix.length);
+  const token = model?.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  return token !== undefined && `_${token}_`.includes(`_${scope}_`);
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -42,6 +53,8 @@ export function exhaustedUsageWindow(
   );
   if (model === undefined) return exhausted[0];
   switch (provider?.driver) {
+    case "claudeAgent":
+      return exhausted.find((window) => claudeWindowLimitsModel(window, model));
     case "cursor": {
       const api = exhausted.find((window) => window.id === "apiPercentUsed");
       const auto = exhausted.find((window) => window.id === "autoPercentUsed");
