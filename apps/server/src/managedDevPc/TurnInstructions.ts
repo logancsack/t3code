@@ -74,6 +74,16 @@ function parseThreadTurnInstructions(value: string, existingLength = 0) {
     : null;
 }
 
+const OMITTED_TASK_STATE_MARKER =
+  "TASK STATE omitted: turn exceeds input limit. Run `aldo state` before acting.";
+
+function isManagedTaskStatePayload(raw: string): boolean {
+  if (raw.length <= 28_000) {
+    return Option.isSome(decodeThread(raw));
+  }
+  return raw.includes('"aldo-task-state"');
+}
+
 // A provider can read slash input as a native command's arguments; context must not join them.
 const isSlashCommand = (text: string) => /^\/[^\s/]+(?:\s|$)/.test(text);
 
@@ -158,7 +168,14 @@ export const make = Effect.gen(function* () {
         if (rawThread !== null) {
           const usedLen = input.userText.length + (globalText ? 2 + globalText.length : 0);
           const threadInstr = parseThreadTurnInstructions(rawThread, usedLen);
-          if (threadInstr !== null) threadText = threadInstr.text;
+          if (threadInstr !== null) {
+            threadText = threadInstr.text;
+          } else if (
+            isManagedTaskStatePayload(rawThread) &&
+            usedLen + 2 + OMITTED_TASK_STATE_MARKER.length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+          ) {
+            threadText = OMITTED_TASK_STATE_MARKER;
+          }
         }
       }
 
@@ -177,7 +194,13 @@ export const make = Effect.gen(function* () {
       if (input.userText && isSlashCommand(input.userText)) return false;
       const rawThread = yield* readThreadFile(input.threadId);
       if (rawThread === null) return false;
-      const threadInstr = parseThreadTurnInstructions(rawThread, 0);
+      const userLen = input.userText?.length ?? 0;
+      const rawGlobal = yield* fileSystem
+        .readFileString(file)
+        .pipe(Effect.orElseSucceed(() => null));
+      const globalInstr = rawGlobal !== null ? parseTurnInstructions(rawGlobal, userLen) : null;
+      const usedLen = userLen + (globalInstr ? 2 + globalInstr.text.length : 0);
+      const threadInstr = parseThreadTurnInstructions(rawThread, usedLen);
       const rev = threadInstr?.freshContext?.rev;
       if (rev === undefined || rev < 1) return false;
       const existing = yield* sql<{ readonly rev: number }>`

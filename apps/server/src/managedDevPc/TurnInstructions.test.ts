@@ -240,3 +240,50 @@ it("drops instructions that are malformed or would push the turn past its limit"
   assert.isFalse(TurnInstructions.threadInstructionFileName("../../etc/passwd").includes("/"));
   assert.isFalse(TurnInstructions.threadInstructionFileName("..").includes(".."));
 });
+
+it.effect(
+  "refuses freshContext consumption and emits an omission marker when a packet overflows the turn budget",
+  () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:budget-overflow");
+      const { result } = yield* withService(true, (service, stateDir) =>
+        Effect.gen(function* () {
+          const dir = NodePath.join(stateDir, "turn-instructions");
+          NodeFS.mkdirSync(dir, { recursive: true });
+          const file = NodePath.join(dir, TurnInstructions.threadInstructionFileName(threadId));
+          NodeFS.writeFileSync(
+            file,
+            JSON.stringify({
+              contract: "aldo-task-state",
+              version: 1,
+              rev: 4,
+              text: `TASK STATE rev 4\n${"R".repeat(1_500)}`,
+              freshContext: { rev: 4 },
+            }),
+          );
+          const hugeUser = "u".repeat(119_500);
+          // Must NOT consume freshContext when the rotation packet does not fit alongside userText.
+          const freshOversized = yield* service.consumeFreshContext({
+            threadId,
+            userText: hugeUser,
+          });
+          // Supply emits an explicit short omission marker rather than dropping state silently.
+          const suppliedOversized = yield* service.supply({
+            runId: RunId.make("run-overflow"),
+            threadId,
+            userText: hugeUser,
+          });
+          // Once a normal-sized user turn arrives, rev 4 is still unconsumed and rotates cleanly.
+          const freshNormal = yield* service.consumeFreshContext({
+            threadId,
+            userText: "Continue",
+          });
+          return { freshOversized, suppliedOversized, freshNormal };
+        }),
+      );
+      assert.strictEqual(result.freshOversized, false);
+      assert.include(result.suppliedOversized, "TASK STATE omitted");
+      assert.include(result.suppliedOversized, "aldo state");
+      assert.strictEqual(result.freshNormal, true);
+    }),
+);
