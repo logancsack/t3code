@@ -7,7 +7,14 @@
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { CircleCheckIcon, CircleDotIcon, ClockIcon, HandIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
+  CircleDotIcon,
+  ClockIcon,
+  HandIcon,
+} from "lucide-react";
 import { useContext, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -24,6 +31,12 @@ export function WorkstreamGlyph(props: {
     return <HandIcon className={cn(className, "text-warning-foreground")} strokeWidth={2} />;
   if (props.state === "working")
     return <CircleDotIcon className={cn(className, "text-primary")} strokeWidth={2} />;
+  if (props.state === "failed")
+    return (
+      <CircleAlertIcon className={cn(className, "text-destructive-foreground")} strokeWidth={2} />
+    );
+  if (props.state === "reported")
+    return <CircleDashedIcon className={cn(className, "text-muted-foreground")} strokeWidth={2} />;
   if (props.state === "done")
     return <CircleCheckIcon className={cn(className, "text-success-foreground")} strokeWidth={2} />;
   return <ClockIcon className={cn(className, "text-muted-foreground")} strokeWidth={2} />;

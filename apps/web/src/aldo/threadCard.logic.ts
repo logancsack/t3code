@@ -167,15 +167,24 @@ export function threadCardOf(
       (c.state === "working" &&
         c.progress.execution === "failed" &&
         c.progress.next.owner === "aldo"))
-  )
+  ) {
+    const verificationFailed = c.progress.verification === "failed";
+    const verifiedDone =
+      c.progress.verdict === "finished" &&
+      c.progress.next.owner === "none" &&
+      (c.progress.verification === "verified" || c.progress.verification === undefined);
     return {
       tone:
-        c.progress.execution === "failed" && c.progress.next.owner === "none" ? "problem" : "quiet",
-      dot: c.progress.verdict === "finished" && c.progress.next.owner === "none" ? "done" : "quiet",
+        (c.progress.execution === "failed" && c.progress.next.owner === "none") ||
+        verificationFailed
+          ? "problem"
+          : "quiet",
+      dot: verificationFailed ? "problem" : verifiedDone ? "done" : "quiet",
       status: c.progress.label,
       body: c.progress.detail,
-      action: null,
+      action: verificationFailed && c.progress.next.owner === "none" ? "continue" : null,
     };
+  }
   const routine = c.routine ? "Routine run · " : "";
   switch (c.state) {
     case "scheduled":

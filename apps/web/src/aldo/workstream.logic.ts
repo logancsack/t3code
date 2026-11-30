@@ -8,7 +8,7 @@
 import type { AldoHomeConversation } from "./homeApi";
 import { isWorkingNow, dueIn, elapsed, isStuck, needsYouKind, relativeTime } from "./home.logic";
 
-export type WorkstreamState = "needs" | "working" | "done" | "later";
+export type WorkstreamState = "needs" | "working" | "done" | "reported" | "failed" | "later";
 
 /**
  * Its state, or null when it has none worth a glyph (nothing sent yet). A
@@ -16,11 +16,12 @@ export type WorkstreamState = "needs" | "working" | "done" | "later";
  * the same, as the board has it.
  */
 export function workstreamState(c: AldoHomeConversation, now: number): WorkstreamState | null {
+  if (c.progress?.verification === "failed") return "failed";
   if (c.settled || (c.snoozedUntil && Date.parse(c.snoozedUntil) > now && !c.pending))
     return "later";
   if (needsYouKind(c)) return "needs";
   if (isWorkingNow(c)) return "working";
-  if (c.state === "done") return "done";
+  if (c.state === "done") return c.progress?.verification === "unverified" ? "reported" : "done";
   return null;
 }
 
@@ -28,7 +29,9 @@ export function workstreamState(c: AldoHomeConversation, now: number): Workstrea
 export const WORKSTREAM_WORDS: Record<WorkstreamState, string> = {
   needs: "Needs you",
   working: "Working",
-  done: "Done",
+  done: "Verified complete",
+  reported: "Reported complete, not checked",
+  failed: "Verification failed",
   later: "Put off",
 };
 
@@ -49,6 +52,8 @@ export function workstreamMeta(
       : "put away";
   const since = c.stateAt ?? c.at;
   if (state === "needs") return `waiting ${elapsed(since, now)}`;
+  if (state === "failed") return `verification failed ${relativeTime(since, now)}`;
+  if (state === "reported") return `reported ${relativeTime(since, now)}`;
   if (state === "done") return `finished ${relativeTime(since, now)}`;
   return isStuck(c, now) ? `no word for ${elapsed(c.at, now)}` : `for ${elapsed(since, now)}`;
 }

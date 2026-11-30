@@ -49,6 +49,7 @@ import {
   liveDecisionKeys,
 } from "./briefGroups.logic";
 import { showAldoDecisionKey } from "./show";
+import { sameTarget } from "./home.logic";
 import { WORKSTREAM_WORDS, type WorkstreamState } from "./workstream.logic";
 import type { AldoChoice } from "./decide";
 import type { AldoDecision } from "./decisions.logic";
@@ -320,6 +321,11 @@ function BriefGroups(props: {
                     item={item}
                     written={group.state}
                     state={briefItemState(item, group.state, home, decisions, now)}
+                    verified={Boolean(
+                      item.thread &&
+                      home?.conversations.find((c) => sameTarget(c.thread, item.thread!))?.progress
+                        ?.verification === "verified",
+                    )}
                     now={now}
                   />
                 </li>
@@ -337,6 +343,7 @@ function BriefLine(props: {
   readonly item: AldoBriefGroupItem;
   readonly written: WorkstreamState;
   readonly state: WorkstreamState;
+  readonly verified?: boolean;
   readonly now: number;
 }) {
   const { item, state } = props;
@@ -344,8 +351,18 @@ function BriefLine(props: {
   const settled = state === "done" && props.written === "needs";
   // What's changed since it was written leads (it's what's news); why it matters and when it's back follow
   // its line, whose own full stop goes before a "·".
-  const lead = state !== props.written ? note : null;
-  const more = [item.why, lead ? null : note].filter((part): part is string => Boolean(part));
+  const verificationTag =
+    state === "failed"
+      ? { label: "Verification failed", tone: "text-destructive-foreground" }
+      : state === "reported"
+        ? { label: "Reported, not checked", tone: "text-muted-foreground" }
+        : state === "done" && props.verified
+          ? { label: "Verified", tone: "text-success-foreground" }
+          : null;
+  const lead = !verificationTag && state !== props.written ? note : null;
+  const more = [item.why, lead || verificationTag ? null : note].filter((part): part is string =>
+    Boolean(part),
+  );
   const line = [
     ...(lead ? [lead.charAt(0).toUpperCase() + lead.slice(1)] : []),
     more.length > 0 ? item.text.replace(/\.$/, "") : item.text,
@@ -357,14 +374,23 @@ function BriefLine(props: {
         <WorkstreamGlyph state={state} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span
-          className={cn(
-            "truncate font-medium text-[14px] leading-5",
-            settled && "text-muted-foreground",
-          )}
-        >
-          <span className="sr-only">{WORKSTREAM_WORDS[state]}: </span>
-          {item.workstream}
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span
+            className={cn(
+              "min-w-0 truncate font-medium text-[14px] leading-5",
+              settled && "text-muted-foreground",
+            )}
+          >
+            <span className="sr-only">{WORKSTREAM_WORDS[state]}: </span>
+            {item.workstream}
+          </span>
+          {verificationTag ? (
+            <span
+              className={cn("shrink-0 text-[12px] font-medium leading-4", verificationTag.tone)}
+            >
+              {verificationTag.label}
+            </span>
+          ) : null}
         </span>
         <span className="line-clamp-2 text-[13px] text-muted-foreground leading-[18px]">
           {line}

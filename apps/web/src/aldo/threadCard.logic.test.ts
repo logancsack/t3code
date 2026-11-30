@@ -288,3 +288,63 @@ it("shows a Gemini quota pause on Home without a Retry or a needs-you card", () 
   expect(needsYouKind(c)).toBeNull();
   expect(boardFor([c], now)).toMatchObject({ needsYou: [], working: [], waiting: [c] });
 });
+
+it("distinguishes verified, reported-unverified, and verification-failed completions honestly", () => {
+  const verified = conversation({
+    state: "done",
+    progress: {
+      execution: "replied",
+      verdict: "finished",
+      verification: "verified",
+      next: { owner: "none", kind: "none" },
+      label: "Verified complete",
+      detail: "Independent checks verified every completion criterion.",
+    },
+  });
+  expect(threadCardOf(homeWith(), verified, now)).toMatchObject({
+    tone: "quiet",
+    dot: "done",
+    status: "Verified complete",
+    action: null,
+  });
+
+  const unverified = conversation({
+    state: "done",
+    progress: {
+      execution: "replied",
+      verdict: "finished",
+      verification: "unverified",
+      next: { owner: "none", kind: "none" },
+      label: "Reported complete",
+      detail: "Not yet independently verified.",
+    },
+  });
+  expect(threadCardOf(homeWith(), unverified, now)).toMatchObject({
+    tone: "quiet",
+    dot: "quiet",
+    status: "Reported complete",
+    action: null,
+  });
+
+  const failed = conversation({
+    state: "done",
+    progress: {
+      execution: "replied",
+      verdict: "finished",
+      verification: "failed",
+      next: { owner: "none", kind: "none" },
+      label: "Verification failed",
+      detail: "Independent checks disagreed with the reported completion evidence.",
+    },
+  });
+  expect(threadCardOf(homeWith(), failed, now)).toMatchObject({
+    tone: "problem",
+    dot: "problem",
+    status: "Verification failed",
+    action: "continue",
+  });
+  expect(boardFor([verified, unverified, failed], now)).toMatchObject({
+    unfinished: [failed],
+    done: [verified, unverified],
+  });
+});

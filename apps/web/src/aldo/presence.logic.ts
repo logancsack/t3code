@@ -95,7 +95,7 @@ export interface AldoPresenceBoard {
   readonly coming: PresenceSection;
 }
 
-type MoveKind = "failed" | "merged" | "green" | "finished" | "replied";
+type MoveKind = "failed" | "check-failed" | "merged" | "green" | "finished" | "replied";
 interface Move {
   readonly at: string;
   readonly text: string;
@@ -137,15 +137,32 @@ function movedRows(home: AldoHome, now: number, seenAt: number | null) {
       .filter((pr) => sameTarget(pr.thread, c.thread))
       .flatMap((pr) => pullRequestMove(pr) ?? []);
     const reported = c.result?.state === "finished";
+    const verification = c.progress?.verification;
     moves.push({
       at: c.stateAt ?? c.at,
       text:
-        c.progress?.label && !/^(?:Reported complete|Reply received)$/i.test(c.progress.label)
-          ? c.progress.label
-          : reported
-            ? "Done"
-            : "Updated",
-      kind: reported ? "finished" : "replied",
+        verification === "failed"
+          ? (c.progress?.label ?? "Verification failed")
+          : verification === "verified"
+            ? (c.progress?.label ?? "Verified complete")
+            : verification === "unverified"
+              ? "Reported complete (not checked)"
+              : c.progress?.label &&
+                  !/^(?:Reported complete|Reply received)$/i.test(c.progress.label)
+                ? c.progress.label
+                : reported
+                  ? "Done"
+                  : "Updated",
+      kind:
+        verification === "failed"
+          ? "check-failed"
+          : verification === "verified"
+            ? "finished"
+            : verification === "unverified"
+              ? "replied"
+              : reported
+                ? "finished"
+                : "replied",
     });
     // The latest wins; at the same time a pull request's word is the more telling.
     const move = moves.reduce((a, b) => (Date.parse(b.at) > Date.parse(a.at) ? b : a));
@@ -211,12 +228,18 @@ export function presenceBoard(
     key: `moved:${c.ref}:${move.at}`,
     title: c.title,
     detail: `${move.text} · ${relativeTime(move.at, now)}`,
-    tone: move.kind === "failed" ? "bad" : move.kind === "replied" ? "quiet" : "good",
+    tone:
+      move.kind === "failed" || move.kind === "check-failed"
+        ? "bad"
+        : move.kind === "replied"
+          ? "quiet"
+          : "good",
     target: c.thread,
   }));
   const movedWords = (
     [
       ["failed", "deploy failed"],
+      ["check-failed", "verification failed"],
       ["merged", "merged"],
       ["green", "checks passed"],
       ["finished", "done"],
@@ -232,14 +255,14 @@ export function presenceBoard(
     key: `unfinished:${c.ref}`,
     title: c.title,
     detail:
-      c.progress?.execution === "failed"
+      c.progress?.execution === "failed" || c.progress?.verification === "failed"
         ? c.progress.detail
         : (c.result?.doneWhen.find((line) => !line.met && line.evidence.trim())?.evidence ??
           (c.summary && !/agent reports|task is unfinished/i.test(c.summary)
             ? c.summary
             : "The last attempt left work incomplete. Continue to try again.")),
     retry: c,
-    tone: "quiet",
+    tone: c.progress?.verification === "failed" ? "bad" : "quiet",
     target: c.thread,
   }));
   const live = tasks.working;

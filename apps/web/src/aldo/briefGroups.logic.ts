@@ -69,7 +69,22 @@ export function briefItemState(
   const conversation = thread
     ? home.conversations.find((c) => sameTarget(c.thread, thread))
     : undefined;
-  const live = conversation ? workstreamState(conversation, now) : null;
+  // Auto-settled finished threads in "Good to know" keep their honest completion/verification state
+  // rather than flipping to "Put off" with a clock icon.
+  const settledDone =
+    written === "done" &&
+    conversation?.state === "done" &&
+    conversation.settled === true &&
+    !(conversation.snoozedUntil && Date.parse(conversation.snoozedUntil) > now);
+  const live = settledDone
+    ? conversation.progress?.verification === "failed"
+      ? "failed"
+      : conversation.progress?.verification === "unverified"
+        ? "reported"
+        : "done"
+    : conversation
+      ? workstreamState(conversation, now)
+      : null;
   if (item.key !== undefined) return live === null || live === "needs" ? "done" : live;
   return live ?? written;
 }
@@ -83,6 +98,8 @@ export function briefItemNote(
 ): string | null {
   if (state === "later" && item.until && Date.parse(item.until) > now)
     return `back ${dueIn(item.until, now)}`;
+  if (state === "failed") return "verification failed";
+  if (state === "reported") return "reported complete, not checked";
   if (state === written) return null;
   if (state === "done") return "done";
   if (state === "working") return "working on it";

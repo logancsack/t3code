@@ -82,6 +82,24 @@ describe("workstreamState", () => {
       workstreamState(conversation({ state: "waiting", snoozedUntil: ahead(60), pending }), NOW),
     ).toBe("needs");
   });
+
+  it("distinguishes verified, reported-unverified, and verification-failed done threads", () => {
+    const mk = (verification: "verified" | "unverified" | "failed") =>
+      conversation({
+        state: "done",
+        progress: {
+          execution: "replied",
+          verdict: "finished",
+          verification,
+          next: { owner: "none", kind: "none" },
+          label: verification,
+          detail: verification,
+        },
+      });
+    expect(workstreamState(mk("verified"), NOW)).toBe("done");
+    expect(workstreamState(mk("unverified"), NOW)).toBe("reported");
+    expect(workstreamState(mk("failed"), NOW)).toBe("failed");
+  });
 });
 
 describe("workstreamMeta", () => {

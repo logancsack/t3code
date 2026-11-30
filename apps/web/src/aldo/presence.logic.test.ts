@@ -593,3 +593,58 @@ it("counts only current turns, with the same threads in the header and drop-down
     }).text,
   ).toBe("1 needs you · 1 working");
 });
+
+it("keeps verified, reported-unverified, and verification-failed moves visually distinct", () => {
+  const verified = conversation({
+    ref: "v",
+    title: "Reconcile invoices",
+    state: "done",
+    at: ago(5),
+    progress: {
+      execution: "replied",
+      verdict: "finished",
+      verification: "verified",
+      next: { owner: "none", kind: "none" },
+      label: "Verified complete",
+      detail: "Checked",
+    },
+  });
+  const unverified = conversation({
+    ref: "u",
+    title: "Draft notes",
+    state: "done",
+    at: ago(10),
+    progress: {
+      execution: "replied",
+      verdict: "finished",
+      verification: "unverified",
+      next: { owner: "none", kind: "none" },
+      label: "Reported complete",
+      detail: "Not checked",
+    },
+  });
+  const failed = conversation({
+    ref: "f",
+    title: "Publish CSV",
+    state: "done",
+    at: ago(15),
+    progress: {
+      execution: "replied",
+      verdict: "finished",
+      verification: "failed",
+      next: { owner: "none", kind: "none" },
+      label: "Verification failed",
+      detail: "Disagreed",
+    },
+  });
+  const b = board(home({ conversations: [verified, unverified, failed] }));
+  expect(b.moved.rows.map((r) => [r.title, r.tone, r.detail])).toEqual([
+    ["Reconcile invoices", "good", "Verified complete · 5 min ago"],
+    ["Draft notes", "quiet", "Reported complete (not checked) · 10 min ago"],
+    ["Publish CSV", "bad", "Verification failed · 15 min ago"],
+  ]);
+  expect(b.moved.preview).toBe("1 verification failed · 1 done · 1 updated");
+  expect(b.unfinished.rows.map((r) => [r.title, r.tone, r.detail])).toEqual([
+    ["Publish CSV", "bad", "Disagreed"],
+  ]);
+});
