@@ -661,6 +661,26 @@ export interface AldoMemoryItem {
   readonly updatedAt: string;
 }
 
+export type AldoLessonKind = "worked" | "failed" | "pitfall" | "setting" | "cost";
+
+export interface AldoTaskLesson {
+  readonly id: string;
+  readonly taskTypes: ReadonlyArray<string>;
+  readonly topicKey: string;
+  readonly title: string;
+  readonly lesson: string;
+  readonly kind: AldoLessonKind;
+  readonly verified: boolean;
+  readonly evidenceRef: string | null;
+  readonly sourceThreadId: string | null;
+  readonly repo: string | null;
+  readonly confidence: number;
+  readonly usedCount: number;
+  readonly lastUsedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export const aldoMemory = {
   list: async () => {
     const { items } = await api<{ items?: AldoMemoryItem[] }>("/api/assistant/memory");
@@ -688,5 +708,24 @@ export const aldoMemory = {
       await api<{ items: AldoMemoryItem[] }>(`/api/assistant/memory?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
       })
+    ).items,
+};
+
+export const aldoLessons = {
+  list: async () => {
+    const { items } = await api<{ items?: AldoTaskLesson[] }>("/api/assistant/lessons");
+    // An older Aldo answers with the web client's page: it has no lessons endpoint yet.
+    if (!Array.isArray(items))
+      throw new AldoApiError(404, "This Aldo server doesn't have task lessons yet.");
+    return items;
+  },
+  remove: async (id: string) =>
+    (
+      await api<{ items: AldoTaskLesson[] }>(
+        `/api/assistant/lessons?id=${encodeURIComponent(id)}`,
+        {
+          method: "DELETE",
+        },
+      )
     ).items,
 };

@@ -264,6 +264,16 @@ export class OrchestratorProjectionError extends Schema.TaggedError<Orchestrator
 
 const isOrchestratorProjectionError = Schema.is(OrchestratorProjectionError);
 
+interface PendingFreshContextConsumption {
+  readonly threadId: ThreadId;
+  readonly rev: number;
+}
+const PendingFreshContextConsumptions = Context.Reference<
+  Array<PendingFreshContextConsumption> | undefined
+>("t3/orchestration-v2/Orchestrator/PendingFreshContextConsumptions", {
+  defaultValue: () => undefined,
+});
+
 export class OrchestratorDomainEventStreamError extends Schema.TaggedError<OrchestratorDomainEventStreamError>()(
   "OrchestratorDomainEventStreamError",
   {
@@ -7475,17 +7485,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       dispatchMode = { type: "start_immediately" };
     }
-    const managedFreshContext =
+    const pendingManagedFresh =
       turnInstructions !== undefined &&
       command.scheduledTaskId === undefined &&
       !isNativeMaintenanceCommand(command) &&
       (dispatchMode.type === "start_immediately" || command.freshContext === true)
-        ? yield* turnInstructions.consumeFreshContext({
+        ? yield* turnInstructions.pendingFreshContext({
             threadId: command.threadId,
             alreadyFresh: command.freshContext === true,
             userText: command.text,
           })
-        : false;
+        : null;
+    const managedFreshContext = pendingManagedFresh?.freshContext === true;
     const freshContext = command.freshContext === true || managedFreshContext;
     if (
       freshContext &&
@@ -8129,6 +8140,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
         ...(notification === undefined ? {} : { notification }),
       };
+      if (pendingManagedFresh !== null) {
+        const consumptions = yield* PendingFreshContextConsumptions;
+        consumptions?.push({ threadId: command.threadId, rev: pendingManagedFresh.rev });
+      }
       const emitEvent = emit(events, command);
       if (targetProviderThread === undefined) {
         yield* emitEvent({
@@ -8553,6 +8568,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
         ...(notification === undefined ? {} : { notification }),
       };
+      if (pendingManagedFresh !== null) {
+        const consumptions = yield* PendingFreshContextConsumptions;
+        consumptions?.push({ threadId: command.threadId, rev: pendingManagedFresh.rev });
+      }
       const turnItem: OrchestrationV2TurnItem = {
         createdBy: command.createdBy,
         creationSource: command.creationSource,
@@ -16124,7 +16143,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
+    const consumedFreshContexts: Array<PendingFreshContextConsumption> = [];
     const plan = yield* dispatchOnce(command, sideChatIds).pipe(
+      Effect.provideService(PendingFreshContextConsumptions, consumedFreshContexts),
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
       Effect.filterOrFail(
         (planned) =>
@@ -16275,6 +16296,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(plan.updateDelegatedCompletionOnlyRunId === undefined
           ? {}
           : { updateDelegatedCompletionOnlyRunId: plan.updateDelegatedCompletionOnlyRunId }),
+        ...(consumedFreshContexts.length === 0 || turnInstructions === undefined
+          ? {}
+          : {
+              onCommit: Effect.forEach(
+                consumedFreshContexts,
+                (entry) => turnInstructions.markFreshContextConsumed(entry),
+                { discard: true },
+              ),
+            }),
       })
       .pipe(
         Effect.mapError(

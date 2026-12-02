@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 
 import * as ServerConfig from "../config.ts";
 import { ensureAldoSchema } from "./AldoSchema.ts";
@@ -104,6 +105,17 @@ export class TurnInstructions extends Context.Service<
     readonly supplied: (
       runIds: ReadonlyArray<string>,
     ) => Effect.Effect<ReadonlyMap<string, SuppliedTurnInstructions>>;
+    /** Checks for an unconsumed freshContext rotation revision without mutating state. */
+    readonly pendingFreshContext: (input: {
+      readonly threadId: ThreadId;
+      readonly alreadyFresh?: boolean;
+      readonly userText?: string;
+    }) => Effect.Effect<{ readonly rev: number; readonly freshContext: boolean } | null>;
+    /** Persists a consumed freshContext rotation revision (run inside the command commit transaction). */
+    readonly markFreshContextConsumed: (input: {
+      readonly threadId: ThreadId;
+      readonly rev: number;
+    }) => Effect.Effect<void, SqlError.SqlError>;
     /** Consumes a one-shot freshContext rotation revision from the per-thread instructions file. */
     readonly consumeFreshContext: (input: {
       readonly threadId: ThreadId;
@@ -116,6 +128,8 @@ export class TurnInstructions extends Context.Service<
 const none: TurnInstructions["Service"] = {
   supply: Fn.constant(Effect.succeed("")),
   supplied: Fn.constant(Effect.succeed(new Map())),
+  pendingFreshContext: Fn.constant(Effect.succeed(null)),
+  markFreshContextConsumed: Fn.constant(Effect.void),
   consumeFreshContext: Fn.constant(Effect.succeed(false)),
 };
 
@@ -185,15 +199,15 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => ""),
   );
 
-  const consumeFreshContext = Effect.fn("TurnInstructions.consumeFreshContext")(
+  const pendingFreshContext = Effect.fn("TurnInstructions.pendingFreshContext")(
     function* (input: {
       readonly threadId: ThreadId;
       readonly alreadyFresh?: boolean;
       readonly userText?: string;
     }) {
-      if (input.userText && isSlashCommand(input.userText)) return false;
+      if (input.userText && isSlashCommand(input.userText)) return null;
       const rawThread = yield* readThreadFile(input.threadId);
-      if (rawThread === null) return false;
+      if (rawThread === null) return null;
       const userLen = input.userText?.length ?? 0;
       const rawGlobal = yield* fileSystem
         .readFileString(file)
@@ -202,17 +216,36 @@ export const make = Effect.gen(function* () {
       const usedLen = userLen + (globalInstr ? 2 + globalInstr.text.length : 0);
       const threadInstr = parseThreadTurnInstructions(rawThread, usedLen);
       const rev = threadInstr?.freshContext?.rev;
-      if (rev === undefined || rev < 1) return false;
+      if (rev === undefined || rev < 1) return null;
       const existing = yield* sql<{ readonly rev: number }>`
         SELECT rev FROM aldo_consumed_fresh_context WHERE thread_id = ${input.threadId}
       `;
-      if ((existing[0]?.rev ?? 0) >= rev) return false;
+      if ((existing[0]?.rev ?? 0) >= rev) return null;
+      return { rev, freshContext: input.alreadyFresh !== true };
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
+  const markFreshContextConsumed = Effect.fn("TurnInstructions.markFreshContextConsumed")(
+    function* (input: { readonly threadId: ThreadId; readonly rev: number }) {
       yield* sql`
         INSERT INTO aldo_consumed_fresh_context (thread_id, rev)
-        VALUES (${input.threadId}, ${rev})
+        VALUES (${input.threadId}, ${input.rev})
         ON CONFLICT (thread_id) DO UPDATE SET rev = MAX(aldo_consumed_fresh_context.rev, excluded.rev)
       `;
-      return input.alreadyFresh !== true;
+    },
+  );
+
+  const consumeFreshContext = Effect.fn("TurnInstructions.consumeFreshContext")(
+    function* (input: {
+      readonly threadId: ThreadId;
+      readonly alreadyFresh?: boolean;
+      readonly userText?: string;
+    }) {
+      const pending = yield* pendingFreshContext(input);
+      if (pending === null) return false;
+      yield* markFreshContextConsumed({ threadId: input.threadId, rev: pending.rev });
+      return pending.freshContext;
     },
     Effect.orElseSucceed(() => false),
   );
@@ -235,7 +268,13 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => new Map<string, SuppliedTurnInstructions>()),
   );
 
-  return TurnInstructions.of({ supply, supplied, consumeFreshContext });
+  return TurnInstructions.of({
+    supply,
+    supplied,
+    pendingFreshContext,
+    markFreshContextConsumed,
+    consumeFreshContext,
+  });
 });
 
 export const layer = Layer.effect(TurnInstructions, make.pipe(Effect.orDie));
