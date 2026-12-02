@@ -14,6 +14,8 @@ vi.mock("../state/presentation", () => ({
   environmentPresentations: { presentationsAtom: "presentations" },
 }));
 
+const ME = "a".repeat(32);
+
 /** This browser's other tabs, as the page's channel sees them: what it posted, and a way to send it theirs. */
 class OtherTabs {
   static channels: OtherTabs[] = [];
@@ -29,7 +31,8 @@ class OtherTabs {
     this.posted.push(structuredClone(data));
   }
   send(data: unknown): void {
-    for (const listener of this.listeners) listener({ data });
+    const message = data && typeof data === "object" ? { who: ME, ...data } : data;
+    for (const listener of this.listeners) listener({ data: message });
   }
   close(): void {}
 }
@@ -54,7 +57,7 @@ const machine = (environmentId: string, label = "Thread") => ({
 const directory = Effect.gen(function* () {
   vi.useFakeTimers();
   vi.stubEnv("VITE_ALDO_CLOUD", "1");
-  const page = { visibilityState: "visible" };
+  const page = { visibilityState: "visible", cookie: `aldo-who=${ME}` };
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", { setTimeout, clearTimeout });
   vi.stubGlobal("BroadcastChannel", OtherTabs);
@@ -82,8 +85,63 @@ it.live("shares each read with the other tabs, with when it began", () =>
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(tabs.name).toBe("aldo-directory");
     expect(tabs.posted).toEqual([
-      { startedAt: expect.any(Number), body: { environments: [machine("aldo-a")] } },
+      { who: ME, startedAt: expect.any(Number), body: { environments: [machine("aldo-a")] } },
     ]);
+  }),
+);
+
+it.live(
+  "ignores shared reads from another account, or an older tab without an account identity",
+  () =>
+    Effect.gen(function* () {
+      const { api, tabs, emissions } = yield* directory;
+      const before = emissions.length;
+      yield* wait(1_000);
+      for (const who of ["b".repeat(32), undefined, null, ""]) {
+        tabs.send({
+          who,
+          startedAt: now(),
+          body: { environments: [machine("aldo-private-other")] },
+        });
+      }
+      yield* wait(250);
+      expect(api.getAldoEnvironments()?.map((entry) => entry.environmentId)).toEqual(["aldo-a"]);
+      expect(emissions.length).toBe(before);
+      tabs.send({ who: ME, startedAt: now(), body: { environments: [machine("aldo-mine")] } });
+      yield* wait(250);
+      expect(api.getAldoEnvironments()?.map((entry) => entry.environmentId)).toEqual(["aldo-mine"]);
+    }),
+);
+
+it.live("checks the current account when a late shared read arrives after sign-in changes", () =>
+  Effect.gen(function* () {
+    const { api, page, tabs } = yield* directory;
+    yield* wait(1_000);
+    page.cookie = `aldo-who=${"b".repeat(32)}`;
+    tabs.send({ who: ME, startedAt: now(), body: { environments: [machine("aldo-late-old")] } });
+    expect(api.getAldoEnvironments()?.map((entry) => entry.environmentId)).toEqual(["aldo-a"]);
+    tabs.send({
+      who: "b".repeat(32),
+      startedAt: now(),
+      body: { environments: [machine("aldo-current")] },
+    });
+    expect(api.getAldoEnvironments()?.map((entry) => entry.environmentId)).toEqual([
+      "aldo-current",
+    ]);
+  }),
+);
+
+it.live("keeps cookie-less own reads working without sharing private directory answers", () =>
+  Effect.gen(function* () {
+    const { api, page, tabs, fetch } = yield* directory;
+    page.cookie = "";
+    tabs.posted.length = 0;
+    api.requestAldoDirectoryRefresh();
+    yield* wait(250);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(tabs.posted).toEqual([]);
+    tabs.send({ startedAt: now(), body: { environments: [machine("aldo-shared")] } });
+    expect(api.getAldoEnvironments()?.map((entry) => entry.environmentId)).toEqual(["aldo-a"]);
   }),
 );
 
