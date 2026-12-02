@@ -19,6 +19,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { cachedEnvironmentHiddenThreadTagsAtom, serverEnvironment } from "./server";
 import { cachedEnvironmentSnapshotsAtom, environmentShell } from "./shell";
+import { isAldoCloud } from "../aldo/api";
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
@@ -32,7 +33,10 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
   threadFamilies.snapshotAtom,
 );
-export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
+export const environmentThreads = createEnvironmentThreadStateAtoms(
+  connectionAtomRuntime,
+  isAldoCloud ? { catalogValueAtom: environmentCatalog.catalogValueAtom } : undefined,
+);
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,
 );
