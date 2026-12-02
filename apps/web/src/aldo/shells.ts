@@ -94,7 +94,8 @@ function ownShellComing(environmentId: string): boolean {
 /** Copies these machines' shells from Aldo into the cache. Returns the thread ids Aldo sent. */
 async function download(environments: ReadonlyArray<AldoEnvironment>): Promise<Set<string>> {
   const shells = await fetchAldoShells(environments.map((environment) => environment.threadId));
-  await Promise.all(
+  let changed = false;
+  await Promise.allSettled(
     environments.map(async (environment) => {
       const environmentId = environment.environmentId;
       const shell = shells[environment.threadId] as { snapshotSequence?: unknown } | undefined;
@@ -107,6 +108,7 @@ async function download(environments: ReadonlyArray<AldoEnvironment>): Promise<S
         shell,
         serverConfig: null,
       });
+      changed = true;
       if (typeof shell.snapshotSequence === "number")
         known.set(environmentId, shell.snapshotSequence);
       // Already registered: its shell reloads from the cache. (One registering later reads it then.)
@@ -120,8 +122,8 @@ async function download(environments: ReadonlyArray<AldoEnvironment>): Promise<S
         appAtomRegistry.refresh(environmentShell.stateAtom(environmentId as EnvironmentId));
       }
     }),
-  ).catch(() => undefined);
-  appAtomRegistry.refresh(environmentShell.cachedStatesAtom);
+  );
+  if (changed) appAtomRegistry.refresh(environmentShell.cachedStatesAtom);
   return new Set(Object.keys(shells));
 }
 

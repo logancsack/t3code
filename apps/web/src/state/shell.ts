@@ -83,11 +83,10 @@ export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
   if (Option.isNone(catalog)) {
     return false;
   }
-  if (
-    catalog.value.dormantEnvironmentIds?.size &&
-    !AsyncResult.isSuccess(get(environmentShell.cachedStatesAtom))
-  )
-    return false;
+  if (catalog.value.dormantEnvironmentIds?.size) {
+    const cached = get(environmentShell.cachedStatesAtom);
+    if (!AsyncResult.isSuccess(cached) || cached.waiting) return false;
+  }
   for (const environmentId of enabledEnvironmentIds(catalog.value)) {
     if (catalog.value.dormantEnvironmentIds?.has(environmentId)) continue;
     if (Option.isSome(get(environmentShell.stateValueAtom(environmentId)).snapshot)) {
@@ -153,11 +152,10 @@ export function expectsPrimaryEnvironment(): boolean {
 export const allReachableShellsLiveAtom = Atom.make((get) => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   if (!catalogIsComplete(catalog, expectsPrimaryEnvironment())) return false;
-  if (
-    catalog.dormantEnvironmentIds?.size &&
-    !AsyncResult.isSuccess(get(environmentShell.cachedStatesAtom))
-  )
-    return false;
+  if (catalog.dormantEnvironmentIds?.size) {
+    const cached = get(environmentShell.cachedStatesAtom);
+    if (!AsyncResult.isSuccess(cached) || cached.waiting) return false;
+  }
   for (const environmentId of enabledEnvironmentIds(catalog)) {
     if (catalog.dormantEnvironmentIds?.has(environmentId)) continue;
     const shell = get(environmentShell.stateValueAtom(environmentId));

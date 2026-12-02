@@ -184,7 +184,7 @@ it.each([undefined, "", "Server update required"])(
 );
 
 it("waits for the shared dormant cache before calling the fleet bootstrapped", () => {
-  for (const loaded of [false, true]) {
+  for (const cacheState of ["initial", "refreshing", "loaded"] as const) {
     const registry = AtomRegistry.make({
       initialValues: [
         [
@@ -196,14 +196,16 @@ it("waits for the shared dormant cache before calling the fleet bootstrapped", (
         ],
         [
           environmentShell.cachedStatesAtom,
-          loaded
-            ? AsyncResult.success(new Map([[REMOTE, shellState("cached")]]))
-            : AsyncResult.initial(),
+          cacheState === "initial"
+            ? AsyncResult.initial()
+            : AsyncResult.success(new Map([[REMOTE, shellState("cached")]]), {
+                waiting: cacheState === "refreshing",
+              }),
         ],
       ],
     });
     try {
-      expect(registry.get(allEnvironmentShellsBootstrappedAtom)).toBe(loaded);
+      expect(registry.get(allEnvironmentShellsBootstrappedAtom)).toBe(cacheState === "loaded");
     } finally {
       registry.dispose();
     }

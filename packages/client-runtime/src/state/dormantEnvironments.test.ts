@@ -6,6 +6,8 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
+import { PrimaryConnectionTarget } from "../connection/model.ts";
+import type { EnvironmentCatalogState } from "./connections.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { createEnvironmentShellAtoms, ShellSnapshotLoader } from "./shell.ts";
@@ -18,6 +20,25 @@ describe("dormant environment projections", () => {
     Effect.gen(function* () {
       const ids = Array.from({ length: 10 }, (_, index) => EnvironmentId.make(`sleeping-${index}`));
       const dormantIds = Atom.make<ReadonlySet<EnvironmentId>>(new Set(ids));
+      const catalog: EnvironmentCatalogState = {
+        isReady: true,
+        entries: new Map(
+          ids.map((environmentId) => [
+            environmentId,
+            {
+              target: new PrimaryConnectionTarget({
+                environmentId,
+                label: environmentId,
+                httpBaseUrl: "https://example.test",
+                wsBaseUrl: "wss://example.test",
+              }),
+              profile: Option.none(),
+              enabled: true,
+            },
+          ]),
+        ),
+      };
+      const catalogAtom = Atom.make(catalog);
       const followed: EnvironmentId[] = [];
       const followStream: EnvironmentRegistry.EnvironmentRegistry["Service"]["followStream"] = (
         environmentId,
@@ -26,17 +47,31 @@ describe("dormant environment projections", () => {
         return Stream.never;
       };
       let sequence = v2ShellSnapshot.snapshotSequence;
-      const config = {
+      let config = {
         providers: [],
         environment: { serverVersion: "test" },
       } as unknown as ServerConfig;
+      let projectTitle = v2ShellSnapshot.projects[0]!.title;
+      let threadTitle = v2ShellSnapshot.threads[0]!.title;
       const runtime = Atom.runtime(
         Layer.mergeAll(
           Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
             followStream,
           } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
           Layer.succeed(Persistence.EnvironmentCacheStore, {
-            loadShell: () => Effect.succeedSome({ ...v2ShellSnapshot, snapshotSequence: sequence }),
+            loadShell: () =>
+              Effect.succeedSome({
+                ...v2ShellSnapshot,
+                snapshotSequence: sequence,
+                projects: v2ShellSnapshot.projects.map((project) => ({
+                  ...project,
+                  title: projectTitle,
+                })),
+                threads: v2ShellSnapshot.threads.map((thread) => ({
+                  ...thread,
+                  title: threadTitle,
+                })),
+              }),
             loadServerConfig: () => Effect.succeedSome(config),
           } as unknown as Persistence.EnvironmentCacheStore["Service"]),
           Layer.succeed(ShellSnapshotLoader.ShellSnapshotLoader, {
@@ -46,10 +81,12 @@ describe("dormant environment projections", () => {
       );
       const shells = createEnvironmentShellAtoms(runtime, {
         dormantEnvironmentIdsAtom: dormantIds,
+        catalogValueAtom: catalogAtom,
       });
       const configs = createServerEnvironmentAtoms(runtime, {
-        initialConfigValueAtom: () => Atom.make<ServerConfig | null>(null),
+        initialConfigValueAtom: () => Atom.make<ServerConfig | null>(config),
         dormantEnvironmentIdsAtom: dormantIds,
+        catalogValueAtom: catalogAtom,
       });
       const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (atoms) =>
         Effect.sync(() => atoms.dispose()),
@@ -103,6 +140,92 @@ describe("dormant environment projections", () => {
       expect(loaded(ids[0]!).status).toBe("cached");
       expect(registry.get(configs.configValueAtom(ids[0]!))).toEqual(config);
       expect(loaded(ids[1]!).status).toBe("cached");
+
+      // The acquired machine persists newer rows/config before returning to sleep.
+      sequence += 1;
+      projectTitle = "Renamed project";
+      threadTitle = "Renamed thread";
+      config = { ...config, cwd: "/updated" };
+      const shellSequencesAfterSleep: number[] = [];
+      const configRootsAfterSleep: string[] = [];
+      const stopShell = registry.subscribe(shells.cachedStatesAtom, (result) => {
+        const snapshot = AsyncResult.isSuccess(result)
+          ? result.value.get(ids[0]!)?.snapshot
+          : undefined;
+        if (snapshot && Option.isSome(snapshot))
+          shellSequencesAfterSleep.push(snapshot.value.snapshotSequence);
+      });
+      const stopConfig = registry.subscribe(configs.cachedProjectionsAtom, (result) => {
+        const cwd = AsyncResult.isSuccess(result)
+          ? result.value.get(ids[0]!)?.config.cwd
+          : undefined;
+        if (cwd !== undefined) configRootsAfterSleep.push(cwd);
+      });
+      registry.set(dormantIds, new Set(ids));
+      const awaitPersisted = () =>
+        Effect.gen(function* () {
+          yield* AtomRegistry.toStream(registry, shells.cachedStatesAtom).pipe(
+            Stream.filter(
+              (result) =>
+                AsyncResult.isSuccess(result) &&
+                !result.waiting &&
+                Option.exists(
+                  result.value.get(ids[0]!)?.snapshot ?? Option.none(),
+                  (snapshot) => snapshot.snapshotSequence === sequence,
+                ),
+            ),
+            Stream.runHead,
+          );
+          yield* AtomRegistry.toStream(registry, configs.cachedProjectionsAtom).pipe(
+            Stream.filter(
+              (result) =>
+                AsyncResult.isSuccess(result) &&
+                !result.waiting &&
+                result.value.get(ids[0]!)?.config.cwd === config.cwd,
+            ),
+            Stream.runHead,
+          );
+        });
+      yield* awaitPersisted();
+      stopShell();
+      stopConfig();
+      expect(shellSequencesAfterSleep).not.toContain(sequence - 1);
+      expect(configRootsAfterSleep.every((cwd) => cwd === "/updated")).toBe(true);
+      expect(Option.getOrThrow(loaded(ids[0]!).snapshot).projects[0]?.title).toBe(projectTitle);
+      expect(Option.getOrThrow(loaded(ids[0]!).snapshot).threads[0]?.title).toBe(threadTitle);
+      expect(registry.get(configs.configValueAtom(ids[0]!))?.cwd).toBe("/updated");
+
+      for (const missing of ["removed", "disabled", "unsupported"] as const) {
+        const entries = new Map(catalog.entries);
+        if (missing === "removed") entries.delete(ids[0]!);
+        else if (missing === "disabled")
+          entries.set(ids[0]!, { ...entries.get(ids[0]!)!, enabled: false });
+        else
+          entries.set(ids[0]!, { ...entries.get(ids[0]!)!, unsupportedReason: "Update required" });
+        registry.set(catalogAtom, { ...catalog, entries });
+        expect(Option.isNone(loaded(ids[0]!).snapshot)).toBe(true);
+        expect(registry.get(configs.configValueAtom(ids[0]!))).toBeNull();
+        yield* AtomRegistry.toStream(registry, shells.cachedStatesAtom).pipe(
+          Stream.filter(
+            (result) =>
+              AsyncResult.isSuccess(result) && !result.waiting && !result.value.has(ids[0]!),
+          ),
+          Stream.runHead,
+        );
+        yield* AtomRegistry.toStream(registry, configs.cachedProjectionsAtom).pipe(
+          Stream.filter(
+            (result) =>
+              AsyncResult.isSuccess(result) && !result.waiting && !result.value.has(ids[0]!),
+          ),
+          Stream.runHead,
+        );
+        sequence += 1;
+        config = { ...config, cwd: `/restored-${missing}` };
+        registry.set(catalogAtom, catalog);
+        yield* awaitPersisted();
+        expect(Option.getOrThrow(loaded(ids[0]!).snapshot).snapshotSequence).toBe(sequence);
+        expect(registry.get(configs.configValueAtom(ids[0]!))?.cwd).toBe(config.cwd);
+      }
     }).pipe(Effect.scoped),
   );
 });

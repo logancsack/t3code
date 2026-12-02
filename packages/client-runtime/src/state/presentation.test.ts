@@ -199,7 +199,10 @@ it("presents dormant cached config without reading its detailed config atom", ()
   try {
     expect(registry.get(full.presentationsAtom).get(FIRST)?.serverConfig?.cwd).toBe("/cached");
     expect(detailedReads).toBe(0);
-    registry.set(catalog, { ...registry.get(catalog), dormantEnvironmentIds: new Set() });
+    registry.set(catalog, {
+      ...registry.get(catalog),
+      dormantEnvironmentIds: new Set<EnvironmentId>(),
+    });
     expect(registry.get(full.presentationsAtom).get(FIRST)?.serverConfig?.cwd).toBe("/live");
     expect(detailedReads).toBe(1);
   } finally {

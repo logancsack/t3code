@@ -906,13 +906,30 @@ export function createEnvironmentShellAtoms<R, E>(
 ) {
   // One cache read projection for the fleet avoids a stream and its observers per sleeping host.
   let cachedStates: ReadonlyMap<EnvironmentId, EnvironmentShellState> = new Map();
+  let previousDormantIds: ReadonlySet<EnvironmentId> = new Set();
+  const pendingDormantLoads = new Set<EnvironmentId>();
   const loadCachedStatesAtom = runtime.atom((get) => {
-    if (options?.catalogValueAtom !== undefined) {
-      const catalog = get(options.catalogValueAtom);
-      if (catalog.isReady)
-        cachedStates = new Map([...cachedStates].filter(([id]) => catalog.entries.has(id)));
+    const catalog =
+      options?.catalogValueAtom === undefined ? undefined : get(options.catalogValueAtom);
+    const eligible = catalog?.isReady ? new Set(enabledEnvironmentIds(catalog)) : undefined;
+    if (eligible !== undefined)
+      cachedStates = new Map([...cachedStates].filter(([id]) => eligible.has(id)));
+    const ids =
+      options === undefined
+        ? []
+        : [...get(options.dormantEnvironmentIdsAtom)].filter(
+            (id) => eligible === undefined || eligible.has(id),
+          );
+    const nextDormantIds = new Set(ids);
+    for (const id of pendingDormantLoads)
+      if (!nextDormantIds.has(id)) pendingDormantLoads.delete(id);
+    const retained = new Map(cachedStates);
+    for (const id of ids) {
+      if (!previousDormantIds.has(id)) retained.delete(id);
+      if (!retained.has(id)) pendingDormantLoads.add(id);
     }
-    const ids = options === undefined ? [] : [...get(options.dormantEnvironmentIdsAtom)];
+    cachedStates = retained;
+    previousDormantIds = nextDormantIds;
     return Effect.forEach(
       ids,
       (environmentId) =>
@@ -934,12 +951,21 @@ export function createEnvironmentShellAtoms<R, E>(
         // A summary may be acquired before its point atom was ever read. Keep its cached
         // value available while that first detailed projection loads the same cache.
         cachedStates = new Map([...cachedStates, ...next]);
+        for (const id of next.keys()) pendingDormantLoads.delete(id);
         return next;
       }),
     );
   });
   const cachedStatesAtom = Atom.readable(
-    (get) => get(loadCachedStatesAtom),
+    (get) => {
+      const result = get(loadCachedStatesAtom);
+      return result.waiting && pendingDormantLoads.size > 0
+        ? AsyncResult.map(
+            result,
+            (states) => new Map([...states].filter(([id]) => !pendingDormantLoads.has(id))),
+          )
+        : result;
+    },
     (refresh) => {
       cachedStates = new Map();
       refresh(loadCachedStatesAtom);
@@ -956,6 +982,15 @@ export function createEnvironmentShellAtoms<R, E>(
       ? liveStateAtom(environmentId)
       : Atom.readable(
           (get) => {
+            if (options.catalogValueAtom !== undefined) {
+              const entry = get(options.catalogValueAtom).entries.get(environmentId);
+              if (!entry?.enabled || entry.unsupportedReason !== undefined) {
+                const next = new Map(cachedStates);
+                next.delete(environmentId);
+                cachedStates = next;
+                return AsyncResult.success(EMPTY_SHELL_STATE);
+              }
+            }
             if (
               options !== undefined &&
               get(options.dormantEnvironmentIdsAtom).has(environmentId)

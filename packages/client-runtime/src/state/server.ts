@@ -72,7 +72,7 @@ import {
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-import type { EnvironmentCatalogState } from "./connections.ts";
+import { enabledEnvironmentIds, type EnvironmentCatalogState } from "./connections.ts";
 
 export type { ServerConfigProjection } from "./serverConfigProjection.ts";
 
@@ -953,18 +953,30 @@ export function createServerEnvironmentAtoms<R, E>(
     ),
   );
   let cachedProjections: ReadonlyMap<EnvironmentId, ServerConfigProjection | null> = new Map();
+  let previousDormantIds: ReadonlySet<EnvironmentId> = new Set();
+  const pendingDormantLoads = new Set<EnvironmentId>();
   const loadCachedProjectionsAtom = runtime.atom((get) => {
-    if (options.catalogValueAtom !== undefined) {
-      const catalog = get(options.catalogValueAtom);
-      if (catalog.isReady)
-        cachedProjections = new Map(
-          [...cachedProjections].filter(([id]) => catalog.entries.has(id)),
-        );
-    }
+    const catalog =
+      options.catalogValueAtom === undefined ? undefined : get(options.catalogValueAtom);
+    const eligible = catalog?.isReady ? new Set(enabledEnvironmentIds(catalog)) : undefined;
+    if (eligible !== undefined)
+      cachedProjections = new Map([...cachedProjections].filter(([id]) => eligible.has(id)));
     const ids =
       options.dormantEnvironmentIdsAtom === undefined
         ? []
-        : [...get(options.dormantEnvironmentIdsAtom)];
+        : [...get(options.dormantEnvironmentIdsAtom)].filter(
+            (id) => eligible === undefined || eligible.has(id),
+          );
+    const nextDormantIds = new Set(ids);
+    for (const id of pendingDormantLoads)
+      if (!nextDormantIds.has(id)) pendingDormantLoads.delete(id);
+    const retained = new Map(cachedProjections);
+    for (const id of ids) {
+      if (!previousDormantIds.has(id)) retained.delete(id);
+      if (!retained.has(id)) pendingDormantLoads.add(id);
+    }
+    cachedProjections = retained;
+    previousDormantIds = nextDormantIds;
     return Effect.forEach(
       ids,
       (environmentId) =>
@@ -978,12 +990,22 @@ export function createServerEnvironmentAtoms<R, E>(
       Effect.map((projections) => {
         const next = new Map(projections);
         cachedProjections = new Map([...cachedProjections, ...next]);
+        for (const id of next.keys()) pendingDormantLoads.delete(id);
         return next;
       }),
     );
   });
   const cachedProjectionsAtom = Atom.readable(
-    (get) => get(loadCachedProjectionsAtom),
+    (get) => {
+      const result = get(loadCachedProjectionsAtom);
+      return result.waiting && pendingDormantLoads.size > 0
+        ? AsyncResult.map(
+            result,
+            (projections) =>
+              new Map([...projections].filter(([id]) => !pendingDormantLoads.has(id))),
+          )
+        : result;
+    },
     (refresh) => {
       cachedProjections = new Map();
       refresh(loadCachedProjectionsAtom);
@@ -1018,6 +1040,15 @@ export function createServerEnvironmentAtoms<R, E>(
       ? liveConfigProjectionFamily(environmentId)
       : Atom.readable(
           (get) => {
+            if (options.catalogValueAtom !== undefined) {
+              const entry = get(options.catalogValueAtom).entries.get(environmentId);
+              if (!entry?.enabled || entry.unsupportedReason !== undefined) {
+                const next = new Map(cachedProjections);
+                next.delete(environmentId);
+                cachedProjections = next;
+                return AsyncResult.initial<ServerConfigProjection>();
+              }
+            }
             if (
               options.dormantEnvironmentIdsAtom !== undefined &&
               get(options.dormantEnvironmentIdsAtom).has(environmentId)
@@ -1065,6 +1096,10 @@ export function createServerEnvironmentAtoms<R, E>(
     }
     let previousProviders: ServerConfig["providers"] | undefined;
     return Atom.make((get): ServerConfig | null => {
+      if (options.catalogValueAtom !== undefined) {
+        const entry = get(options.catalogValueAtom).entries.get(environmentId);
+        if (!entry?.enabled || entry.unsupportedReason !== undefined) return null;
+      }
       const projection = AsyncResult.getOrElse(
         get(configProjection({ environmentId, input: {} })),
         () => null,

@@ -89,10 +89,10 @@ it("keeps dormant lists, filters and point reads complete without mounting detai
     expect(registry.get(threads.threadShellsAtom).map((thread) => thread.title)).toEqual([
       "Live title",
     ]);
-    registry.set(observed, new Set());
+    registry.set(observed, new Set<EnvironmentId>());
     expect(registry.get(threads.threadShellsAtom)).toHaveLength(2);
 
-    registry.set(catalogValueAtom, { ...catalog, dormantEnvironmentIds: new Set() });
+    registry.set(catalogValueAtom, { ...catalog, dormantEnvironmentIds: new Set<EnvironmentId>() });
     expect(registry.get(threads.threadShellsAtom).map((thread) => thread.title)).toEqual([
       "Live title",
     ]);
