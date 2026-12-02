@@ -13,9 +13,8 @@
 #
 # Paths map onto jobs by what they can break. The T3 server depends on
 # @t3tools/web only to bundle it, so web changes don't reach the server's
-# typecheck; the few server tests that import client code run with the test
-# job's, by what their imports reach. Shared config and dependencies run
-# everything.
+# typecheck. The server job runs tests whose imports reach client changes.
+# Shared config and dependency changes run everything.
 set -euo pipefail
 
 out=$1

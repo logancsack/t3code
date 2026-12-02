@@ -137,20 +137,13 @@ jobs:
             vp run --concurrency-limit 1 --filter 't3^...' --filter '!@t3tools/web' test "${changed[@]}" --maxWorkers=2
             # The web's own test script also runs its browser tests, which need a Chromium this job has none of.
             cd apps/web && vp test run --passWithNoTests --project unit "${changed[@]}" --maxWorkers=2
-      - run:
-          name: Server tests that import client code
-          # The server's projection tests import web, mobile and client-runtime
-          # code. When test-server has nothing in scope, those this change reaches run here.
-          command: |
-            if [ "$SCOPE_SERVER" = 1 ]; then echo "test-server runs the whole server suite."; exit 0; fi
-            vp run --filter t3 test --changed "$SCOPE_BASE"
 
   # apps/server sets `fileParallelism: false`, so its files run one at a time.
   test-server:
     executor: vm
     steps:
       - in-scope:
-          flags: SCOPE_SERVER
+          flags: SCOPE_SERVER SCOPE_TEST
       - setup
       - run:
           name: Install the Chromium the preview tests drive
@@ -158,7 +151,10 @@ jobs:
           command: vp exec playwright-core install --only-shell --with-deps chromium
       - run:
           name: Test
-          command: vp run --filter t3 test
+          # Client changes can reach server tests that need Chromium or IPv6 loopback.
+          command: |
+            if [ "$SCOPE_SERVER" = 1 ]; then exec vp run --filter t3 test; fi
+            vp run --filter t3 test --changed "$SCOPE_BASE"
 
   build:
     executor: node
