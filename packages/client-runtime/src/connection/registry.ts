@@ -286,7 +286,9 @@ export const make = Effect.gen(function* () {
   const serviceScopes = yield* SubscriptionRef.make<
     ReadonlyMap<EnvironmentId, EnvironmentServiceScope>
   >(new Map());
-  const platformEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(new Set());
+  // Ownership is checked under each environment lease. Mutate this private set in place so
+  // installing a directory does not copy the entire fleet once for every entry.
+  const platformEnvironmentIds = new Set<EnvironmentId>();
   const persistedEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(
     new Set(persistedRoutesByEnvironment.keys()),
   );
@@ -589,7 +591,7 @@ export const make = Effect.gen(function* () {
     route: ConnectionRoute,
   ) {
     const environmentId = route.target.environmentId;
-    if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) return;
+    if (platformEnvironmentIds.has(environmentId)) return;
     const saved = (yield* SubscriptionRef.get(entries)).get(environmentId);
     if (
       saved !== undefined &&
@@ -617,7 +619,7 @@ export const make = Effect.gen(function* () {
     return yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
-        if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+        if (platformEnvironmentIds.has(environmentId)) {
           return false;
         }
         if (options?.knownAddressOnly === true) {
@@ -665,7 +667,7 @@ export const make = Effect.gen(function* () {
   const userEntry = Effect.fn("EnvironmentRegistry.userEntry")(function* (
     environmentId: EnvironmentId,
   ) {
-    if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+    if (platformEnvironmentIds.has(environmentId)) {
       return yield* new PlatformEnvironmentRemovalError({ environmentId });
     }
     return yield* getEntry(environmentId);
@@ -714,11 +716,7 @@ export const make = Effect.gen(function* () {
             );
             if (Exit.isFailure(revoked)) return false;
           }
-          yield* Ref.update(platformEnvironmentIds, (current) => {
-            const next = new Set(current);
-            next.add(target.environmentId);
-            return next;
-          });
+          platformEnvironmentIds.add(target.environmentId);
 
           // Secondary desktop-local backends (e.g. a parallel WSL backend) live
           // on their own loopback origin, so they authenticate with a bearer
@@ -846,11 +844,7 @@ export const make = Effect.gen(function* () {
             Effect.exit,
           );
           if (Exit.isFailure(revoked)) return false;
-          yield* Ref.update(platformEnvironmentIds, (current) => {
-            const next = new Set(current);
-            next.delete(environmentId);
-            return next;
-          });
+          platformEnvironmentIds.delete(environmentId);
           yield* closeServiceScope(environmentId);
           yield* SubscriptionRef.update(entries, (current) => {
             const next = new Map(current);
@@ -895,7 +889,7 @@ export const make = Effect.gen(function* () {
     const desiredIds = new Set(
       platformRegistrations.map((registration) => registration.target.environmentId),
     );
-    const currentPlatformIds = yield* Ref.get(platformEnvironmentIds);
+    const currentPlatformIds = platformEnvironmentIds;
     const removed = yield* Effect.forEach(currentPlatformIds, (environmentId) =>
       desiredIds.has(environmentId)
         ? Effect.succeed(true)
@@ -963,7 +957,7 @@ export const make = Effect.gen(function* () {
   const removeLocked = Effect.fn("EnvironmentRegistry.removeLocked")(function* (
     environmentId: EnvironmentId,
   ) {
-    if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+    if (platformEnvironmentIds.has(environmentId)) {
       return yield* new PlatformEnvironmentRemovalError({
         environmentId,
       });
@@ -1037,7 +1031,7 @@ export const make = Effect.gen(function* () {
     return yield* withLeaseLock(
       input.environmentId,
       Effect.gen(function* () {
-        if ((yield* Ref.get(platformEnvironmentIds)).has(input.environmentId)) {
+        if (platformEnvironmentIds.has(input.environmentId)) {
           return Option.none<ConnectionCatalogEntry>();
         }
         const entry = (yield* SubscriptionRef.get(entries)).get(input.environmentId);
@@ -1181,7 +1175,7 @@ export const make = Effect.gen(function* () {
         if (entry.enabled === enabled && !retryUnsupported) {
           return;
         }
-        if (!(yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+        if (!platformEnvironmentIds.has(environmentId)) {
           yield* registrations.setEnabled(environmentId, enabled);
         }
         // A cached rejection can outlive a server update.

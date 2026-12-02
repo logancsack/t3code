@@ -25,6 +25,7 @@ import {
   seedMissingServerConfigs,
 } from "../connection/storage";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentCatalog } from "../connection/catalog";
 import { environmentPresentations } from "../state/presentation";
 import { serverEnvironment } from "../state/server";
 import { environmentShell } from "../state/shell";
@@ -109,11 +110,18 @@ async function download(environments: ReadonlyArray<AldoEnvironment>): Promise<S
       if (typeof shell.snapshotSequence === "number")
         known.set(environmentId, shell.snapshotSequence);
       // Already registered: its shell reloads from the cache. (One registering later reads it then.)
-      if (phaseOf(environmentId) !== undefined && !ownShellComing(environmentId)) {
+      if (
+        phaseOf(environmentId) !== undefined &&
+        !ownShellComing(environmentId) &&
+        !appAtomRegistry
+          .get(environmentCatalog.dormantEnvironmentIdsAtom)
+          .has(environmentId as EnvironmentId)
+      ) {
         appAtomRegistry.refresh(environmentShell.stateAtom(environmentId as EnvironmentId));
       }
     }),
   ).catch(() => undefined);
+  appAtomRegistry.refresh(environmentShell.cachedStatesAtom);
   return new Set(Object.keys(shells));
 }
 
@@ -200,9 +208,14 @@ async function seedModelsNow(environments: ReadonlyArray<AldoEnvironment>): Prom
   keepModelsChecked();
   // Already registered: its config reloads from the cache, all of them at once.
   Atom.batch(() => {
+    if (written.length > 0) appAtomRegistry.refresh(serverEnvironment.cachedProjectionsAtom);
     for (const environmentId of written) {
       const phase = phaseOf(environmentId);
-      if (phase !== undefined && !isLivePhase(phase)) {
+      if (
+        phase !== undefined &&
+        !isLivePhase(phase) &&
+        !appAtomRegistry.get(environmentCatalog.dormantEnvironmentIdsAtom).has(environmentId)
+      ) {
         appAtomRegistry.refresh(serverEnvironment.configProjection({ environmentId, input: {} }));
       }
     }

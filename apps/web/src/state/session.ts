@@ -11,10 +11,24 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentAtomList, environmentIdsKey } from "./environmentAtomList";
 
-export const environmentSession = createEnvironmentSessionAtoms(connectionAtomRuntime);
+const EMPTY_SESSION_RESULT = AsyncResult.initial<AuthSessionState>();
+const liveEnvironmentSession = createEnvironmentSessionAtoms(connectionAtomRuntime);
+export const environmentSession = {
+  ...liveEnvironmentSession,
+  sessionStateAtom: Atom.family((environmentId: EnvironmentId) =>
+    Atom.readable(
+      (get) =>
+        get(environmentCatalog.dormantEnvironmentIdsAtom).has(environmentId)
+          ? EMPTY_SESSION_RESULT
+          : get(liveEnvironmentSession.sessionStateAtom(environmentId)),
+      (refresh) => refresh(liveEnvironmentSession.sessionStateAtom(environmentId)),
+    ),
+  ),
+};
 export const environmentSessionStatesAtom = environmentAtomList(
   "web-environment-session-states",
   environmentSession.sessionStateAtom,

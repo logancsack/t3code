@@ -927,6 +927,7 @@ export function createServerEnvironmentAtoms<R, E>(
       environmentId: EnvironmentId,
     ) => Atom.Atom<ServerConfig | null>;
     readonly environmentThemes?: boolean;
+    readonly dormantEnvironmentIdsAtom?: Atom.Atom<ReadonlySet<EnvironmentId>>;
     readonly usageLimitSources?: boolean;
     readonly usageLimitsCommand?: boolean;
     readonly providerCatalogsOnDemand?: boolean;
@@ -948,7 +949,36 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:fetched-machine-catalogs:${environmentId}`),
     ),
   );
-  const configProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
+  let cachedProjections: ReadonlyMap<EnvironmentId, ServerConfigProjection | null> = new Map();
+  const loadCachedProjectionsAtom = runtime.atom((get) => {
+    const ids =
+      options.dormantEnvironmentIdsAtom === undefined
+        ? []
+        : [...get(options.dormantEnvironmentIdsAtom)];
+    return Effect.forEach(
+      ids,
+      (environmentId) =>
+        cachedProjections.has(environmentId)
+          ? Effect.succeed([environmentId, cachedProjections.get(environmentId)!] as const)
+          : loadCachedServerConfig(environmentId).pipe(
+              Effect.map((projection) => [environmentId, Option.getOrNull(projection)] as const),
+            ),
+      { concurrency: 8 },
+    ).pipe(
+      Effect.map((projections) => {
+        cachedProjections = new Map(projections);
+        return cachedProjections;
+      }),
+    );
+  });
+  const cachedProjectionsAtom = Atom.readable(
+    (get) => get(loadCachedProjectionsAtom),
+    (refresh) => {
+      cachedProjections = new Map();
+      refresh(loadCachedProjectionsAtom);
+    },
+  );
+  const liveConfigProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
     runtime
       .atom((get) =>
         serverConfigStateChanges(
@@ -971,6 +1001,32 @@ export function createServerEnvironmentAtoms<R, E>(
         Atom.setIdleTTL(5 * 60_000),
         Atom.withLabel(`environment-data:server:config-projection:${environmentId}`),
       ),
+  );
+  const configProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
+    options.dormantEnvironmentIdsAtom === undefined
+      ? liveConfigProjectionFamily(environmentId)
+      : Atom.readable(
+          (get) => {
+            if (
+              options.dormantEnvironmentIdsAtom !== undefined &&
+              get(options.dormantEnvironmentIdsAtom).has(environmentId)
+            ) {
+              const projections = AsyncResult.getOrElse(
+                get(cachedProjectionsAtom),
+                () => new Map<EnvironmentId, ServerConfigProjection | null>(),
+              );
+              const projection = projections.get(environmentId);
+              return projection == null
+                ? AsyncResult.initial<ServerConfigProjection>()
+                : AsyncResult.success(projection);
+            }
+            return get(liveConfigProjectionFamily(environmentId));
+          },
+          (refresh) => {
+            refresh(cachedProjectionsAtom);
+            refresh(liveConfigProjectionFamily(environmentId));
+          },
+        ),
   );
   const configProjection = (target: {
     readonly environmentId: EnvironmentId;
@@ -997,7 +1053,10 @@ export function createServerEnvironmentAtoms<R, E>(
       );
       const config = resolveServerConfigValue(
         projection,
-        get(options.initialConfigValueAtom(environmentId)),
+        options.dormantEnvironmentIdsAtom !== undefined &&
+          get(options.dormantEnvironmentIdsAtom).has(environmentId)
+          ? null
+          : get(options.initialConfigValueAtom(environmentId)),
       );
       if (config === null) return null;
       const merged = withFetchedWorkspaceSnapshots(
@@ -1640,6 +1699,7 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 5 * 60_000,
     }),
     configProjection,
+    cachedProjectionsAtom,
     welcome,
     legacyThreadMigration: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:legacy-thread-migration",

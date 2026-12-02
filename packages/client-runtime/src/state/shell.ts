@@ -894,11 +894,69 @@ export function createEnvironmentShellAtoms<R, E>(
     | R,
     E
   >,
+  options?: { readonly dormantEnvironmentIdsAtom: Atom.Atom<ReadonlySet<EnvironmentId>> },
 ) {
-  const stateAtom = Atom.family((environmentId: EnvironmentId) =>
+  // One cache read projection for the fleet avoids a stream and its observers per sleeping host.
+  let cachedStates: ReadonlyMap<EnvironmentId, EnvironmentShellState> = new Map();
+  const loadCachedStatesAtom = runtime.atom((get) => {
+    const ids = options === undefined ? [] : [...get(options.dormantEnvironmentIdsAtom)];
+    return Effect.forEach(
+      ids,
+      (environmentId) =>
+        cachedStates.has(environmentId)
+          ? Effect.succeed([environmentId, cachedStates.get(environmentId)!] as const)
+          : loadCachedShell(environmentId).pipe(
+              Effect.map((cached) => {
+                const snapshot = cachedShellRows(cached);
+                return [
+                  environmentId,
+                  { ...EMPTY_SHELL_STATE, snapshot, status: shellStatusForSnapshot(snapshot) },
+                ] as const;
+              }),
+            ),
+      { concurrency: 8 },
+    ).pipe(
+      Effect.map((states) => {
+        cachedStates = new Map(states);
+        return cachedStates;
+      }),
+    );
+  });
+  const cachedStatesAtom = Atom.readable(
+    (get) => get(loadCachedStatesAtom),
+    (refresh) => {
+      cachedStates = new Map();
+      refresh(loadCachedStatesAtom);
+    },
+  );
+  const liveStateAtom = Atom.family((environmentId: EnvironmentId) =>
     runtime.atom(shellStateChanges(environmentId), {
       initialValue: EMPTY_SHELL_STATE,
     }),
+  );
+
+  const stateAtom = Atom.family((environmentId: EnvironmentId) =>
+    options === undefined
+      ? liveStateAtom(environmentId)
+      : Atom.readable(
+          (get) => {
+            if (
+              options !== undefined &&
+              get(options.dormantEnvironmentIdsAtom).has(environmentId)
+            ) {
+              const cached = AsyncResult.getOrElse(
+                get(cachedStatesAtom),
+                () => new Map<EnvironmentId, EnvironmentShellState>(),
+              );
+              return AsyncResult.success(cached.get(environmentId) ?? EMPTY_SHELL_STATE);
+            }
+            return get(liveStateAtom(environmentId));
+          },
+          (refresh) => {
+            refresh(cachedStatesAtom);
+            refresh(liveStateAtom(environmentId));
+          },
+        ),
   );
 
   const stateValueAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -911,6 +969,7 @@ export function createEnvironmentShellAtoms<R, E>(
 
   return {
     stateAtom,
+    cachedStatesAtom,
     stateValueAtom,
     statusAtom,
     hasSnapshotAtom,
