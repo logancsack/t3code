@@ -9,7 +9,7 @@ vi.mock("./api", () => ({
   },
 }));
 vi.mock("./deferred", () => ({ warmDeferred: () => [mocks.warm] }));
-import { installAldoChunkPrefetch } from "./chunkPrefetch";
+import { installAldoChunkPrefetch, loadAldoOptionalCode } from "./chunkPrefetch";
 import type { AppRouter } from "../router";
 
 let resolved: () => void;
@@ -188,4 +188,22 @@ it("recognizes Home's open-thread button", async () => {
   await vi.advanceTimersByTimeAsync(0);
   await idle();
   expect(mocks.thread).toHaveBeenCalledOnce();
+});
+
+it("lets optional wording fail without reloading the current page", async () => {
+  sessionStorage.removeItem("aldo:reloaded-for-code");
+  let fail!: (error: Error) => void;
+  const pending = loadAldoOptionalCode(
+    () =>
+      new Promise<never>((_resolve, reject) => {
+        fail = reject;
+      }),
+  );
+  const failure = expect(pending).rejects.toThrow("Missing optional words");
+  const event = new Event("vite:preloadError", { cancelable: true });
+  window.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(sessionStorage.getItem("aldo:reloaded-for-code")).toBeNull();
+  fail(new Error("Missing optional words"));
+  await failure;
 });

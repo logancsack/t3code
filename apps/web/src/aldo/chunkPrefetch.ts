@@ -13,13 +13,15 @@ interface NetworkInformationLike {
 }
 
 let prefetching = false;
+let optionalImports = 0;
 let appRouter: AppRouter | null = null;
 const RELOADED_AT = "aldo:reloaded-for-code";
 const RELOAD_AGAIN_AFTER_MS = 60_000;
 const QUIET_MS = 1_500;
 
 function reloadForMissingCode(event: Event): void {
-  if ((prefetching && !appRouter?.state.isLoading) || !navigator.onLine) return;
+  if (((prefetching || optionalImports > 0) && !appRouter?.state.isLoading) || !navigator.onLine)
+    return;
   try {
     if (Date.now() - Number(sessionStorage.getItem(RELOADED_AT) ?? 0) < RELOAD_AGAIN_AFTER_MS)
       return;
@@ -29,6 +31,16 @@ function reloadForMissingCode(event: Event): void {
   }
   event.preventDefault();
   window.location.reload();
+}
+
+/** Optional wording can fail in place; a navigation still recovers missing release chunks. */
+export async function loadAldoOptionalCode<T>(load: () => Promise<T>): Promise<T> {
+  optionalImports++;
+  try {
+    return await load();
+  } finally {
+    optionalImports--;
+  }
 }
 
 export function installAldoChunkPrefetch(router: AppRouter): () => void {
