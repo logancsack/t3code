@@ -906,6 +906,7 @@ export function createEnvironmentShellAtoms<R, E>(
 ) {
   // One cache read projection for the fleet avoids a stream and its observers per sleeping host.
   let cachedStates: ReadonlyMap<EnvironmentId, EnvironmentShellState> = new Map();
+  let reloadCachedStates = false;
   let previousDormantIds: ReadonlySet<EnvironmentId> = new Set();
   const pendingDormantLoads = new Set<EnvironmentId>();
   const loadCachedStatesAtom = runtime.atom((get) => {
@@ -930,10 +931,11 @@ export function createEnvironmentShellAtoms<R, E>(
     }
     cachedStates = retained;
     previousDormantIds = nextDormantIds;
+    const reuseCached = !reloadCachedStates;
     return Effect.forEach(
       ids,
       (environmentId) =>
-        cachedStates.has(environmentId)
+        reuseCached && cachedStates.has(environmentId)
           ? Effect.succeed([environmentId, cachedStates.get(environmentId)!] as const)
           : loadCachedShell(environmentId).pipe(
               Effect.map((cached) => {
@@ -948,6 +950,7 @@ export function createEnvironmentShellAtoms<R, E>(
     ).pipe(
       Effect.map((states) => {
         const next = new Map(states);
+        reloadCachedStates = false;
         // A summary may be acquired before its point atom was ever read. Keep its cached
         // value available while that first detailed projection loads the same cache.
         cachedStates = new Map([...cachedStates, ...next]);
@@ -967,7 +970,8 @@ export function createEnvironmentShellAtoms<R, E>(
         : result;
     },
     (refresh) => {
-      cachedStates = new Map();
+      // Keep the displayed fleet until the replacement cache read completes.
+      reloadCachedStates = true;
       refresh(loadCachedStatesAtom);
     },
   );

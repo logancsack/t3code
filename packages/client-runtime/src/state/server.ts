@@ -953,6 +953,7 @@ export function createServerEnvironmentAtoms<R, E>(
     ),
   );
   let cachedProjections: ReadonlyMap<EnvironmentId, ServerConfigProjection | null> = new Map();
+  let reloadCachedProjections = false;
   let previousDormantIds: ReadonlySet<EnvironmentId> = new Set();
   const pendingDormantLoads = new Set<EnvironmentId>();
   const loadCachedProjectionsAtom = runtime.atom((get) => {
@@ -977,10 +978,11 @@ export function createServerEnvironmentAtoms<R, E>(
     }
     cachedProjections = retained;
     previousDormantIds = nextDormantIds;
+    const reuseCached = !reloadCachedProjections;
     return Effect.forEach(
       ids,
       (environmentId) =>
-        cachedProjections.has(environmentId)
+        reuseCached && cachedProjections.has(environmentId)
           ? Effect.succeed([environmentId, cachedProjections.get(environmentId)!] as const)
           : loadCachedServerConfig(environmentId).pipe(
               Effect.map((projection) => [environmentId, Option.getOrNull(projection)] as const),
@@ -989,6 +991,7 @@ export function createServerEnvironmentAtoms<R, E>(
     ).pipe(
       Effect.map((projections) => {
         const next = new Map(projections);
+        reloadCachedProjections = false;
         cachedProjections = new Map([...cachedProjections, ...next]);
         for (const id of next.keys()) pendingDormantLoads.delete(id);
         return next;
@@ -1007,7 +1010,8 @@ export function createServerEnvironmentAtoms<R, E>(
         : result;
     },
     (refresh) => {
-      cachedProjections = new Map();
+      // Keep the displayed fleet until the replacement cache read completes.
+      reloadCachedProjections = true;
       refresh(loadCachedProjectionsAtom);
     },
   );

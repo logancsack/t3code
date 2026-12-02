@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -46,6 +47,7 @@ describe("dormant environment projections", () => {
         followed.push(environmentId);
         return Stream.never;
       };
+      let cacheRead: Effect.Effect<void> = Effect.void;
       let sequence = v2ShellSnapshot.snapshotSequence;
       let config = {
         providers: [],
@@ -60,19 +62,22 @@ describe("dormant environment projections", () => {
           } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
           Layer.succeed(Persistence.EnvironmentCacheStore, {
             loadShell: () =>
-              Effect.succeedSome({
-                ...v2ShellSnapshot,
-                snapshotSequence: sequence,
-                projects: v2ShellSnapshot.projects.map((project) => ({
-                  ...project,
-                  title: projectTitle,
-                })),
-                threads: v2ShellSnapshot.threads.map((thread) => ({
-                  ...thread,
-                  title: threadTitle,
-                })),
-              }),
-            loadServerConfig: () => Effect.succeedSome(config),
+              Effect.as(
+                cacheRead,
+                Option.some({
+                  ...v2ShellSnapshot,
+                  snapshotSequence: sequence,
+                  projects: v2ShellSnapshot.projects.map((project) => ({
+                    ...project,
+                    title: projectTitle,
+                  })),
+                  threads: v2ShellSnapshot.threads.map((thread) => ({
+                    ...thread,
+                    title: threadTitle,
+                  })),
+                }),
+              ),
+            loadServerConfig: () => Effect.as(cacheRead, Option.some(config)),
           } as unknown as Persistence.EnvironmentCacheStore["Service"]),
           Layer.succeed(ShellSnapshotLoader.ShellSnapshotLoader, {
             load: () => Effect.succeedNone,
@@ -113,8 +118,33 @@ describe("dormant environment projections", () => {
         expect(registry.get(configs.configValueAtom(id))).toEqual(config);
       }
 
+      // The sidebar keeps displaying the last complete fleet while a cache write is reread.
+      const beforeShells = AsyncResult.getOrThrow(registry.get(shells.cachedStatesAtom));
+      const beforeConfigs = AsyncResult.getOrThrow(registry.get(configs.cachedProjectionsAtom));
+      const releaseRead = yield* Deferred.make<void>();
+      cacheRead = Deferred.await(releaseRead);
       sequence += 1;
+      config = { ...config, cwd: "/refreshed" };
       registry.refresh(shells.cachedStatesAtom);
+      registry.refresh(configs.cachedProjectionsAtom);
+      const refreshingShells = registry.get(shells.cachedStatesAtom);
+      const refreshingConfigs = registry.get(configs.cachedProjectionsAtom);
+      expect(refreshingShells.waiting).toBe(true);
+      expect(refreshingConfigs.waiting).toBe(true);
+      expect(AsyncResult.getOrThrow(refreshingShells)).toEqual(beforeShells);
+      expect(AsyncResult.getOrThrow(refreshingConfigs)).toEqual(beforeConfigs);
+      expect(loaded(ids[1]!).snapshot).toBe(beforeShells.get(ids[1]!)!.snapshot);
+      // Losing access during the read still hides that host immediately.
+      const temporarilyRemoved = ids[2]!;
+      const remaining = new Map(catalog.entries);
+      remaining.delete(temporarilyRemoved);
+      registry.set(catalogAtom, { ...catalog, entries: remaining });
+      expect(Option.isNone(loaded(temporarilyRemoved).snapshot)).toBe(true);
+      expect(registry.get(configs.configValueAtom(temporarilyRemoved))).toBeNull();
+      expect(loaded(ids[1]!).snapshot).toBe(beforeShells.get(ids[1]!)!.snapshot);
+      registry.set(catalogAtom, catalog);
+      yield* Deferred.succeed(releaseRead, undefined);
+      cacheRead = Effect.void;
       yield* AtomRegistry.toStream(registry, shells.cachedStatesAtom).pipe(
         Stream.filter(
           (result) =>
@@ -126,6 +156,11 @@ describe("dormant environment projections", () => {
         ),
         Stream.runHead,
       );
+      yield* AtomRegistry.toStream(registry, configs.cachedProjectionsAtom).pipe(
+        Stream.filter((result) => AsyncResult.isSuccess(result) && !result.waiting),
+        Stream.runHead,
+      );
+      expect(registry.get(configs.configValueAtom(ids[0]!))?.cwd).toBe("/refreshed");
       expect(Option.getOrThrow(loaded(ids[0]!).snapshot).snapshotSequence).toBe(sequence);
 
       registry.set(dormantIds, new Set(ids.slice(1, -1)));
