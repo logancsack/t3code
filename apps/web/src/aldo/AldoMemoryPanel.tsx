@@ -326,9 +326,9 @@ function TaskLessonsSection() {
       }
     >
       <p className="px-3 pt-3 pb-1 text-xs text-muted-foreground sm:px-4">
-        Reusable takeaways captured when threads finish or hit real failures, brought back
-        automatically for similar tasks across projects. Secrets and other people’s private data are
-        never stored.
+        Starting context from past work, not hard rules — threads verify before relying on a note
+        and replace stale ones as they learn. Remove any item anytime; secrets and other people’s
+        private data are never stored.
       </p>
       {error ? (
         <p className="px-3 py-2 text-sm text-destructive-foreground sm:px-4">{error}</p>
