@@ -26,6 +26,7 @@ import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
 import { showAldoBootError } from "./src/aldo/bootError";
+import { preloadAldoHistory } from "./src/aldo/historyPreload";
 
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
@@ -374,6 +375,7 @@ function aldoBootstrapPlugin(): Plugin {
         return html.replace(
           entry,
           `<script>
+            (${preloadAldoHistory.toString()})();
             window.addEventListener("error", function(event) {
               if (!document.getElementById("boot-shell")) return;
               if (event instanceof ErrorEvent || event.target instanceof HTMLScriptElement) {

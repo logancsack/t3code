@@ -1,32 +1,24 @@
-// The first screen loads only what it shows. Once it's up and the browser is
-// idle, this fetches what the next click most likely needs (a thread, the
-// palette's pickers, settings), so those open without waiting on the network.
-// In Aldo, a part that can't load because Aldo was deployed again since the
-// page loaded (its old files are gone) reloads the page into the new version.
-
+// Load likely destinations while the page is quiet. Thread code follows a link's
+// navigation intent, so opening Home does not compile the editor while someone types.
 import type { AppRouter } from "../router";
 import { loadThreadRouteView } from "../threadRoutes";
 import { isAldoCloud } from "./api";
 import { warmDeferred } from "./deferred";
+import { isThreadPath } from "./layers";
 
 type RouteId = keyof AppRouter["routesById"];
-
 interface NetworkInformationLike {
   readonly saveData?: boolean;
   readonly effectiveType?: string;
 }
 
-/** Set while fetching ahead of use: a failure then is nobody's to see, unless a page the user opened is loading too. */
 let prefetching = false;
 let appRouter: AppRouter | null = null;
 const RELOADED_AT = "aldo:reloaded-for-code";
-/** A reload that didn't bring the part either: the failure shows as it would. */
 const RELOAD_AGAIN_AFTER_MS = 60_000;
+const QUIET_MS = 1_500;
 
-/** A part of the app didn't load: reload into the version that has it, unless offline or just reloaded. */
 function reloadForMissingCode(event: Event): void {
-  // While fetching ahead, a page the user opened may be what failed: the
-  // event doesn't say whose it was, so a loading page counts as theirs.
   if ((prefetching && !appRouter?.state.isLoading) || !navigator.onLine) return;
   try {
     if (Date.now() - Number(sessionStorage.getItem(RELOADED_AT) ?? 0) < RELOAD_AGAIN_AFTER_MS)
@@ -39,59 +31,119 @@ function reloadForMissingCode(event: Event): void {
   window.location.reload();
 }
 
-export function installAldoChunkPrefetch(router: AppRouter): void {
+export function installAldoChunkPrefetch(router: AppRouter): () => void {
   appRouter = router;
   if (isAldoCloud) window.addEventListener("vite:preloadError", reloadForMissingCode);
-  // Data saver or a 2G link: nothing ahead of use.
   const connection = (navigator as { connection?: NetworkInformationLike }).connection;
-  if (connection?.saveData || connection?.effectiveType?.endsWith("2g")) return;
-  // A moment after the first route has loaded, so its chunks and its data
-  // never wait behind these.
-  const unsubscribe = router.subscribe("onResolved", () => {
-    unsubscribe();
-    window.setTimeout(() => whenIdle(() => void prefetch(router)), 2_000);
-  });
-}
+  if (connection?.saveData || connection?.effectiveType?.endsWith("2g"))
+    return () => window.removeEventListener("vite:preloadError", reloadForMissingCode);
 
-async function prefetch(router: AppRouter): Promise<void> {
   const route = (id: RouteId) => () => {
     const match = router.routesById[id];
     return match ? router.loadRouteChunk(match) : undefined;
   };
-  // Most likely first; a thread or a draft needs the chat layout's chunk and
-  // the thread view, which loads apart from the layout.
-  const next: ReadonlyArray<() => unknown> = [
+  const thread = [
     route("/_chat"),
     loadThreadRouteView,
     route("/_chat/$environmentId/$threadId"),
     route("/_chat/draft/$draftId"),
-    route("/_chat/"),
-    ...warmDeferred(),
-    () => import("../components/files/ProjectFilePicker"),
-    () => import("../components/search/ProjectContentSearchDialog"),
-    ...(isAldoCloud ? [() => import("./AldoRepositoryDialog")] : []),
-    route("/_chat/settings"),
-    route(isAldoCloud ? "/_chat/settings/agents" : "/_chat/settings/general"),
-    () => import("../components/settings/SettingsSidebarNav"),
   ];
-  // One at a time, so they don't crowd out what the page is fetching. A failed
-  // fetch is ignored here; whatever needs it reports it as before.
-  for (const load of next) {
-    prefetching = true;
+  const pending: Array<() => unknown> = [];
+  let threadWanted = false;
+  let usedAt = 0;
+  let timer: number | undefined;
+  let idle: number | undefined;
+  let running = false;
+  let stopped = false;
+
+  const schedule = (delay = 0) => {
+    if (stopped || running || pending.length === 0) return;
+    clearTimeout(timer);
+    if (idle !== undefined) window.cancelIdleCallback(idle);
+    idle = undefined;
+    timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === "function")
+        idle = window.requestIdleCallback(() => void next(), { timeout: 5_000 });
+      else void next();
+    }, delay);
+  };
+  const next = async () => {
+    idle = undefined;
+    if (stopped || running || document.visibilityState === "hidden") return;
+    const wait = QUIET_MS - (Date.now() - usedAt);
+    // An idle callback's timeout is permission to check again, never to interrupt input.
+    if (wait > 0) return schedule(wait);
+    const load = pending.shift();
+    if (!load) return;
+    running = prefetching = true;
     try {
       await load();
     } catch {
-      // Nothing to do ahead of use.
+      // The destination reports failures if the person opens it.
     } finally {
-      prefetching = false;
+      running = prefetching = false;
+      schedule();
     }
-  }
-}
+  };
+  const used = () => {
+    usedAt = Date.now();
+    schedule(QUIET_MS);
+  };
+  const visible = () => {
+    if (document.visibilityState === "visible") schedule();
+  };
+  const intent = (event: Event) => {
+    if (threadWanted || !(event.target instanceof Element)) return;
+    const row = event.target.closest("[data-sidebar-row], [data-aldo-open-thread]");
+    const anchor = event.target.closest<HTMLAnchorElement>("a[href]");
+    if (!row) {
+      if (!anchor) return;
+      try {
+        const url = new URL(anchor.href, location.href);
+        if (url.origin !== location.origin || !isThreadPath(url.pathname)) return;
+      } catch {
+        return;
+      }
+    }
+    threadWanted = true;
+    pending.unshift(...thread);
+    schedule();
+  };
+  for (const type of ["keydown", "input", "wheel", "touchmove"])
+    window.addEventListener(type, used, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", visible);
+  document.addEventListener("pointerover", intent, true);
+  document.addEventListener("focusin", intent, true);
+  document.addEventListener("pointerdown", intent, true);
 
-function whenIdle(callback: () => void): void {
-  if (typeof window.requestIdleCallback === "function") {
-    window.requestIdleCallback(callback, { timeout: 5_000 });
-  } else {
-    callback();
-  }
+  const unsubscribe = router.subscribe("onResolved", () => {
+    unsubscribe();
+    // In cloud mode these hosts load when opened. Warming them after removing the
+    // thread warmup would move their work into Home's startup and first keystrokes.
+    if (isAldoCloud) return;
+    pending.push(
+      ...(!threadWanted ? thread : []),
+      route("/_chat/"),
+      () => import("../components/files/ProjectFilePicker"),
+      () => import("../components/search/ProjectContentSearchDialog"),
+      ...warmDeferred(),
+      route("/_chat/settings"),
+      route("/_chat/settings/general"),
+      () => import("../components/settings/SettingsSidebarNav"),
+    );
+    schedule(2_000);
+  });
+  return () => {
+    stopped = true;
+    unsubscribe();
+    clearTimeout(timer);
+    if (idle !== undefined) window.cancelIdleCallback(idle);
+    for (const type of ["keydown", "input", "wheel", "touchmove"])
+      window.removeEventListener(type, used, true);
+    document.removeEventListener("visibilitychange", visible);
+    document.removeEventListener("pointerover", intent, true);
+    document.removeEventListener("focusin", intent, true);
+    document.removeEventListener("pointerdown", intent, true);
+    window.removeEventListener("vite:preloadError", reloadForMissingCode);
+  };
 }

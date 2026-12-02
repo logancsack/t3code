@@ -62,6 +62,7 @@ export function OpenThread(props: {
     <button
       type="button"
       className={props.className}
+      data-aldo-open-thread=""
       onClick={(event) => {
         if (props.onOpen?.()) return;
         if (open) open(props.target, event.currentTarget);
