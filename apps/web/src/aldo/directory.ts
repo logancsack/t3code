@@ -252,6 +252,15 @@ export function getAldoEnvironments(): ReadonlyArray<AldoEnvironment> | null {
   return knownEnvironments;
 }
 
+/** A missing deep link is known only after this page's successful read, never from a kept listing alone. */
+export function aldoEnvironmentMissing(environmentId: string): boolean {
+  return (
+    lastReadAt !== 0 &&
+    knownEnvironments !== null &&
+    !knownEnvironments.some((environment) => environment.environmentId === environmentId)
+  );
+}
+
 function projectKey(environment: AldoEnvironment): string {
   return (environment.repos ?? [environment.repo]).join(",");
 }

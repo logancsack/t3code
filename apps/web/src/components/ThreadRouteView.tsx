@@ -1,12 +1,18 @@
-import { isAldoCloud } from "../aldo/api";
+import { isAldoCloud, isAldoEnvironmentId } from "../aldo/api";
+import {
+  aldoEnvironmentMissing,
+  subscribeAldoDirectoryRefresh,
+  subscribeAldoEnvironments,
+} from "../aldo/directory";
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { visibilityParentKey } from "@t3tools/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { Navigate, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { T } from "gt-react";
 
 import ChatView from "./ChatView";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
@@ -19,6 +25,7 @@ import {
   useQuietThreadShell,
 } from "../state/entities";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentCatalog } from "../connection/catalog";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, threadFamilies, useEnvironmentThread } from "../state/threads";
 import {
@@ -68,6 +75,31 @@ export function ThreadRouteView({
     draftId === null ? null : store.getPromotedDraftRedirect(draftId),
   );
   const serverThreadRef = target.kind === "server" ? target.threadRef : null;
+  const cloudEnvironmentId =
+    isAldoCloud && serverThreadRef !== null && isAldoEnvironmentId(serverThreadRef.environmentId)
+      ? serverThreadRef.environmentId
+      : null;
+  const missingCloudEnvironment = useSyncExternalStore(
+    (listener: () => void) => {
+      if (cloudEnvironmentId === null) return () => {};
+      const stopChanges = subscribeAldoEnvironments(listener);
+      const stopReads = subscribeAldoDirectoryRefresh(listener);
+      return () => {
+        stopChanges();
+        stopReads();
+      };
+    },
+    () => cloudEnvironmentId !== null && aldoEnvironmentMissing(cloudEnvironmentId),
+  );
+  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
+  const entry =
+    serverThreadRef === null ? undefined : catalog.entries.get(serverThreadRef.environmentId);
+  const cloudEnvironmentUnavailable =
+    cloudEnvironmentId !== null &&
+    (missingCloudEnvironment ||
+      (catalog.isReady &&
+        entry !== undefined &&
+        (!entry.enabled || entry.unsupportedReason !== undefined)));
   const serverThreadShell = useQuietThreadShell(serverThreadRef);
   const shellStatus = useEnvironmentShellStatus(serverThreadRef?.environmentId ?? null);
   const environmentThreadRefs = useEnvironmentThreadRefs(serverThreadRef?.environmentId ?? null);
@@ -209,6 +241,20 @@ export function ThreadRouteView({
     } else {
       redirect = <Navigate to="/" replace />;
     }
+  } else if (cloudEnvironmentUnavailable) {
+    view = (
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+        <p role="status" className="font-medium text-foreground">
+          {entry?.unsupportedReason ?? <T>Thread no longer available</T>}
+        </p>
+        <Link
+          to="/"
+          className="inline-flex min-h-11 items-center rounded-md px-4 text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <T>Home</T>
+        </Link>
+      </div>
+    );
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
   } else if (offShellBlocked) {

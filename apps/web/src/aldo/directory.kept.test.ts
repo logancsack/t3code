@@ -140,6 +140,27 @@ it.live("signing out leaves no listing kept", () =>
   }),
 );
 
+it.live("does not call an unlisted deep link removed from a kept directory or a failed read", () =>
+  Effect.gen(function* () {
+    const stored = keptBy(ME);
+    const page = yield* opening(stored, ME);
+    expect(page.api.aldoEnvironmentMissing("aldo-newly-granted")).toBe(false);
+    yield* page.respond(new Response("{}", { status: 503 }));
+    expect(page.api.aldoEnvironmentMissing("aldo-newly-granted")).toBe(false);
+  }),
+);
+
+it.live("classifies an absent deep link only after a successful directory read", () =>
+  Effect.gen(function* () {
+    const stored = keptBy(ME);
+    const page = yield* opening(stored, ME);
+    expect(page.api.aldoEnvironmentMissing("aldo-newly-granted")).toBe(false);
+    yield* page.respond(Response.json({ environments: [machine("newly-granted")] }));
+    expect(page.api.aldoEnvironmentMissing("aldo-newly-granted")).toBe(false);
+    expect(page.api.aldoEnvironmentMissing("aldo-absent")).toBe(true);
+  }),
+);
+
 it.live("does not retag an old account's in-flight directory as the newly signed-in account", () =>
   Effect.gen(function* () {
     const stored = new Map<string, string>();
