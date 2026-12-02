@@ -899,11 +899,19 @@ export function createEnvironmentShellAtoms<R, E>(
     | R,
     E
   >,
-  options?: { readonly dormantEnvironmentIdsAtom: Atom.Atom<ReadonlySet<EnvironmentId>> },
+  options?: {
+    readonly dormantEnvironmentIdsAtom: Atom.Atom<ReadonlySet<EnvironmentId>>;
+    readonly catalogValueAtom?: Atom.Atom<EnvironmentCatalogState>;
+  },
 ) {
   // One cache read projection for the fleet avoids a stream and its observers per sleeping host.
   let cachedStates: ReadonlyMap<EnvironmentId, EnvironmentShellState> = new Map();
   const loadCachedStatesAtom = runtime.atom((get) => {
+    if (options?.catalogValueAtom !== undefined) {
+      const catalog = get(options.catalogValueAtom);
+      if (catalog.isReady)
+        cachedStates = new Map([...cachedStates].filter(([id]) => catalog.entries.has(id)));
+    }
     const ids = options === undefined ? [] : [...get(options.dormantEnvironmentIdsAtom)];
     return Effect.forEach(
       ids,

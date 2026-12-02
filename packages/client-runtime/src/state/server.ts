@@ -72,6 +72,8 @@ import {
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
+import type { EnvironmentCatalogState } from "./connections.ts";
+
 export type { ServerConfigProjection } from "./serverConfigProjection.ts";
 
 export type ServerUpdateStage = "downloading" | "installing" | "resuming";
@@ -928,6 +930,7 @@ export function createServerEnvironmentAtoms<R, E>(
     ) => Atom.Atom<ServerConfig | null>;
     readonly environmentThemes?: boolean;
     readonly dormantEnvironmentIdsAtom?: Atom.Atom<ReadonlySet<EnvironmentId>>;
+    readonly catalogValueAtom?: Atom.Atom<EnvironmentCatalogState>;
     readonly usageLimitSources?: boolean;
     readonly usageLimitsCommand?: boolean;
     readonly providerCatalogsOnDemand?: boolean;
@@ -951,6 +954,13 @@ export function createServerEnvironmentAtoms<R, E>(
   );
   let cachedProjections: ReadonlyMap<EnvironmentId, ServerConfigProjection | null> = new Map();
   const loadCachedProjectionsAtom = runtime.atom((get) => {
+    if (options.catalogValueAtom !== undefined) {
+      const catalog = get(options.catalogValueAtom);
+      if (catalog.isReady)
+        cachedProjections = new Map(
+          [...cachedProjections].filter(([id]) => catalog.entries.has(id)),
+        );
+    }
     const ids =
       options.dormantEnvironmentIdsAtom === undefined
         ? []

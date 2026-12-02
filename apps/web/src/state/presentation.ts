@@ -8,12 +8,13 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
-import { serverEnvironment } from "./server";
+import { cachedEnvironmentServerConfigsAtom, serverEnvironment } from "./server";
 
 export const environmentPresentations = createEnvironmentPresentationAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   stateAtom: environmentCatalog.stateAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
+  cachedServerConfigsAtom: cachedEnvironmentServerConfigsAtom,
 });
 
 export const environmentSummaries = createEnvironmentSummaryAtoms({

@@ -33,6 +33,7 @@ import { reuseProvidersIgnoringCheckedAt } from "./serverProviders.logic";
 export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRuntime, {
   initialConfigValueAtom: environmentSession.initialConfigValueAtom,
   dormantEnvironmentIdsAtom: environmentCatalog.dormantEnvironmentIdsAtom,
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
   environmentThemes: true,
   usageLimitSources: true,
   usageLimitsCommand: true,
@@ -168,7 +169,8 @@ const environmentConnectionsAtom = Atom.make((get) => {
     EnvironmentId,
     Pick<EnvironmentPresentation, "connection" | "serverConfig">
   >();
-  for (const [environmentId, entry] of get(environmentCatalog.catalogValueAtom).entries) {
+  const catalog = get(environmentCatalog.catalogValueAtom);
+  for (const [environmentId, entry] of catalog.entries) {
     const state = AsyncResult.getOrElse(
       get(environmentCatalog.stateAtom(environmentId)),
       () => AVAILABLE_CONNECTION_STATE,
@@ -178,7 +180,9 @@ const environmentConnectionsAtom = Atom.make((get) => {
         entry.unsupportedReason === undefined
           ? presentConnectionState(state)
           : { phase: "unsupported", error: entry.unsupportedReason, traceId: null },
-      serverConfig: get(serverEnvironment.configValueAtom(environmentId)),
+      serverConfig: catalog.dormantEnvironmentIds?.has(environmentId)
+        ? (get(cachedEnvironmentServerConfigsAtom).get(environmentId) ?? null)
+        : get(serverEnvironment.configValueAtom(environmentId)),
     });
   }
   return environments;

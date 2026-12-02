@@ -75,10 +75,12 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<SupervisorConnectionState, E>>;
   readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+  readonly cachedServerConfigsAtom?: Atom.Atom<ReadonlyMap<EnvironmentId, ServerConfig | null>>;
 }) {
   const presentationAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
-      const entry = get(input.catalogValueAtom).entries.get(environmentId);
+      const catalog = get(input.catalogValueAtom);
+      const entry = catalog.entries.get(environmentId);
       if (entry === undefined) {
         return null;
       }
@@ -101,7 +103,9 @@ export function createEnvironmentPresentationAtoms<E>(input: {
             ? previous.connection
             : connection,
         serverConfig: withoutProviders(
-          get(input.serverConfigValueAtom(environmentId)),
+          input.cachedServerConfigsAtom && catalog.dormantEnvironmentIds?.has(environmentId)
+            ? (get(input.cachedServerConfigsAtom).get(environmentId) ?? null)
+            : get(input.serverConfigValueAtom(environmentId)),
           previous?.serverConfig ?? null,
         ),
         refusedRouteIds:

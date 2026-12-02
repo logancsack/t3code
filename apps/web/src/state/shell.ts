@@ -26,6 +26,7 @@ import { isLocalEnvironmentDisabled } from "../localEnvironment";
 export const shellEnvironment = createShellEnvironmentAtoms(connectionAtomRuntime);
 export const environmentShell = createEnvironmentShellAtoms(connectionAtomRuntime, {
   dormantEnvironmentIdsAtom: environmentCatalog.dormantEnvironmentIdsAtom,
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
 });
 export const environmentSnapshotAtom = createEnvironmentSnapshotAtom(environmentShell.stateAtom);
 export const cachedEnvironmentSnapshotsAtom = Atom.make((get) => {

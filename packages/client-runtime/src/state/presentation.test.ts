@@ -177,3 +177,32 @@ describe("connection presentation", () => {
     }
   });
 });
+
+it("presents dormant cached config without reading its detailed config atom", () => {
+  const catalog = Atom.make<EnvironmentCatalogState>({
+    isReady: true,
+    entries: new Map([[FIRST, entry(FIRST)]]),
+    dormantEnvironmentIds: new Set([FIRST]),
+  });
+  let detailedReads = 0;
+  const full = createEnvironmentPresentationAtoms({
+    catalogValueAtom: catalog,
+    stateAtom: () => Atom.make(AsyncResult.success(AVAILABLE_CONNECTION_STATE)),
+    serverConfigValueAtom: () =>
+      Atom.make(() => {
+        detailedReads++;
+        return config("/live");
+      }),
+    cachedServerConfigsAtom: Atom.make(new Map([[FIRST, config("/cached")]])),
+  });
+  const registry = AtomRegistry.make();
+  try {
+    expect(registry.get(full.presentationsAtom).get(FIRST)?.serverConfig?.cwd).toBe("/cached");
+    expect(detailedReads).toBe(0);
+    registry.set(catalog, { ...registry.get(catalog), dormantEnvironmentIds: new Set() });
+    expect(registry.get(full.presentationsAtom).get(FIRST)?.serverConfig?.cwd).toBe("/live");
+    expect(detailedReads).toBe(1);
+  } finally {
+    registry.dispose();
+  }
+});
