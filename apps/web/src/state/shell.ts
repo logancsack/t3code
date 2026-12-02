@@ -56,7 +56,7 @@ let previousLiveEnvironmentIds: ReadonlySet<EnvironmentId> = new Set();
 /** Environments whose threads reflect the server now, not a cache or a resync in flight. */
 export const liveShellEnvironmentIdsAtom = Atom.make((get) => {
   const next = new Set<EnvironmentId>();
-  for (const environmentId of enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))) {
+  for (const environmentId of get(environmentCatalog.activeEnvironmentIdsAtom)) {
     if (get(environmentShell.statusAtom(environmentId)) === "live") next.add(environmentId);
   }
   if (
@@ -74,7 +74,13 @@ export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
   if (Option.isNone(catalog)) {
     return false;
   }
+  if (
+    catalog.value.dormantEnvironmentIds?.size &&
+    !AsyncResult.isSuccess(get(environmentShell.cachedStatesAtom))
+  )
+    return false;
   for (const environmentId of enabledEnvironmentIds(catalog.value)) {
+    if (catalog.value.dormantEnvironmentIds?.has(environmentId)) continue;
     if (Option.isSome(get(environmentShell.stateValueAtom(environmentId)).snapshot)) {
       continue;
     }
@@ -115,6 +121,7 @@ export function createAllEnvironmentProjectSnapshotsReadyAtom(input: {
     const catalog = get(input.catalogValueAtom);
     if (!catalogIsComplete(catalog, input.requiresPrimaryEnvironment)) return false;
     for (const environmentId of enabledEnvironmentIds(catalog)) {
+      if (catalog.dormantEnvironmentIds?.has(environmentId)) return false;
       const shell = get(input.shellStateValueAtom(environmentId));
       if (shell.status !== "live" || Option.isNone(shell.snapshot)) return false;
     }
@@ -137,7 +144,13 @@ export function expectsPrimaryEnvironment(): boolean {
 export const allReachableShellsLiveAtom = Atom.make((get) => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   if (!catalogIsComplete(catalog, expectsPrimaryEnvironment())) return false;
+  if (
+    catalog.dormantEnvironmentIds?.size &&
+    !AsyncResult.isSuccess(get(environmentShell.cachedStatesAtom))
+  )
+    return false;
   for (const environmentId of enabledEnvironmentIds(catalog)) {
+    if (catalog.dormantEnvironmentIds?.has(environmentId)) continue;
     const shell = get(environmentShell.stateValueAtom(environmentId));
     if (shell.status === "live" && Option.isSome(shell.snapshot)) continue;
     const state = AsyncResult.value(get(environmentCatalog.stateAtom(environmentId)));

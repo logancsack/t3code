@@ -14,6 +14,7 @@ import {
   createAllEnvironmentProjectSnapshotsReadyAtom,
   expectsPrimaryEnvironment,
   environmentShell,
+  allEnvironmentShellsBootstrappedAtom,
 } from "./shell";
 import { environmentCatalog } from "../connection/catalog";
 import { defaultProjectFallbackReadyAtom } from "./projects";
@@ -181,3 +182,30 @@ it.each([undefined, "", "Server update required"])(
     }
   },
 );
+
+it("waits for the shared dormant cache before calling the fleet bootstrapped", () => {
+  for (const loaded of [false, true]) {
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [
+          environmentCatalog.catalogAtom,
+          AsyncResult.success({
+            ...catalogState([REMOTE]),
+            dormantEnvironmentIds: new Set([REMOTE]),
+          }),
+        ],
+        [
+          environmentShell.cachedStatesAtom,
+          loaded
+            ? AsyncResult.success(new Map([[REMOTE, shellState("cached")]]))
+            : AsyncResult.initial(),
+        ],
+      ],
+    });
+    try {
+      expect(registry.get(allEnvironmentShellsBootstrappedAtom)).toBe(loaded);
+    } finally {
+      registry.dispose();
+    }
+  }
+});
