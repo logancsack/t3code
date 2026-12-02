@@ -22,6 +22,12 @@ export function createEnvironmentProjectAtoms(input: {
   readonly snapshotAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
+  readonly cachedSnapshotsAtom?: Atom.Atom<
+    ReadonlyMap<EnvironmentId, OrchestrationV2ShellSnapshot>
+  >;
+  readonly cachedServerConfigsAtom?: Atom.Atom<
+    ReadonlyMap<EnvironmentId, Pick<ServerConfig, "scratchWorkspaceRoot"> | null>
+  >;
   readonly serverConfigValueAtom?: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<Pick<ServerConfig, "scratchWorkspaceRoot"> | null>;
@@ -33,9 +39,22 @@ export function createEnvironmentProjectAtoms(input: {
     ).pipe(Atom.withLabel(`environment-projects:${environmentId}`)),
   );
 
+  const readProjects = (get: Atom.AtomContext, environmentId: EnvironmentId) =>
+    input.cachedSnapshotsAtom &&
+    get(input.catalogValueAtom).dormantEnvironmentIds?.has(environmentId)
+      ? (get(input.cachedSnapshotsAtom).get(environmentId)?.projects ?? EMPTY_PROJECTS)
+      : get(environmentProjectsAtom(environmentId));
+  const readConfig = (get: Atom.AtomContext, environmentId: EnvironmentId) =>
+    input.cachedServerConfigsAtom &&
+    get(input.catalogValueAtom).dormantEnvironmentIds?.has(environmentId)
+      ? (get(input.cachedServerConfigsAtom).get(environmentId) ?? null)
+      : input.serverConfigValueAtom
+        ? get(input.serverConfigValueAtom(environmentId))
+        : null;
+
   const environmentProjectIndexAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): ReadonlyMap<ProjectId, OrchestrationProjectShell> => {
-      const projects = get(environmentProjectsAtom(environmentId));
+      const projects = readProjects(get, environmentId);
       if (projects.length === 0) {
         return EMPTY_PROJECT_INDEX;
       }
@@ -46,7 +65,7 @@ export function createEnvironmentProjectAtoms(input: {
   const environmentProjectRefsAtom = Atom.family((environmentId: EnvironmentId) => {
     let previous: ReadonlyArray<ScopedProjectRef> = [];
     return Atom.make((get) => {
-      const next = get(environmentProjectsAtom(environmentId)).map((project) => ({
+      const next = readProjects(get, environmentId).map((project) => ({
         environmentId,
         projectId: project.id,
       }));
@@ -70,7 +89,7 @@ export function createEnvironmentProjectAtoms(input: {
         isScratchProject(
           source,
           input.serverConfigValueAtom
-            ? get(input.serverConfigValueAtom(ref.environmentId))?.scratchWorkspaceRoot
+            ? readConfig(get, ref.environmentId)?.scratchWorkspaceRoot
             : null,
         );
       if (source === previousSource && scratch === previousIsScratch) {
@@ -93,7 +112,13 @@ export function createEnvironmentProjectAtoms(input: {
   const projectRefsAtom = Atom.make((get) => {
     const refs: ScopedProjectRef[] = [];
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      refs.push(...get(environmentProjectRefsAtom(environmentId)));
+      if (
+        input.cachedSnapshotsAtom &&
+        get(input.catalogValueAtom).dormantEnvironmentIds?.has(environmentId)
+      ) {
+        for (const project of readProjects(get, environmentId))
+          refs.push({ environmentId, projectId: project.id });
+      } else refs.push(...get(environmentProjectRefsAtom(environmentId)));
     }
     if (projectRefsEqual(previousProjectRefs, refs)) {
       return previousProjectRefs;
@@ -119,7 +144,7 @@ export function createEnvironmentProjectAtoms(input: {
     const catalog = get(input.catalogValueAtom);
     if (!catalog.isReady) return false;
     for (const environmentId of enabledEnvironmentIds(catalog)) {
-      if (input.serverConfigValueAtom && get(input.serverConfigValueAtom(environmentId)) === null) {
+      if (input.serverConfigValueAtom && readConfig(get, environmentId) === null) {
         return false;
       }
     }

@@ -37,6 +37,30 @@ export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRunt
   usageLimitSources: true,
   usageLimitsCommand: true,
 });
+export const cachedEnvironmentServerConfigsAtom = Atom.make((get) => {
+  const projections = AsyncResult.getOrElse(
+    get(serverEnvironment.cachedProjectionsAtom),
+    () => new Map(),
+  );
+  return new Map<EnvironmentId, ServerConfig | null>(
+    [...projections].map(([environmentId, projection]) => [
+      environmentId,
+      projection?.config ?? null,
+    ]),
+  );
+});
+export const cachedEnvironmentHiddenThreadTagsAtom = Atom.make((get) => {
+  const tags = new Map<EnvironmentId, ReadonlyArray<string> | null>();
+  for (const [environmentId, config] of get(cachedEnvironmentServerConfigsAtom)) {
+    const settings = config?.settings;
+    const hidden =
+      settings?.hideTaggedThreads === true
+        ? settings.hiddenThreadTags.map((tag) => tag.trim()).filter((tag) => tag !== "")
+        : [];
+    tags.set(environmentId, hidden.length === 0 ? null : hidden);
+  }
+  return tags;
+});
 export const environmentUpdateStatesAtom = environmentAtomList(
   "web-environment-update-states",
   serverEnvironment.updateStateAtom,
@@ -45,6 +69,7 @@ export const updateOutdatedServer = createOutdatedServerUpdateCommand(connection
 export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
+  cachedServerConfigsAtom: cachedEnvironmentServerConfigsAtom,
 });
 
 interface PrimaryServerState {

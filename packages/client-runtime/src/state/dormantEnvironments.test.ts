@@ -54,7 +54,7 @@ describe("dormant environment projections", () => {
       const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (atoms) =>
         Effect.sync(() => atoms.dispose()),
       );
-      for (const id of ids) {
+      for (const id of ids.slice(0, -1)) {
         yield* AtomRegistry.mount(registry, shells.stateValueAtom(id));
         yield* AtomRegistry.mount(registry, configs.configValueAtom(id));
       }
@@ -68,7 +68,8 @@ describe("dormant environment projections", () => {
         Stream.runHead,
       );
       expect(followed).toEqual([]);
-      for (const id of ids) {
+      expect(AsyncResult.getOrThrow(registry.get(shells.cachedStatesAtom)).size).toBe(ids.length);
+      for (const id of ids.slice(0, -1)) {
         expect(loaded(id).status).toBe("cached");
         expect(Option.getOrThrow(loaded(id).snapshot).projects).toEqual(v2ShellSnapshot.projects);
         expect(Option.getOrThrow(loaded(id).snapshot).threads).toEqual(v2ShellSnapshot.threads);
@@ -90,11 +91,15 @@ describe("dormant environment projections", () => {
       );
       expect(Option.getOrThrow(loaded(ids[0]!).snapshot).snapshotSequence).toBe(sequence);
 
-      registry.set(dormantIds, new Set(ids.slice(1)));
+      registry.set(dormantIds, new Set(ids.slice(1, -1)));
+      // List aggregates use the shared cache without ever mounting this host's point atoms.
+      const acquiredFromList = ids[ids.length - 1]!;
+      expect(loaded(acquiredFromList).status).toBe("cached");
+      expect(registry.get(configs.configValueAtom(acquiredFromList))).toEqual(config);
       yield* Effect.yieldNow;
       yield* Effect.yieldNow;
       expect(followed.length).toBeGreaterThan(0);
-      expect(new Set(followed)).toEqual(new Set([ids[0]]));
+      expect(new Set(followed)).toEqual(new Set([ids[0], acquiredFromList]));
       expect(loaded(ids[0]!).status).toBe("cached");
       expect(registry.get(configs.configValueAtom(ids[0]!))).toEqual(config);
       expect(loaded(ids[1]!).status).toBe("cached");

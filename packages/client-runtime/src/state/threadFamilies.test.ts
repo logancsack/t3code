@@ -109,11 +109,25 @@ describe("createThreadFamilyAtoms", () => {
       { snapshotSequence: 3, threads: [row("stale-search-row")] },
     ]);
     const release = families.mountRows(registry, TARGET.environmentId, "older-settled:page", page);
+    const releaseSecond = families.mountRows(
+      registry,
+      TARGET.environmentId,
+      "older-settled:page",
+      page,
+    );
+    expect(registry.get(families.observedEnvironmentIdsAtom)).toEqual(
+      new Set([TARGET.environmentId]),
+    );
+    releaseSecond();
+    expect(registry.get(families.observedEnvironmentIdsAtom)).toEqual(
+      new Set([TARGET.environmentId]),
+    );
     expect(merged()?.map(({ id, title }) => [id, title])).toEqual([
       ["kept", "kept"],
       ["old", "old"],
     ]);
     release();
+    expect(registry.get(families.observedEnvironmentIdsAtom).size).toBe(0);
     expect(merged()?.map(({ id }) => id)).toEqual(["kept"]);
     registry.dispose();
   });

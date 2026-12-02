@@ -966,8 +966,9 @@ export function createServerEnvironmentAtoms<R, E>(
       { concurrency: 8 },
     ).pipe(
       Effect.map((projections) => {
-        cachedProjections = new Map(projections);
-        return cachedProjections;
+        const next = new Map(projections);
+        cachedProjections = new Map([...cachedProjections, ...next]);
+        return next;
       }),
     );
   });
@@ -1022,11 +1023,12 @@ export function createServerEnvironmentAtoms<R, E>(
             }
             const live = get(liveConfigProjectionFamily(environmentId));
             const previous = Option.getOrNull(get.self<typeof live>());
-            return AsyncResult.isInitial(live) &&
-              previous !== null &&
-              AsyncResult.isSuccess(previous)
-              ? previous
-              : live;
+            if (AsyncResult.isInitial(live)) {
+              if (previous !== null && AsyncResult.isSuccess(previous)) return previous;
+              const cached = cachedProjections.get(environmentId);
+              if (cached != null) return AsyncResult.success(cached);
+            }
+            return live;
           },
           (refresh) => {
             refresh(cachedProjectionsAtom);

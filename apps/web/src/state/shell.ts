@@ -13,7 +13,7 @@ import {
   type EnvironmentCatalogState,
   enabledEnvironmentIds,
 } from "@t3tools/client-runtime/state/connections";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, OrchestrationV2ShellSnapshot } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -28,6 +28,14 @@ export const environmentShell = createEnvironmentShellAtoms(connectionAtomRuntim
   dormantEnvironmentIdsAtom: environmentCatalog.dormantEnvironmentIdsAtom,
 });
 export const environmentSnapshotAtom = createEnvironmentSnapshotAtom(environmentShell.stateAtom);
+export const cachedEnvironmentSnapshotsAtom = Atom.make((get) => {
+  const states = AsyncResult.getOrElse(get(environmentShell.cachedStatesAtom), () => new Map());
+  const snapshots = new Map<EnvironmentId, OrchestrationV2ShellSnapshot>();
+  for (const [environmentId, state] of states) {
+    if (Option.isSome(state.snapshot)) snapshots.set(environmentId, state.snapshot.value);
+  }
+  return snapshots;
+});
 
 const NO_SHELL_STATUS_ATOM = Atom.make<EnvironmentShellStatus | null>(null).pipe(
   Atom.withLabel("web-environment-shell-status:none"),

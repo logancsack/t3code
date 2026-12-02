@@ -17,8 +17,8 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { serverEnvironment } from "./server";
-import { environmentShell } from "./shell";
+import { cachedEnvironmentHiddenThreadTagsAtom, serverEnvironment } from "./server";
+import { cachedEnvironmentSnapshotsAtom, environmentShell } from "./shell";
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
@@ -40,6 +40,9 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
+  cachedSnapshotsAtom: cachedEnvironmentSnapshotsAtom,
+  detailObservedEnvironmentIdsAtom: threadFamilies.observedEnvironmentIdsAtom,
+  cachedHiddenThreadTagsAtom: cachedEnvironmentHiddenThreadTagsAtom,
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,

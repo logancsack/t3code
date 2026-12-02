@@ -847,12 +847,17 @@ export function createEnvironmentShellSummaryAtom(input: {
 export function createEnvironmentServerConfigsAtom(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+  readonly cachedServerConfigsAtom?: Atom.Atom<ReadonlyMap<EnvironmentId, ServerConfig | null>>;
 }) {
   let previousServerConfigs = EMPTY_SERVER_CONFIGS;
   return Atom.make((get) => {
     const next = new Map<EnvironmentId, ServerConfig>();
-    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      const config = get(input.serverConfigValueAtom(environmentId));
+    const catalog = get(input.catalogValueAtom);
+    for (const environmentId of enabledEnvironmentIds(catalog)) {
+      const config =
+        input.cachedServerConfigsAtom && catalog.dormantEnvironmentIds?.has(environmentId)
+          ? (get(input.cachedServerConfigsAtom).get(environmentId) ?? null)
+          : get(input.serverConfigValueAtom(environmentId));
       if (config !== null) {
         next.set(environmentId, config);
       }
@@ -917,8 +922,11 @@ export function createEnvironmentShellAtoms<R, E>(
       { concurrency: 8 },
     ).pipe(
       Effect.map((states) => {
-        cachedStates = new Map(states);
-        return cachedStates;
+        const next = new Map(states);
+        // A summary may be acquired before its point atom was ever read. Keep its cached
+        // value available while that first detailed projection loads the same cache.
+        cachedStates = new Map([...cachedStates, ...next]);
+        return next;
       }),
     );
   });
@@ -952,13 +960,11 @@ export function createEnvironmentShellAtoms<R, E>(
             }
             const live = get(liveStateAtom(environmentId));
             const previous = Option.getOrNull(get.self<typeof live>());
-            if (
-              AsyncResult.isSuccess(live) &&
-              live.value === EMPTY_SHELL_STATE &&
-              previous !== null &&
-              AsyncResult.isSuccess(previous)
-            )
-              return previous;
+            if (AsyncResult.isSuccess(live) && live.value === EMPTY_SHELL_STATE) {
+              if (previous !== null && AsyncResult.isSuccess(previous)) return previous;
+              const cached = cachedStates.get(environmentId);
+              if (cached !== undefined) return AsyncResult.success(cached);
+            }
             return live;
           },
           (refresh) => {
