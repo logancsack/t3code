@@ -82,6 +82,7 @@ import {
 import { AldoAttachMenu, AldoFileChip } from "./AldoAttach";
 import { aldoAttachmentId } from "./held.logic";
 import { uploadAldoHomeFile } from "./threadApi";
+import { useAldoHomeDraft } from "./homeDraft";
 import { randomUUID } from "~/lib/utils";
 import { useAldoArrive } from "./arrive";
 import { sameTarget } from "./home.logic";
@@ -250,7 +251,7 @@ export function AldoComposer(props: {
   const coarse = useMediaQuery("(pointer: coarse)");
   const muted = useAldoAssistant((s) => s.muted);
   const micOn = useAldoAssistant((s) => s.micOn);
-  const [text, setText] = useState("");
+  const [text, setText] = useAldoHomeDraft();
   const [images, setImages] = useState<ReadonlyArray<AldoImageUpload>>([]);
   /** Files attached, each uploading as it's attached (its bytes gone once given back: `file` null). */
   const [files, setFiles] = useState<ReadonlyArray<HomeFile>>([]);
@@ -386,7 +387,7 @@ export function AldoComposer(props: {
   // What couldn't be sent comes back to be sent again, and words seeded for
   // the user to finish; a draft already in the field is kept, after them.
   useEffect(() => {
-    if (unsent === null) return;
+    if (unsent === null || useAldoAssistant.getState().unsent !== unsent) return;
     const previousSeed = seeded.current;
     setText((current) => {
       if (!current.trim() || current === previousSeed) return unsent;
