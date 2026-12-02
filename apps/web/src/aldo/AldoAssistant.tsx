@@ -1,5 +1,4 @@
 import { AldoReply } from "./AldoReply";
-import { matchedChoice, type AldoChoicesArtifact } from "./artifacts.logic";
 import { legacyHomeUpdate } from "./homeUpdate.logic";
 // Talking to Aldo: the mark to talk, the composer to type (with a few things to
 // say when it's empty), and the conversation: what was said, and what Aldo
@@ -25,6 +24,7 @@ import {
 import {
   Fragment,
   lazy,
+  memo,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -52,6 +52,7 @@ import { AldoFrame } from "./AldoFrame";
 import { ALDO_TALK_LABEL } from "./summon.logic";
 import {
   ACTION_LABELS,
+  conversationMessageContext,
   liveCardIndexes,
   onCall,
   withoutImageNotes,
@@ -671,7 +672,8 @@ export function AldoConversation(
     }
     return indexes;
   }, [all, props.decisionThreads]);
-  const entries = since > 0 ? all.slice(since) : all;
+  const entries = useMemo(() => (since > 0 ? all.slice(since) : all), [all, since]);
+  const messageContext = useMemo(() => conversationMessageContext(entries), [entries]);
   const items = useMemo(() => {
     const shown = entries.flatMap((entry, index) =>
       entry.kind === "action" && entry.open && !entry.call && live.has(since + index)
@@ -724,6 +726,7 @@ export function AldoConversation(
     if (follows) end.current?.scrollIntoView({ block: "end" });
   }, [follows, shownCount, replying, planPick?.stage]);
   let day: string | null = null;
+  const days = new Map<string, string>();
   return (
     <div className="flex flex-col gap-6">
       {items.map((item) => {
@@ -735,7 +738,9 @@ export function AldoConversation(
             : item.kind === "card"
               ? item.at
               : item.events[0]!.at;
-        const label = props.feed && at ? dayLabel(at) : null;
+        const date = at ? new Date(at).toDateString() : undefined;
+        const label = props.feed && at && date ? (days.get(date) ?? dayLabel(at)) : null;
+        if (date && label) days.set(date, label);
         const marker =
           label && label !== day ? (
             <p
@@ -755,44 +760,10 @@ export function AldoConversation(
           return [marker, <AldoFeedRun key={item.key} events={item.events} />];
         const { entry, index } = item;
         const absoluteIndex = since + index;
-        // When the user tapped a direct choices button right after an assistant choices card,
-        // the collapsed choice receipt already shows "Question · Choice" cleanly without duplicating the tap bubble.
-        // Still render any attached planPicker below if the response triggered a plan-required 402.
-        const suppressChoiceEcho =
-          entry.kind === "message" &&
-          entry.role === "user" &&
-          !(entry.images && entry.images.length > 0) &&
-          !(entry.files && entry.files.length > 0) &&
-          (() => {
-            let prevAssistant: (typeof entries)[number] | undefined;
-            for (let j = index - 1; j >= 0; j--) {
-              const candidate = entries[j];
-              if (candidate?.kind === "message") {
-                if (candidate.role === "assistant") prevAssistant = candidate;
-                break;
-              }
-            }
-            const prevChoices =
-              prevAssistant?.kind === "message"
-                ? (prevAssistant.artifacts ?? []).filter(
-                    (a): a is AldoChoicesArtifact => a.kind === "choices",
-                  )
-                : [];
-            return prevChoices.some((card) => matchedChoice(card, entry.text) !== null);
-          })();
-        let answeredWith: string | undefined;
-        if (entry.kind === "message" && entry.role === "assistant") {
-          for (let j = index + 1; j < entries.length; j++) {
-            const next = entries[j];
-            if (next?.kind === "message" && next.role === "user") {
-              answeredWith = next.text;
-              break;
-            }
-          }
-        }
+        const context = entry.kind === "message" ? messageContext.get(entry) : undefined;
         return [
           marker,
-          suppressChoiceEcho ? null : (
+          context?.suppressChoiceEcho ? null : (
             <ConversationEntry
               decisionThreads={props.decisionThreads}
               key={
@@ -804,7 +775,7 @@ export function AldoConversation(
               }
               entry={entry}
               live={live.has(absoluteIndex)}
-              answeredWith={answeredWith}
+              answeredWith={context?.answeredWith}
             />
           ),
           // A request kept until a plan's chosen: the plan picker under it.
@@ -837,73 +808,83 @@ function dayLabel(iso: string): string {
   return at.toLocaleDateString(undefined, { month: "long", day: "numeric" });
 }
 
-function ConversationEntry({
-  entry,
-  live,
-  decisionThreads,
-  answeredWith,
-}: {
-  readonly entry: AldoConversationEntry;
-  readonly live: boolean;
-  readonly decisionThreads?: ReadonlyArray<AldoOpenTarget> | undefined;
-  readonly answeredWith?: string | undefined;
-}) {
-  if (entry.kind === "action") {
-    if (!live && !entry.failed) return null;
-    const label = (
-      <span
-        className={cn(
-          "inline-flex items-center gap-1.5",
-          entry.failed && "text-destructive-foreground",
-        )}
-      >
-        {entry.label}
-        {entry.open ? <ArrowUpRightIcon className="size-3.5" strokeWidth={1.75} /> : null}
-      </span>
-    );
-    const line = (
-      <div className="flex items-center gap-2.5 self-start text-[14px] text-muted-foreground leading-5">
-        <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-          <AldoFrame size={14} />
+const ConversationEntry = memo(
+  function ConversationEntry({
+    entry,
+    live,
+    decisionThreads,
+    answeredWith,
+  }: {
+    readonly entry: AldoConversationEntry;
+    readonly live: boolean;
+    readonly decisionThreads?: ReadonlyArray<AldoOpenTarget> | undefined;
+    readonly answeredWith?: string | undefined;
+  }) {
+    if (entry.kind === "action") {
+      if (!live && !entry.failed) return null;
+      const label = (
+        <span
+          className={cn(
+            "inline-flex items-center gap-1.5",
+            entry.failed && "text-destructive-foreground",
+          )}
+        >
+          {entry.label}
+          {entry.open ? <ArrowUpRightIcon className="size-3.5" strokeWidth={1.75} /> : null}
         </span>
-        {entry.href ? (
-          <a href={entry.href} target="_blank" rel="noreferrer" className="hover:text-foreground">
-            <span className="inline-flex items-center gap-1">
-              {entry.label}
-              <ArrowUpRightIcon className="size-3.5" strokeWidth={1.75} />
-            </span>
-          </a>
-        ) : entry.open && entry.open.threadId ? (
-          threadLink(entry.open, label, "hover:text-foreground")
-        ) : (
-          label
-        )}
-      </div>
-    );
-    return live && entry.open ? (
-      <AldoThreadCard
-        target={entry.open}
-        label={ACTION_LABELS[entry.tool] ?? entry.label}
-        fallback={line}
+      );
+      const line = (
+        <div className="flex items-center gap-2.5 self-start text-[14px] text-muted-foreground leading-5">
+          <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
+            <AldoFrame size={14} />
+          </span>
+          {entry.href ? (
+            <a href={entry.href} target="_blank" rel="noreferrer" className="hover:text-foreground">
+              <span className="inline-flex items-center gap-1">
+                {entry.label}
+                <ArrowUpRightIcon className="size-3.5" strokeWidth={1.75} />
+              </span>
+            </a>
+          ) : entry.open && entry.open.threadId ? (
+            threadLink(entry.open, label, "hover:text-foreground")
+          ) : (
+            label
+          )}
+        </div>
+      );
+      return live && entry.open ? (
+        <AldoThreadCard
+          target={entry.open}
+          label={ACTION_LABELS[entry.tool] ?? entry.label}
+          fallback={line}
+        />
+      ) : (
+        line
+      );
+    }
+    if (entry.kind === "call") return <AldoCallCard call={entry} />;
+    if (entry.role === "user") return <UserMessage entry={entry} />;
+    if (entry.source === "brief") return <AldoBriefEntry text={entry.text} at={entry.at} />;
+    return (
+      <AldoReply
+        text={entry.text}
+        at={entry.at}
+        update={entry.update}
+        artifacts={entry.artifacts}
+        decisionThreads={decisionThreads}
+        answeredWith={answeredWith}
       />
-    ) : (
-      line
     );
-  }
-  if (entry.kind === "call") return <AldoCallCard call={entry} />;
-  if (entry.role === "user") return <UserMessage entry={entry} />;
-  if (entry.source === "brief") return <AldoBriefEntry text={entry.text} at={entry.at} />;
-  return (
-    <AldoReply
-      text={entry.text}
-      at={entry.at}
-      update={entry.update}
-      artifacts={entry.artifacts}
-      decisionThreads={decisionThreads}
-      answeredWith={answeredWith}
-    />
-  );
-}
+  },
+  (previous, next) =>
+    previous.entry === next.entry &&
+    previous.live === next.live &&
+    previous.answeredWith === next.answeredWith &&
+    previous.decisionThreads?.length === next.decisionThreads?.length &&
+    (previous.decisionThreads ?? []).every((target, index) =>
+      sameTarget(target, next.decisionThreads![index]!),
+    ),
+);
 
 /** Aldo typing: three dots in a bubble, calmly adding honest working copy if the reply takes more than a moment. */
 function TypingDots(props: { readonly quiet?: boolean }) {
