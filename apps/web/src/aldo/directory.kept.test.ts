@@ -47,7 +47,11 @@ const opening = (stored: Map<string, string>, who: string | null) =>
       visibilityState: "visible",
       cookie: who ? `aldo-who=${who}` : "",
     });
-    vi.stubGlobal("window", { setTimeout, clearTimeout, location: { href: "https://aldo.test/" } });
+    vi.stubGlobal("window", {
+      setTimeout,
+      clearTimeout,
+      location: { href: "https://aldo.test/", reload: vi.fn() },
+    });
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => void stored.set(key, value),
@@ -133,5 +137,38 @@ it.live("signing out leaves no listing kept", () =>
     window.location.assign = vi.fn();
     yield* page.respond(new Response(null, { status: 401 }));
     expect(stored.has(KEY)).toBe(false);
+  }),
+);
+
+it.live("does not call an unlisted deep link removed from a kept directory or a failed read", () =>
+  Effect.gen(function* () {
+    const stored = keptBy(ME);
+    const page = yield* opening(stored, ME);
+    expect(page.api.aldoEnvironmentMissing("aldo-newly-granted")).toBe(false);
+    yield* page.respond(new Response("{}", { status: 503 }));
+    expect(page.api.aldoEnvironmentMissing("aldo-newly-granted")).toBe(false);
+  }),
+);
+
+it.live("classifies an absent deep link only after a successful directory read", () =>
+  Effect.gen(function* () {
+    const stored = keptBy(ME);
+    const page = yield* opening(stored, ME);
+    expect(page.api.aldoEnvironmentMissing("aldo-newly-granted")).toBe(false);
+    yield* page.respond(Response.json({ environments: [machine("newly-granted")] }));
+    expect(page.api.aldoEnvironmentMissing("aldo-newly-granted")).toBe(false);
+    expect(page.api.aldoEnvironmentMissing("aldo-absent")).toBe(true);
+  }),
+);
+
+it.live("does not retag an old account's in-flight directory as the newly signed-in account", () =>
+  Effect.gen(function* () {
+    const stored = new Map<string, string>();
+    const page = yield* opening(stored, ME);
+    document.cookie = `aldo-who=${"b".repeat(32)}`;
+    yield* page.respond(Response.json({ environments: [machine("private-old-account")] }));
+    expect(stored.has(KEY)).toBe(false);
+    expect(page.api.getAldoEnvironments()).toBeNull();
+    expect(window.location.reload).toHaveBeenCalledOnce();
   }),
 );

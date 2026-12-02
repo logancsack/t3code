@@ -11,13 +11,15 @@ const host = vi.hoisted(() => ({
   local: new Map<string, string>(),
   seeds: vi.fn(),
   refreshed: vi.fn(),
+  seedShells: vi.fn(),
+  shells: {} as Record<string, unknown>,
 }));
 
 vi.mock("../connection/storage", async () => {
   const { withAldoTemplate } = await import("./serverConfig.logic");
   return {
     readCachedShells: async () => new Map(),
-    seedEnvironmentCache: vi.fn(),
+    seedEnvironmentCache: host.seedShells,
     seedMissingServerConfigs: async (
       config: typeof host.template,
       ids: EnvironmentId[],
@@ -40,21 +42,33 @@ vi.mock("../connection/storage", async () => {
 });
 vi.mock("../rpc/atomRegistry", () => ({
   appAtomRegistry: {
-    get: () => new Map([["aldo-sleeping", { connection: { phase: "available" } }]]),
+    get: (atom: string) =>
+      atom === "dormant"
+        ? new Set(["aldo-sleeping"])
+        : new Map([["aldo-sleeping", { connection: { phase: "available" } }]]),
     subscribe: () => () => undefined,
     refresh: host.refreshed,
   },
+}));
+vi.mock("../connection/catalog", () => ({
+  environmentCatalog: { dormantEnvironmentIdsAtom: "dormant" },
 }));
 vi.mock("../state/presentation", () => ({
   environmentPresentations: { presentationsAtom: "presentations" },
 }));
 vi.mock("../state/server", () => ({
   serverEnvironment: {
+    cachedProjectionsAtom: "cached-configs",
     configProjection: ({ environmentId }: { environmentId: string }) => environmentId,
   },
 }));
-vi.mock("../state/shell", () => ({ environmentShell: { stateAtom: vi.fn() } }));
-vi.mock("./threadApi", () => ({ fetchAldoShells: vi.fn(), offerAldoShell: vi.fn() }));
+vi.mock("../state/shell", () => ({
+  environmentShell: { cachedStatesAtom: "cached-shells", stateAtom: vi.fn() },
+}));
+vi.mock("./threadApi", () => ({
+  fetchAldoShells: vi.fn(async () => host.shells),
+  offerAldoShell: vi.fn(),
+}));
 vi.mock("./api", () => ({ isAldoCloud: true }));
 vi.mock("./directory", () => ({
   setAldoDirectorySync: (sync: typeof host.sync) => {
@@ -79,6 +93,9 @@ afterEach(() => {
   host.local.clear();
   host.seeds.mockClear();
   host.refreshed.mockClear();
+  host.seedShells.mockReset();
+  host.shells = {};
+  host.template = { providers: [], environment: {}, settings: {} };
   host.sync = null;
   host.settings = {};
 });
@@ -101,6 +118,7 @@ it("updates an already-seeded sleeping picker when models change, including acro
     },
   });
   (await import("./shells")).installAldoShellSync();
+  host.shells = { sleeping: { snapshotSequence: 1 } };
   const environment: AldoEnvironment = {
     environmentId: id,
     threadId: "sleeping",
@@ -108,6 +126,7 @@ it("updates an already-seeded sleeping picker when models change, including acro
     repo: "",
     branch: "",
     state: "stopped",
+    shellSequence: 1,
   };
   const sync = async () => {
     await host.sync!([environment]);
@@ -126,7 +145,8 @@ it("updates an already-seeded sleeping picker when models change, including acro
   ];
   await sync();
   expect(cached().providers[0].models).toEqual([...provider.models, future]);
-  expect(host.refreshed).toHaveBeenCalledWith(id);
+  expect(host.refreshed).toHaveBeenCalledWith("cached-configs");
+  expect(host.refreshed).not.toHaveBeenCalledWith(id);
 
   // A new page loads the persisted modelsChecked entry for the same provider IDs.
   vi.resetModules();
@@ -152,8 +172,14 @@ it("updates an already-seeded sleeping picker when models change, including acro
   ];
   await sync();
   expect(host.seeds).toHaveBeenCalledTimes(3);
+  const configRefreshes = host.refreshed.mock.calls.filter(
+    ([atom]) => atom === "cached-configs",
+  ).length;
   host.settings = { responseStreamingMode: "turn" };
   await sync();
+  expect(host.refreshed.mock.calls.filter(([atom]) => atom === "cached-configs")).toHaveLength(
+    configRefreshes + 1,
+  );
   expect(cached().settings.responseStreamingMode).toBe("turn");
   expect(cached().providers[0].models[0].isDefault).toBe(true);
 
@@ -166,4 +192,67 @@ it("updates an already-seeded sleeping picker when models change, including acro
   ];
   await sync();
   expect(cached().providers[0].availability).toBe("unavailable");
+});
+
+it("refreshes the shared shell cache once per changed batch and leaves dormant runtime atoms closed", async () => {
+  const id = EnvironmentId.make("aldo-sleeping");
+  host.shells = { sleeping: { snapshotSequence: 3 } };
+  (await import("./shells")).installAldoShellSync();
+  const environment: AldoEnvironment = {
+    environmentId: id,
+    threadId: "sleeping",
+    label: "Sleeping",
+    repo: "",
+    branch: "",
+    state: "stopped",
+    shellSequence: 3,
+  };
+  await host.sync!([environment]);
+  expect(host.seedShells).toHaveBeenCalledWith({
+    environmentId: id,
+    shell: { snapshotSequence: 3 },
+    serverConfig: null,
+  });
+  expect(host.refreshed.mock.calls.filter(([atom]) => atom === "cached-shells")).toHaveLength(1);
+  expect(host.refreshed).not.toHaveBeenCalledWith(id);
+  await host.sync!([environment]);
+  expect(host.refreshed.mock.calls.filter(([atom]) => atom === "cached-shells")).toHaveLength(1);
+  host.shells = { sleeping: { snapshotSequence: 4 } };
+  await host.sync!([{ ...environment, shellSequence: 4 }]);
+  expect(host.refreshed.mock.calls.filter(([atom]) => atom === "cached-shells")).toHaveLength(2);
+});
+
+it("waits for successful cache writes before bulk refresh when another shell fails", async () => {
+  const id = EnvironmentId.make("aldo-sleeping");
+  const badId = EnvironmentId.make("aldo-bad");
+  host.shells = { sleeping: { snapshotSequence: 2 }, bad: { snapshotSequence: 2 } };
+  let finishWrite!: () => void;
+  const writing = new Promise<void>((resolve) => {
+    finishWrite = resolve;
+  });
+  host.seedShells.mockImplementation(
+    async ({ environmentId }: { environmentId: EnvironmentId }) => {
+      if (environmentId === badId) throw new Error("Invalid cache row");
+      await writing;
+    },
+  );
+  (await import("./shells")).installAldoShellSync();
+  const environment: AldoEnvironment = {
+    environmentId: id,
+    threadId: "sleeping",
+    label: "Sleeping",
+    repo: "",
+    branch: "",
+    state: "stopped",
+    shellSequence: 2,
+  };
+  const syncing = host.sync!([
+    { ...environment, environmentId: badId, threadId: "bad" },
+    environment,
+  ]);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(host.refreshed.mock.calls.filter(([atom]) => atom === "cached-shells")).toHaveLength(0);
+  finishWrite();
+  await syncing;
+  expect(host.refreshed.mock.calls.filter(([atom]) => atom === "cached-shells")).toHaveLength(1);
 });

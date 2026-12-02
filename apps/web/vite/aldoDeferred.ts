@@ -24,6 +24,7 @@ const ONLY_FROM: Readonly<Record<string, string>> = {
 // copy, shaken down to what they use; every other importer shares the real module, off Home.
 // Never for a function that reads or writes its module's state: the copy has its own.
 const OWN_COPY: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "components/pullRequest/pullRequestDetail.logic.ts": ["state/pullRequests.ts"],
   "components/SidebarStageBackdrop.tsx": ["components/AppSidebarLayout.tsx"],
   "components/Sidebar.logic.ts": [
     "aldo/preload.ts",
@@ -90,7 +91,9 @@ export function aldoDeferredModulesPlugin(): Plugin {
       if (source === "lucide-react") {
         return from === NodePath.join(SRC, "lib/lucideIconByName.ts") ? lucideWhole : null;
       }
-      if (!names.has(NodePath.parse(withoutQuery(source)).name)) return null;
+      // Imports omit .ts/.tsx; `.logic` is part of a module's name, not its extension.
+      if (!names.has(NodePath.basename(withoutQuery(source)).replace(/\.[jt]sx?$/, "")))
+        return null;
       const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
       const copiers =
         resolved && building ? OWN_COPY[NodePath.relative(SRC, resolved.id)] : undefined;

@@ -32,9 +32,35 @@ import { reuseProvidersIgnoringCheckedAt } from "./serverProviders.logic";
 // Subscribe to every environment's themes; primary can change without reconnecting or updating the subscription.
 export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRuntime, {
   initialConfigValueAtom: environmentSession.initialConfigValueAtom,
+  dormantEnvironmentIdsAtom: environmentCatalog.dormantEnvironmentIdsAtom,
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
   environmentThemes: true,
   usageLimitSources: true,
   usageLimitsCommand: true,
+});
+export const cachedEnvironmentServerConfigsAtom = Atom.make((get) => {
+  const projections = AsyncResult.getOrElse(
+    get(serverEnvironment.cachedProjectionsAtom),
+    () => new Map(),
+  );
+  return new Map<EnvironmentId, ServerConfig | null>(
+    [...projections].map(([environmentId, projection]) => [
+      environmentId,
+      projection?.config ?? null,
+    ]),
+  );
+});
+export const cachedEnvironmentHiddenThreadTagsAtom = Atom.make((get) => {
+  const tags = new Map<EnvironmentId, ReadonlyArray<string> | null>();
+  for (const [environmentId, config] of get(cachedEnvironmentServerConfigsAtom)) {
+    const settings = config?.settings;
+    const hidden =
+      settings?.hideTaggedThreads === true
+        ? settings.hiddenThreadTags.map((tag) => tag.trim()).filter((tag) => tag !== "")
+        : [];
+    tags.set(environmentId, hidden.length === 0 ? null : hidden);
+  }
+  return tags;
 });
 export const environmentUpdateStatesAtom = environmentAtomList(
   "web-environment-update-states",
@@ -44,6 +70,7 @@ export const updateOutdatedServer = createOutdatedServerUpdateCommand(connection
 export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
+  cachedServerConfigsAtom: cachedEnvironmentServerConfigsAtom,
 });
 
 interface PrimaryServerState {
@@ -142,7 +169,8 @@ const environmentConnectionsAtom = Atom.make((get) => {
     EnvironmentId,
     Pick<EnvironmentPresentation, "connection" | "serverConfig">
   >();
-  for (const [environmentId, entry] of get(environmentCatalog.catalogValueAtom).entries) {
+  const catalog = get(environmentCatalog.catalogValueAtom);
+  for (const [environmentId, entry] of catalog.entries) {
     const state = AsyncResult.getOrElse(
       get(environmentCatalog.stateAtom(environmentId)),
       () => AVAILABLE_CONNECTION_STATE,
@@ -152,7 +180,9 @@ const environmentConnectionsAtom = Atom.make((get) => {
         entry.unsupportedReason === undefined
           ? presentConnectionState(state)
           : { phase: "unsupported", error: entry.unsupportedReason, traceId: null },
-      serverConfig: get(serverEnvironment.configValueAtom(environmentId)),
+      serverConfig: catalog.dormantEnvironmentIds?.has(environmentId)
+        ? (get(cachedEnvironmentServerConfigsAtom).get(environmentId) ?? null)
+        : get(serverEnvironment.configValueAtom(environmentId)),
     });
   }
   return environments;

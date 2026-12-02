@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-const backend = vi.hoisted(() => ({ send: vi.fn(), turn: vi.fn() }));
+const backend = vi.hoisted(() => ({ send: vi.fn(), turn: vi.fn(), profile: vi.fn() }));
 vi.mock("./homeOutbox", () => ({
   keepHomeMessage: async () => {},
   dropHomeMessage: async () => {},
@@ -11,7 +11,7 @@ vi.mock("./homeOutbox", () => ({
 }));
 vi.mock("./assistantApi", () => ({
   aldoAssistant: { send: backend.send, turn: backend.turn },
-  requestAldoProfile: async () => ({ id: "u1" }),
+  requestAldoProfile: backend.profile,
   aldoAssistantInfo: async () => ({ available: true, images: null }),
 }));
 vi.mock("./directory", () => ({
@@ -35,12 +35,16 @@ vi.mock("./arrive", () => ({ useAldoArrive: () => ({}), useAldoArrived: () => tr
 
 import { AldoComposer, AldoConversation } from "./AldoAssistant";
 import { useAldoAssistant } from "./assistantSession";
+import { useAldoHomeDraft } from "./homeDraft";
 
 let root: Root;
 let container: HTMLDivElement;
 let touch = false;
+let account = 0;
 beforeEach(() => {
   touch = false;
+  backend.profile.mockReset().mockResolvedValue({ id: "u1" });
+  document.cookie = `aldo-who=${(++account).toString(16).padStart(32, "0")}; Path=/`;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "ResizeObserver",
@@ -55,7 +59,7 @@ beforeEach(() => {
     removeEventListener() {},
   }));
   Element.prototype.scrollIntoView = vi.fn();
-  useAldoAssistant.setState({ entries: [], historyLoaded: true });
+  useAldoAssistant.setState({ entries: [], historyLoaded: true, unsent: null });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -63,6 +67,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  document.cookie = "aldo-who=; Max-Age=0; Path=/";
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -192,4 +197,121 @@ it("replaces untouched seeded words, then keeps a draft the user edited", async 
   await type("My own draft");
   await act(async () => useAldoAssistant.setState({ unsent: "New suggestion" }));
   expect(container.querySelector("textarea")!.value).toBe("New suggestion My own draft");
+});
+
+async function remount() {
+  await act(async () => root.render(null));
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+}
+
+it("restores this account's draft after Home unmounts, including without a network read", async () => {
+  backend.profile.mockImplementation(() => {
+    throw new Error("Offline");
+  });
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  await type("Unsent words\nwith another line");
+  const previous = container.querySelector("textarea");
+  await remount();
+  expect(container.querySelector("textarea")).not.toBe(previous);
+  expect(container.querySelector("textarea")!.value).toBe("Unsent words\nwith another line");
+  expect(backend.profile).not.toHaveBeenCalled();
+});
+
+it("keeps explicit erasing and sending cleared after remount", async () => {
+  backend.send.mockImplementation(() => new Promise(() => {}));
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  await type("Erase me");
+  await type("");
+  await remount();
+  expect(container.querySelector("textarea")!.value).toBe("");
+  await send("Send me");
+  await remount();
+  expect(container.querySelector("textarea")!.value).toBe("");
+});
+
+it("drops the old account's draft when the account cookie rotates or disappears", async () => {
+  const first = "a".repeat(32);
+  document.cookie = `aldo-who=${first}; Path=/`;
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  await type("Private first account words");
+  document.cookie = `aldo-who=${"b".repeat(32)}; Path=/`;
+  await remount();
+  expect(container.querySelector("textarea")!.value).toBe("");
+  await type("Private second account words");
+  document.cookie = "aldo-who=; Max-Age=0; Path=/";
+  await remount();
+  expect(container.querySelector("textarea")!.value).toBe("");
+  await type("Unverified words");
+  await remount();
+  expect(container.querySelector("textarea")!.value).toBe("");
+  document.cookie = `aldo-who=${first}; Path=/`;
+  await remount();
+  expect(container.querySelector("textarea")!.value).toBe("");
+});
+
+it("merges seeded words with the restored draft", async () => {
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  await type("My draft");
+  await act(async () => root.render(null));
+  await act(async () => useAldoAssistant.setState({ unsent: "About this:" }));
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  expect(container.querySelector("textarea")!.value).toBe("About this: My draft");
+});
+
+it("does not let a delayed send erase a newer remounted draft", async () => {
+  let finishSend!: () => void;
+  backend.send.mockImplementation(() => new Promise(() => {}));
+  await act(async () =>
+    root.render(
+      <AldoComposer chips={[]} onChip={vi.fn()} onSend={(send) => (finishSend = send)} />,
+    ),
+  );
+  await type("Message being sent");
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click(),
+  );
+  await remount();
+  await type("New draft");
+  await act(async () => finishSend());
+  await remount();
+  expect(container.querySelector("textarea")!.value).toBe("New draft");
+});
+
+it("does not let an old mounted setter overwrite the cookie's new owner", async () => {
+  const setters: Record<string, (text: string) => void> = {};
+  function Draft({ name }: { name: string }) {
+    const [text, setText] = useAldoHomeDraft();
+    setters[name] = setText;
+    return <output>{text}</output>;
+  }
+  await act(async () => root.render(<Draft key="old" name="old" />));
+  await act(async () => setters.old!("First account"));
+  document.cookie = `aldo-who=${"c".repeat(32)}; Path=/`;
+  await act(async () =>
+    root.render(
+      <>
+        <Draft key="old" name="old" />
+        <Draft key="new" name="new" />
+      </>,
+    ),
+  );
+  await act(async () => setters.new!("Second account"));
+  await act(async () => setters.old!("Do not overwrite"));
+  await act(async () => root.render(<Draft key="remounted" name="new" />));
+  expect(container.textContent).toBe("Second account");
+});
+
+it("restores a draft and consumes a seed once through StrictMode replay", async () => {
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  await type("My draft");
+  await act(async () => root.render(null));
+  await act(async () => useAldoAssistant.setState({ unsent: "About this:" }));
+  await act(async () =>
+    root.render(
+      <StrictMode>
+        <AldoComposer chips={[]} onChip={vi.fn()} />
+      </StrictMode>,
+    ),
+  );
+  expect(container.querySelector("textarea")!.value).toBe("About this: My draft");
 });

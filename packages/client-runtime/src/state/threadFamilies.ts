@@ -139,6 +139,10 @@ export function createThreadFamilyAtoms<R, ER, E>(
     if (generation !== 0) registry.refresh(queryFor(environmentId, threadId, generation));
   };
 
+  const observedEnvironmentIdsAtom = Atom.make<ReadonlySet<EnvironmentId>>(
+    new Set<EnvironmentId>(),
+  ).pipe(Atom.keepAlive);
+
   const mountsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(EMPTY_MOUNTS).pipe(
       Atom.keepAlive,
@@ -166,6 +170,8 @@ export function createThreadFamilyAtoms<R, ER, E>(
     const atom = mountsAtom(environmentId);
     const mounts = registry.get(atom);
     const entry = mounts.get(key);
+    if (mounts.size === 0)
+      registry.update(observedEnvironmentIdsAtom, (ids) => new Set(ids).add(environmentId));
     registry.set(
       atom,
       new Map(mounts).set(key, { rows: entry?.rows ?? rows, count: (entry?.count ?? 0) + 1 }),
@@ -180,6 +186,12 @@ export function createThreadFamilyAtoms<R, ER, E>(
         next.set(key, { ...entry, count: entry.count - 1 });
       else next.delete(key);
       registry.set(atom, next);
+      if (next.size === 0)
+        registry.update(observedEnvironmentIdsAtom, (ids) => {
+          const remaining = new Set(ids);
+          remaining.delete(environmentId);
+          return remaining;
+        });
     };
   };
 
@@ -247,6 +259,8 @@ export function createThreadFamilyAtoms<R, ER, E>(
   });
 
   return {
+    /** Environments with explicitly mounted family, search or shelf rows. */
+    observedEnvironmentIdsAtom,
     /** The shell snapshot plus the rows of every mounted family. */
     snapshotAtom,
     /** The current generation's family read, for decisions that need a settled answer. */

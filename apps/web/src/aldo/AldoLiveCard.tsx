@@ -28,7 +28,7 @@ import {
 import { AldoLiveView } from "./AldoLiveView";
 import { useAldoArrive } from "./arrive";
 import { refreshAldoHome, useAldoHomeFeed, useAldoHomeReadAt } from "./homeFeed";
-import { useAldoLiveNow, useAldoLiveWork } from "./liveWork";
+import { useAldoLiveNow, useAldoLiveWork } from "./useLiveWork";
 import {
   liveLineOf,
   liveLineTime,
@@ -334,6 +334,7 @@ export function AldoThreadCard(props: {
         <button
           type="button"
           className={cn(PRIMARY, "w-full")}
+          data-aldo-open-thread=""
           // To its card at the end; what no card answers opens the thread.
           onClick={(event) => {
             if (!showAldoDecisionOf(c.thread)) open(c.thread, event.currentTarget);
@@ -441,6 +442,7 @@ export function AldoThreadCard(props: {
               <button
                 type="button"
                 className={cn(SECONDARY, "w-full")}
+                data-aldo-open-thread=""
                 onClick={(event) => open(c.thread, event.currentTarget)}
               >
                 Open the thread

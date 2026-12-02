@@ -5,7 +5,7 @@
 // call brings up what came back of work it handed over.
 
 import type { AldoHomeUpdate } from "./homeUpdate.logic";
-import type { AldoArtifact } from "./artifacts.logic";
+import { matchedChoice, type AldoArtifact } from "./artifacts.logic";
 import { type AldoFileUpload, type AldoFollowupNews } from "./assistantApi";
 import { type AldoStartState, type AldoThreadAttention } from "./directory";
 
@@ -756,6 +756,42 @@ export function liveCardIndexes(
     newest.set(`${entry.open.environmentId}\n${entry.open.threadId}`, index);
   });
   return new Set(newest.values());
+}
+
+/** Adjacent-message context in one pass, shared by every row in Home's conversation. */
+export function conversationMessageContext(
+  entries: ReadonlyArray<
+    ({ readonly kind: "message" } & AldoAssistantMessage) | { readonly kind: "action" | "call" }
+  >,
+): ReadonlyMap<AldoAssistantMessage, { answeredWith?: string; suppressChoiceEcho: boolean }> {
+  const result = new Map<
+    AldoAssistantMessage,
+    { answeredWith?: string; suppressChoiceEcho: boolean }
+  >();
+  let previous: AldoAssistantMessage | undefined;
+  let unanswered: Array<{ answeredWith?: string }> = [];
+  for (const entry of entries) {
+    if (entry.kind !== "message") continue;
+    const context: { answeredWith?: string; suppressChoiceEcho: boolean } = {
+      suppressChoiceEcho: false,
+    };
+    if (entry.role === "user") {
+      for (const reply of unanswered) reply.answeredWith = entry.text;
+      unanswered = [];
+      context.suppressChoiceEcho =
+        !entry.images?.length &&
+        !entry.files?.length &&
+        previous?.role === "assistant" &&
+        (previous.artifacts ?? []).some(
+          (artifact) => artifact.kind === "choices" && matchedChoice(artifact, entry.text) !== null,
+        );
+    } else {
+      unanswered.push(context);
+    }
+    result.set(entry, context);
+    previous = entry;
+  }
+  return result;
 }
 
 /** What the user said lately, for Aldo to check an action's `asked` against (the newest 80). */

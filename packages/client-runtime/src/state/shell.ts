@@ -847,12 +847,17 @@ export function createEnvironmentShellSummaryAtom(input: {
 export function createEnvironmentServerConfigsAtom(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+  readonly cachedServerConfigsAtom?: Atom.Atom<ReadonlyMap<EnvironmentId, ServerConfig | null>>;
 }) {
   let previousServerConfigs = EMPTY_SERVER_CONFIGS;
   return Atom.make((get) => {
     const next = new Map<EnvironmentId, ServerConfig>();
-    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      const config = get(input.serverConfigValueAtom(environmentId));
+    const catalog = get(input.catalogValueAtom);
+    for (const environmentId of enabledEnvironmentIds(catalog)) {
+      const config =
+        input.cachedServerConfigsAtom && catalog.dormantEnvironmentIds?.has(environmentId)
+          ? (get(input.cachedServerConfigsAtom).get(environmentId) ?? null)
+          : get(input.serverConfigValueAtom(environmentId));
       if (config !== null) {
         next.set(environmentId, config);
       }
@@ -894,11 +899,126 @@ export function createEnvironmentShellAtoms<R, E>(
     | R,
     E
   >,
+  options?: {
+    readonly dormantEnvironmentIdsAtom: Atom.Atom<ReadonlySet<EnvironmentId>>;
+    readonly catalogValueAtom?: Atom.Atom<EnvironmentCatalogState>;
+  },
 ) {
-  const stateAtom = Atom.family((environmentId: EnvironmentId) =>
+  // One cache read projection for the fleet avoids a stream and its observers per sleeping host.
+  let cachedStates: ReadonlyMap<EnvironmentId, EnvironmentShellState> = new Map();
+  let reloadCachedStates = false;
+  let previousDormantIds: ReadonlySet<EnvironmentId> = new Set();
+  const pendingDormantLoads = new Set<EnvironmentId>();
+  const loadCachedStatesAtom = runtime.atom((get) => {
+    const catalog =
+      options?.catalogValueAtom === undefined ? undefined : get(options.catalogValueAtom);
+    const eligible = catalog?.isReady ? new Set(enabledEnvironmentIds(catalog)) : undefined;
+    if (eligible !== undefined)
+      cachedStates = new Map([...cachedStates].filter(([id]) => eligible.has(id)));
+    const ids =
+      options === undefined
+        ? []
+        : [...get(options.dormantEnvironmentIdsAtom)].filter(
+            (id) => eligible === undefined || eligible.has(id),
+          );
+    const nextDormantIds = new Set(ids);
+    for (const id of pendingDormantLoads)
+      if (!nextDormantIds.has(id)) pendingDormantLoads.delete(id);
+    const retained = new Map(cachedStates);
+    for (const id of ids) {
+      if (!previousDormantIds.has(id)) retained.delete(id);
+      if (!retained.has(id)) pendingDormantLoads.add(id);
+    }
+    cachedStates = retained;
+    previousDormantIds = nextDormantIds;
+    const reuseCached = !reloadCachedStates;
+    return Effect.forEach(
+      ids,
+      (environmentId) =>
+        reuseCached && cachedStates.has(environmentId)
+          ? Effect.succeed([environmentId, cachedStates.get(environmentId)!] as const)
+          : loadCachedShell(environmentId).pipe(
+              Effect.map((cached) => {
+                const snapshot = cachedShellRows(cached);
+                return [
+                  environmentId,
+                  { ...EMPTY_SHELL_STATE, snapshot, status: shellStatusForSnapshot(snapshot) },
+                ] as const;
+              }),
+            ),
+      { concurrency: 8 },
+    ).pipe(
+      Effect.map((states) => {
+        const next = new Map(states);
+        reloadCachedStates = false;
+        // A summary may be acquired before its point atom was ever read. Keep its cached
+        // value available while that first detailed projection loads the same cache.
+        cachedStates = new Map([...cachedStates, ...next]);
+        for (const id of next.keys()) pendingDormantLoads.delete(id);
+        return next;
+      }),
+    );
+  });
+  const cachedStatesAtom = Atom.readable(
+    (get) => {
+      const result = get(loadCachedStatesAtom);
+      return result.waiting && pendingDormantLoads.size > 0
+        ? AsyncResult.map(
+            result,
+            (states) => new Map([...states].filter(([id]) => !pendingDormantLoads.has(id))),
+          )
+        : result;
+    },
+    (refresh) => {
+      // Keep the displayed fleet until the replacement cache read completes.
+      reloadCachedStates = true;
+      refresh(loadCachedStatesAtom);
+    },
+  );
+  const liveStateAtom = Atom.family((environmentId: EnvironmentId) =>
     runtime.atom(shellStateChanges(environmentId), {
       initialValue: EMPTY_SHELL_STATE,
     }),
+  );
+
+  const stateAtom = Atom.family((environmentId: EnvironmentId) =>
+    options === undefined
+      ? liveStateAtom(environmentId)
+      : Atom.readable(
+          (get) => {
+            if (options.catalogValueAtom !== undefined) {
+              const entry = get(options.catalogValueAtom).entries.get(environmentId);
+              if (!entry?.enabled || entry.unsupportedReason !== undefined) {
+                const next = new Map(cachedStates);
+                next.delete(environmentId);
+                cachedStates = next;
+                return AsyncResult.success(EMPTY_SHELL_STATE);
+              }
+            }
+            if (
+              options !== undefined &&
+              get(options.dormantEnvironmentIdsAtom).has(environmentId)
+            ) {
+              const cached = AsyncResult.getOrElse(
+                get(cachedStatesAtom),
+                () => new Map<EnvironmentId, EnvironmentShellState>(),
+              );
+              return AsyncResult.success(cached.get(environmentId) ?? EMPTY_SHELL_STATE);
+            }
+            const live = get(liveStateAtom(environmentId));
+            const previous = Option.getOrNull(get.self<typeof live>());
+            if (AsyncResult.isSuccess(live) && live.value === EMPTY_SHELL_STATE) {
+              if (previous !== null && AsyncResult.isSuccess(previous)) return previous;
+              const cached = cachedStates.get(environmentId);
+              if (cached !== undefined) return AsyncResult.success(cached);
+            }
+            return live;
+          },
+          (refresh) => {
+            refresh(cachedStatesAtom);
+            refresh(liveStateAtom(environmentId));
+          },
+        ),
   );
 
   const stateValueAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -911,6 +1031,7 @@ export function createEnvironmentShellAtoms<R, E>(
 
   return {
     stateAtom,
+    cachedStatesAtom,
     stateValueAtom,
     statusAtom,
     hasSnapshotAtom,

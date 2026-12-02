@@ -5,16 +5,23 @@ import { WS_METHODS } from "@t3tools/contracts";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { environmentShell, environmentSnapshotAtom, expectsPrimaryEnvironment } from "./shell";
+import {
+  cachedEnvironmentSnapshotsAtom,
+  environmentShell,
+  environmentSnapshotAtom,
+  expectsPrimaryEnvironment,
+} from "./shell";
 import { parseScopedProjectKey } from "@t3tools/client-runtime/environment";
 import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { serverEnvironment } from "./server";
+import { cachedEnvironmentServerConfigsAtom, serverEnvironment } from "./server";
 
 export const environmentProjects = createEnvironmentProjectAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   snapshotAtom: environmentSnapshotAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
+  cachedSnapshotsAtom: cachedEnvironmentSnapshotsAtom,
+  cachedServerConfigsAtom: cachedEnvironmentServerConfigsAtom,
 });
 export const projectEnvironment = createProjectEnvironmentAtoms(connectionAtomRuntime, {
   projectAtom: environmentProjects.projectAtom,

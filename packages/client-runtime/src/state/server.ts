@@ -72,6 +72,8 @@ import {
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
+import { enabledEnvironmentIds, type EnvironmentCatalogState } from "./connections.ts";
+
 export type { ServerConfigProjection } from "./serverConfigProjection.ts";
 
 export type ServerUpdateStage = "downloading" | "installing" | "resuming";
@@ -927,6 +929,8 @@ export function createServerEnvironmentAtoms<R, E>(
       environmentId: EnvironmentId,
     ) => Atom.Atom<ServerConfig | null>;
     readonly environmentThemes?: boolean;
+    readonly dormantEnvironmentIdsAtom?: Atom.Atom<ReadonlySet<EnvironmentId>>;
+    readonly catalogValueAtom?: Atom.Atom<EnvironmentCatalogState>;
     readonly usageLimitSources?: boolean;
     readonly usageLimitsCommand?: boolean;
     readonly providerCatalogsOnDemand?: boolean;
@@ -948,7 +952,70 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:fetched-machine-catalogs:${environmentId}`),
     ),
   );
-  const configProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
+  let cachedProjections: ReadonlyMap<EnvironmentId, ServerConfigProjection | null> = new Map();
+  let reloadCachedProjections = false;
+  let previousDormantIds: ReadonlySet<EnvironmentId> = new Set();
+  const pendingDormantLoads = new Set<EnvironmentId>();
+  const loadCachedProjectionsAtom = runtime.atom((get) => {
+    const catalog =
+      options.catalogValueAtom === undefined ? undefined : get(options.catalogValueAtom);
+    const eligible = catalog?.isReady ? new Set(enabledEnvironmentIds(catalog)) : undefined;
+    if (eligible !== undefined)
+      cachedProjections = new Map([...cachedProjections].filter(([id]) => eligible.has(id)));
+    const ids =
+      options.dormantEnvironmentIdsAtom === undefined
+        ? []
+        : [...get(options.dormantEnvironmentIdsAtom)].filter(
+            (id) => eligible === undefined || eligible.has(id),
+          );
+    const nextDormantIds = new Set(ids);
+    for (const id of pendingDormantLoads)
+      if (!nextDormantIds.has(id)) pendingDormantLoads.delete(id);
+    const retained = new Map(cachedProjections);
+    for (const id of ids) {
+      if (!previousDormantIds.has(id)) retained.delete(id);
+      if (!retained.has(id)) pendingDormantLoads.add(id);
+    }
+    cachedProjections = retained;
+    previousDormantIds = nextDormantIds;
+    const reuseCached = !reloadCachedProjections;
+    return Effect.forEach(
+      ids,
+      (environmentId) =>
+        reuseCached && cachedProjections.has(environmentId)
+          ? Effect.succeed([environmentId, cachedProjections.get(environmentId)!] as const)
+          : loadCachedServerConfig(environmentId).pipe(
+              Effect.map((projection) => [environmentId, Option.getOrNull(projection)] as const),
+            ),
+      { concurrency: 8 },
+    ).pipe(
+      Effect.map((projections) => {
+        const next = new Map(projections);
+        reloadCachedProjections = false;
+        cachedProjections = new Map([...cachedProjections, ...next]);
+        for (const id of next.keys()) pendingDormantLoads.delete(id);
+        return next;
+      }),
+    );
+  });
+  const cachedProjectionsAtom = Atom.readable(
+    (get) => {
+      const result = get(loadCachedProjectionsAtom);
+      return result.waiting && pendingDormantLoads.size > 0
+        ? AsyncResult.map(
+            result,
+            (projections) =>
+              new Map([...projections].filter(([id]) => !pendingDormantLoads.has(id))),
+          )
+        : result;
+    },
+    (refresh) => {
+      // Keep the displayed fleet until the replacement cache read completes.
+      reloadCachedProjections = true;
+      refresh(loadCachedProjectionsAtom);
+    },
+  );
+  const liveConfigProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
     runtime
       .atom((get) =>
         serverConfigStateChanges(
@@ -972,6 +1039,48 @@ export function createServerEnvironmentAtoms<R, E>(
         Atom.withLabel(`environment-data:server:config-projection:${environmentId}`),
       ),
   );
+  const configProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
+    options.dormantEnvironmentIdsAtom === undefined
+      ? liveConfigProjectionFamily(environmentId)
+      : Atom.readable(
+          (get) => {
+            if (options.catalogValueAtom !== undefined) {
+              const entry = get(options.catalogValueAtom).entries.get(environmentId);
+              if (!entry?.enabled || entry.unsupportedReason !== undefined) {
+                const next = new Map(cachedProjections);
+                next.delete(environmentId);
+                cachedProjections = next;
+                return AsyncResult.initial<ServerConfigProjection>();
+              }
+            }
+            if (
+              options.dormantEnvironmentIdsAtom !== undefined &&
+              get(options.dormantEnvironmentIdsAtom).has(environmentId)
+            ) {
+              const projections = AsyncResult.getOrElse(
+                get(cachedProjectionsAtom),
+                () => new Map<EnvironmentId, ServerConfigProjection | null>(),
+              );
+              const projection = projections.get(environmentId);
+              return projection == null
+                ? AsyncResult.initial<ServerConfigProjection>()
+                : AsyncResult.success(projection);
+            }
+            const live = get(liveConfigProjectionFamily(environmentId));
+            const previous = Option.getOrNull(get.self<typeof live>());
+            if (AsyncResult.isInitial(live)) {
+              if (previous !== null && AsyncResult.isSuccess(previous)) return previous;
+              const cached = cachedProjections.get(environmentId);
+              if (cached != null) return AsyncResult.success(cached);
+            }
+            return live;
+          },
+          (refresh) => {
+            refresh(cachedProjectionsAtom);
+            refresh(liveConfigProjectionFamily(environmentId));
+          },
+        ),
+  );
   const configProjection = (target: {
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerConfig>;
@@ -991,13 +1100,20 @@ export function createServerEnvironmentAtoms<R, E>(
     }
     let previousProviders: ServerConfig["providers"] | undefined;
     return Atom.make((get): ServerConfig | null => {
+      if (options.catalogValueAtom !== undefined) {
+        const entry = get(options.catalogValueAtom).entries.get(environmentId);
+        if (!entry?.enabled || entry.unsupportedReason !== undefined) return null;
+      }
       const projection = AsyncResult.getOrElse(
         get(configProjection({ environmentId, input: {} })),
         () => null,
       );
       const config = resolveServerConfigValue(
         projection,
-        get(options.initialConfigValueAtom(environmentId)),
+        options.dormantEnvironmentIdsAtom !== undefined &&
+          get(options.dormantEnvironmentIdsAtom).has(environmentId)
+          ? null
+          : get(options.initialConfigValueAtom(environmentId)),
       );
       if (config === null) return null;
       const merged = withFetchedWorkspaceSnapshots(
@@ -1640,6 +1756,7 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 5 * 60_000,
     }),
     configProjection,
+    cachedProjectionsAtom,
     welcome,
     legacyThreadMigration: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:legacy-thread-migration",

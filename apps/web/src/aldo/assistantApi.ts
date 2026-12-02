@@ -1,3 +1,4 @@
+import { takePreloadedAldoHistory } from "./historyPreload";
 import { homeUpdateOf } from "./homeUpdate.logic";
 // Assistant conversation, voice, brief and memory APIs.
 
@@ -481,7 +482,7 @@ export const aldoAssistant = {
    * `call` item where it began, not its turns; an older one returns every turn, and says so.
    */
   history: async (limit = 50): Promise<AldoHistory> => {
-    const body = await api<{
+    type HistoryBody = {
       messages: Array<
         | {
             role: "user" | "assistant";
@@ -495,7 +496,11 @@ export const aldoAssistant = {
         | { call: Omit<AldoCall, "at">; at: string }
       >;
       calls?: boolean;
-    }>(`/api/assistant/history?limit=${limit}&calls=1`);
+    };
+    const preloaded = limit === 50 ? takePreloadedAldoHistory() : null;
+    const body =
+      ((await preloaded) as HistoryBody | null) ??
+      (await api<HistoryBody>(`/api/assistant/history?limit=${limit}&calls=1`));
     return Object.assign(
       body.messages.map((m) =>
         "call" in m

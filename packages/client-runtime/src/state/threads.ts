@@ -24,7 +24,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient } from "effect/http";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
@@ -57,6 +57,7 @@ import {
   type ThreadHistoryMeta,
 } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
+import type { EnvironmentCatalogState } from "./connections.ts";
 import { makeThreadRequestsResolvedAnnouncer } from "./threadRequests.ts";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
@@ -1248,6 +1249,7 @@ export function createEnvironmentThreadStateAtoms<R, E>(
     | R,
     E
   >,
+  options?: { readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState> },
 ) {
   // Cache definitions must outlive collectible live-atom definitions. The
   // registry retains these nodes without retaining environment or RPC scopes.
@@ -1260,7 +1262,7 @@ export function createEnvironmentThreadStateAtoms<R, E>(
       Atom.withLabel(`environment-thread-resume:${key}`),
     ),
   );
-  const family = Atom.family((key: string) => {
+  const makeLiveAtom = (key: string) => {
     const { environmentId, threadId } = parseThreadKey(key);
     const resumeAtom = resumeFamily(key);
     return runtime
@@ -1278,6 +1280,38 @@ export function createEnvironmentThreadStateAtoms<R, E>(
         },
       )
       .pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-state:${key}`));
+  };
+  const family = Atom.family((key: string) => {
+    if (options === undefined) return makeLiveAtom(key);
+    const { environmentId } = parseThreadKey(key);
+    // Atom definitions can be shared by registries; eligibility and its live
+    // generation belong to each registry, like the retained resume cache.
+    const eligibilityAtom = Atom.make(() => ({ denied: false, live: makeLiveAtom(key) })).pipe(
+      Atom.setIdleTTL(THREAD_SNAPSHOT_IDLE_TTL_MS),
+    );
+    return Atom.make((get) => {
+      get.mount(eligibilityAtom);
+      const eligibility = get.once(eligibilityAtom);
+      const catalog = get(options.catalogValueAtom);
+      // A loading catalog cannot revoke access or restore a prior revocation.
+      if (catalog.isReady) {
+        const entry = catalog.entries.get(environmentId);
+        const nextDenied = !entry?.enabled || entry.unsupportedReason !== undefined;
+        if (nextDenied && !eligibility.denied) {
+          const resume = get.once(resumeFamily(key));
+          resume.snapshot = undefined;
+          resume.owner = undefined;
+        } else if (!nextDenied && eligibility.denied) {
+          // The old live atom may still be collecting. Re-entry must neither
+          // display its retained value nor resume its revoked sequence.
+          eligibility.live = makeLiveAtom(key);
+        }
+        eligibility.denied = nextDenied;
+      }
+      return eligibility.denied
+        ? AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE)
+        : get(eligibility.live);
+    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-eligible:${key}`));
   });
 
   return {

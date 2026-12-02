@@ -23,6 +23,8 @@ import {
 export interface EnvironmentCatalogState {
   readonly isReady: boolean;
   readonly entries: ReadonlyMap<EnvironmentIdType, ConnectionCatalogEntry>;
+  /** Listed environments whose runtime has not been acquired. */
+  readonly dormantEnvironmentIds?: ReadonlySet<EnvironmentIdType>;
 }
 
 export function* enabledEnvironmentIds(
@@ -34,6 +36,10 @@ export function* enabledEnvironmentIds(
     }
   }
 }
+
+const DORMANT_CONNECTION_RESULT = AsyncResult.success(DORMANT_CONNECTION_STATE);
+
+const EMPTY_DORMANT_ENVIRONMENT_IDS: ReadonlySet<EnvironmentIdType> = new Set();
 
 const EMPTY_ENVIRONMENT_CATALOG_STATE: EnvironmentCatalogState = Object.freeze({
   isReady: false,
@@ -50,9 +56,11 @@ export function createEnvironmentCatalogAtoms<R, E>(
       EnvironmentRegistry.EnvironmentRegistry.pipe(
         Effect.map((registry) =>
           SubscriptionRef.changes(registry.entries).pipe(
-            Stream.map((entries) => ({
+            Stream.zipLatest(SubscriptionRef.changes(registry.dormant)),
+            Stream.map(([entries, dormantEnvironmentIds]) => ({
               isReady: true,
               entries,
+              dormantEnvironmentIds,
             })),
           ),
         ),
@@ -106,7 +114,18 @@ export function createEnvironmentCatalogAtoms<R, E>(
     AsyncResult.getOrElse(get(networkStatusAtom), () => "unknown" as const),
   ).pipe(Atom.withLabel("environment-network-status-value"));
 
-  const stateAtom = Atom.family((environmentId: EnvironmentIdType) =>
+  const dormantEnvironmentIdsAtom = Atom.make(
+    (get): ReadonlySet<EnvironmentIdType> =>
+      get(catalogValueAtom).dormantEnvironmentIds ?? EMPTY_DORMANT_ENVIRONMENT_IDS,
+  );
+  const activeEnvironmentIdsAtom = Atom.make((get) => {
+    const catalog = get(catalogValueAtom);
+    return [...enabledEnvironmentIds(catalog)].filter(
+      (environmentId) => !catalog.dormantEnvironmentIds?.has(environmentId),
+    );
+  });
+
+  const liveStateAtom = Atom.family((environmentId: EnvironmentIdType) =>
     runtime.atom(
       followStreamInEnvironment(
         environmentId,
@@ -118,6 +137,14 @@ export function createEnvironmentCatalogAtoms<R, E>(
         Stream.succeed(DORMANT_CONNECTION_STATE),
       ),
       { initialValue: AVAILABLE_CONNECTION_STATE },
+    ),
+  );
+
+  const stateAtom = Atom.family((environmentId: EnvironmentIdType) =>
+    Atom.make((get) =>
+      get(dormantEnvironmentIdsAtom).has(environmentId)
+        ? DORMANT_CONNECTION_RESULT
+        : get(liveStateAtom(environmentId)),
     ),
   );
 
@@ -201,6 +228,8 @@ export function createEnvironmentCatalogAtoms<R, E>(
     networkStatusAtom,
     networkStatusValueAtom,
     stateAtom,
+    dormantEnvironmentIdsAtom,
+    activeEnvironmentIdsAtom,
     sessionGenerationAtom,
     register,
     remove,

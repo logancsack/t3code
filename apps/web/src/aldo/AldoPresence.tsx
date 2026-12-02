@@ -18,7 +18,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover"
 import { cn } from "~/lib/utils";
 import { ContinueButton } from "./AldoContinue";
 import { ThreadLink } from "./AldoHomeInbox";
-import { useAldoLiveNow, useAldoLiveWork } from "./liveWork";
+import { useAldoLiveNow, useAldoLiveWork } from "./useLiveWork";
 import { liveLineOf, liveLineText } from "./liveWork.logic";
 import { showAldoThreadCard } from "./show";
 import { useAldoAssistant } from "./assistantSession";

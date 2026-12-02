@@ -37,6 +37,7 @@ import { v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { createEnvironmentThreadStateAtoms, type EnvironmentThreadState } from "./threads.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
+import type { EnvironmentCatalogState } from "./connections.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -54,6 +55,7 @@ const SNAPSHOT: OrchestrationV2ThreadDetailSnapshot = { snapshotSequence: 7, pro
 const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?: {
   readonly snapshot?: OrchestrationV2ThreadDetailSnapshot;
   readonly socketSnapshot?: false;
+  readonly catalogValueAtom?: Atom.Atom<EnvironmentCatalogState>;
 }) {
   const subscriptions = yield* Queue.unbounded<{
     readonly afterSequence: number | undefined;
@@ -214,7 +216,12 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
       ),
     ),
   );
-  const raw = createEnvironmentThreadStateAtoms(runtime);
+  const raw = createEnvironmentThreadStateAtoms(
+    runtime,
+    options?.catalogValueAtom === undefined
+      ? undefined
+      : { catalogValueAtom: options.catalogValueAtom },
+  );
   const details = createEnvironmentThreadDetailAtoms(raw.stateAtom);
   const ref = { environmentId: TARGET.environmentId, threadId: THREAD_ID };
   const stateAtom = details.stateAtom(ref);
@@ -262,6 +269,105 @@ describe("createEnvironmentThreadStateAtoms", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
+
+  it.effect(
+    "drops revoked selected details and their subscription without resuming them on re-entry",
+    () =>
+      Effect.gen(function* () {
+        const entry = { target: TARGET, profile: Option.none(), enabled: true };
+        const allowed: EnvironmentCatalogState = {
+          isReady: true,
+          entries: new Map([[TARGET.environmentId, entry]]),
+        };
+        const catalog = Atom.make<EnvironmentCatalogState>({ isReady: false, entries: new Map() });
+        const h = yield* makeHarness({ catalogValueAtom: catalog });
+        let unmount = h.registry.mount(h.stateAtom);
+        let subscription = yield* Queue.take(h.subscriptions);
+        yield* Queue.offer(subscription.events, { kind: "synchronized" });
+        yield* observeState(h.registry, h.stateAtom, (state) => state.status === "live");
+        h.registry.set(catalog, allowed);
+        // A transiently unavailable catalog preserves still-authorized content.
+        h.registry.set(catalog, { isReady: false, entries: new Map() });
+        expect(currentThread(h.registry, h.stateAtom).thread.title).toBe("Cached thread");
+        expect(h.counts().active).toBe(1);
+        h.registry.set(catalog, allowed);
+
+        for (const entries of [
+          new Map<EnvironmentId, ConnectionCatalogEntry>(),
+          new Map([[TARGET.environmentId, { ...entry, enabled: false }]]),
+          new Map([[TARGET.environmentId, { ...entry, unsupportedReason: "Upgrade required" }]]),
+        ]) {
+          const opened = h.counts().opened;
+          h.registry.set(catalog, { isReady: true, entries });
+          expect(Option.isNone(h.registry.get(h.stateAtom).data)).toBe(true);
+          yield* Deferred.await(subscription.closed);
+          expect(h.counts().active).toBe(0);
+          // Losing the catalog after a known revocation must not re-subscribe.
+          h.registry.set(catalog, { isReady: false, entries: new Map() });
+          yield* Effect.yieldNow;
+          expect(h.counts().opened).toBe(opened);
+          expect(Option.isNone(h.registry.get(h.stateAtom).data)).toBe(true);
+          unmount();
+          yield* Effect.yieldNow;
+          unmount = h.registry.mount(h.stateAtom);
+          expect(Option.isNone(h.registry.get(h.stateAtom).data)).toBe(true);
+          expect(h.counts().opened).toBe(opened);
+
+          h.registry.set(catalog, allowed);
+          expect(Option.isNone(h.registry.get(h.stateAtom).data)).toBe(true);
+          subscription = yield* Queue.take(h.subscriptions);
+          expect(subscription.afterSequence).toBeUndefined();
+          yield* Queue.offer(subscription.events, { kind: "synchronized" });
+          yield* observeState(h.registry, h.stateAtom, (state) => state.status === "live");
+          expect(currentThread(h.registry, h.stateAtom).thread.title).toBe("Cached thread");
+          expect(h.counts().active).toBe(1);
+        }
+        unmount();
+        yield* Deferred.await(subscription.closed);
+      }),
+  );
+
+  it.effect("keeps selected eligibility independent across atom registries", () =>
+    Effect.gen(function* () {
+      const catalog = Atom.make<EnvironmentCatalogState>({
+        isReady: true,
+        entries: new Map([
+          [TARGET.environmentId, { target: TARGET, profile: Option.none(), enabled: true }],
+        ]),
+      });
+      const h = yield* makeHarness({ catalogValueAtom: catalog });
+      const secondRegistry = yield* h.makeRegistry;
+      const firstUnmount = h.registry.mount(h.stateAtom);
+      const first = yield* Queue.take(h.subscriptions);
+      yield* Queue.offer(first.events, { kind: "synchronized" });
+      yield* observeState(h.registry, h.stateAtom, (state) => state.status === "live");
+      const secondUnmount = secondRegistry.mount(h.stateAtom);
+      const second = yield* Queue.take(h.subscriptions);
+      yield* Queue.offer(second.events, { kind: "synchronized" });
+      yield* observeState(secondRegistry, h.stateAtom, (state) => state.status === "live");
+      h.registry.set(catalog, { isReady: true, entries: new Map() });
+      yield* Deferred.await(first.closed);
+      expect(Option.isNone(h.registry.get(h.stateAtom).data)).toBe(true);
+      secondRegistry.set(catalog, { isReady: false, entries: new Map() });
+      expect(currentThread(secondRegistry, h.stateAtom).thread.title).toBe("Cached thread");
+      expect(h.counts().active).toBe(1);
+      firstUnmount();
+      secondUnmount();
+      yield* Deferred.await(second.closed);
+    }),
+  );
+
+  it.effect("does not read or subscribe a selected point already denied by the ready catalog", () =>
+    Effect.gen(function* () {
+      const catalog = Atom.make<EnvironmentCatalogState>({ isReady: true, entries: new Map() });
+      const h = yield* makeHarness({ catalogValueAtom: catalog });
+      const unmount = h.registry.mount(h.stateAtom);
+      expect(Option.isNone(h.registry.get(h.stateAtom).data)).toBe(true);
+      yield* Effect.yieldNow;
+      expect(h.counts()).toEqual({ httpLoads: 0, diskLoads: 0, opened: 0, active: 0 });
+      unmount();
+    }),
+  );
 
   it.effect("keeps warm data and resumes a completed cursor without loading another snapshot", () =>
     Effect.gen(function* () {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   actionsDone,
+  conversationMessageContext,
   callLength,
   callLinksFrom,
   onCall,
@@ -1004,4 +1005,40 @@ describe("a call in the conversation", () => {
     ]);
     expect(withCalls(entries, [card()], "2026-10-25T18:30:00.000Z")).toBe(entries);
   });
+});
+
+it("keeps choice echoes and the next user answer correct across actions, calls and consecutive replies", () => {
+  const choices = {
+    kind: "choices",
+    options: [{ label: "Small", reply: "Use the small plan" }],
+  } as const;
+  const message = (role: "user" | "assistant", text: string) =>
+    ({ kind: "message", role, text, at: "2026-12-02T00:00:00Z" }) as const;
+  const first = message("assistant", "Here is the plan.");
+  const picker = { ...message("assistant", "Which plan?"), artifacts: [choices] };
+  const chosen = message("user", "Use the small plan");
+  const attached = { ...chosen, images: ["image.png"] };
+  const followup = message("assistant", "The work is running.");
+  const next = message("user", "Keep going.");
+  const secondPicker = { ...picker };
+  const last = { ...followup };
+  const entries = [
+    first,
+    picker,
+    { kind: "action" as const },
+    { kind: "call" as const },
+    chosen,
+    secondPicker,
+    attached,
+    followup,
+    next,
+    last,
+  ];
+  const context = conversationMessageContext(entries);
+  expect(context.get(first)?.answeredWith).toBe("Use the small plan");
+  expect(context.get(chosen)?.suppressChoiceEcho).toBe(true);
+  expect(context.get(attached)?.suppressChoiceEcho).toBe(false);
+  expect(context.get(next)?.suppressChoiceEcho).toBe(false);
+  expect(context.get(followup)?.answeredWith).toBe("Keep going.");
+  expect(context.get(last)?.answeredWith).toBeUndefined();
 });

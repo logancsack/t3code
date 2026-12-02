@@ -13,7 +13,7 @@ import {
   type EnvironmentCatalogState,
   enabledEnvironmentIds,
 } from "@t3tools/client-runtime/state/connections";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, OrchestrationV2ShellSnapshot } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -24,8 +24,19 @@ import { isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 
 export const shellEnvironment = createShellEnvironmentAtoms(connectionAtomRuntime);
-export const environmentShell = createEnvironmentShellAtoms(connectionAtomRuntime);
+export const environmentShell = createEnvironmentShellAtoms(connectionAtomRuntime, {
+  dormantEnvironmentIdsAtom: environmentCatalog.dormantEnvironmentIdsAtom,
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+});
 export const environmentSnapshotAtom = createEnvironmentSnapshotAtom(environmentShell.stateAtom);
+export const cachedEnvironmentSnapshotsAtom = Atom.make((get) => {
+  const states = AsyncResult.getOrElse(get(environmentShell.cachedStatesAtom), () => new Map());
+  const snapshots = new Map<EnvironmentId, OrchestrationV2ShellSnapshot>();
+  for (const [environmentId, state] of states) {
+    if (Option.isSome(state.snapshot)) snapshots.set(environmentId, state.snapshot.value);
+  }
+  return snapshots;
+});
 
 const NO_SHELL_STATUS_ATOM = Atom.make<EnvironmentShellStatus | null>(null).pipe(
   Atom.withLabel("web-environment-shell-status:none"),
@@ -54,7 +65,7 @@ let previousLiveEnvironmentIds: ReadonlySet<EnvironmentId> = new Set();
 /** Environments whose threads reflect the server now, not a cache or a resync in flight. */
 export const liveShellEnvironmentIdsAtom = Atom.make((get) => {
   const next = new Set<EnvironmentId>();
-  for (const environmentId of enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))) {
+  for (const environmentId of get(environmentCatalog.activeEnvironmentIdsAtom)) {
     if (get(environmentShell.statusAtom(environmentId)) === "live") next.add(environmentId);
   }
   if (
@@ -72,7 +83,12 @@ export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
   if (Option.isNone(catalog)) {
     return false;
   }
+  if (catalog.value.dormantEnvironmentIds?.size) {
+    const cached = get(environmentShell.cachedStatesAtom);
+    if (!AsyncResult.isSuccess(cached) || cached.waiting) return false;
+  }
   for (const environmentId of enabledEnvironmentIds(catalog.value)) {
+    if (catalog.value.dormantEnvironmentIds?.has(environmentId)) continue;
     if (Option.isSome(get(environmentShell.stateValueAtom(environmentId)).snapshot)) {
       continue;
     }
@@ -113,6 +129,7 @@ export function createAllEnvironmentProjectSnapshotsReadyAtom(input: {
     const catalog = get(input.catalogValueAtom);
     if (!catalogIsComplete(catalog, input.requiresPrimaryEnvironment)) return false;
     for (const environmentId of enabledEnvironmentIds(catalog)) {
+      if (catalog.dormantEnvironmentIds?.has(environmentId)) return false;
       const shell = get(input.shellStateValueAtom(environmentId));
       if (shell.status !== "live" || Option.isNone(shell.snapshot)) return false;
     }
@@ -135,7 +152,12 @@ export function expectsPrimaryEnvironment(): boolean {
 export const allReachableShellsLiveAtom = Atom.make((get) => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   if (!catalogIsComplete(catalog, expectsPrimaryEnvironment())) return false;
+  if (catalog.dormantEnvironmentIds?.size) {
+    const cached = get(environmentShell.cachedStatesAtom);
+    if (!AsyncResult.isSuccess(cached) || cached.waiting) return false;
+  }
   for (const environmentId of enabledEnvironmentIds(catalog)) {
+    if (catalog.dormantEnvironmentIds?.has(environmentId)) continue;
     const shell = get(environmentShell.stateValueAtom(environmentId));
     if (shell.status === "live" && Option.isSome(shell.snapshot)) continue;
     const state = AsyncResult.value(get(environmentCatalog.stateAtom(environmentId)));

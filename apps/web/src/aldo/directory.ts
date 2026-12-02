@@ -252,6 +252,15 @@ export function getAldoEnvironments(): ReadonlyArray<AldoEnvironment> | null {
   return knownEnvironments;
 }
 
+/** A missing deep link is known only after this page's successful read, never from a kept listing alone. */
+export function aldoEnvironmentMissing(environmentId: string): boolean {
+  return (
+    lastReadAt !== 0 &&
+    knownEnvironments !== null &&
+    !knownEnvironments.some((environment) => environment.environmentId === environmentId)
+  );
+}
+
 function projectKey(environment: AldoEnvironment): string {
   return (environment.repos ?? [environment.repo]).join(",");
 }
@@ -430,6 +439,7 @@ export function noteAldoOpen(timings: string): void {
 
 async function fetchEnvironments(): Promise<ReadonlyArray<AldoEnvironment>> {
   const startedAt = Date.now();
+  const requestedBy = aldoWho();
   const firstView = firstViewMs;
   const open = openTimings;
   const headers: Record<string, string> = {};
@@ -439,11 +449,19 @@ async function fetchEnvironments(): Promise<ReadonlyArray<AldoEnvironment>> {
     headers,
     answersWithin: ALDO_READ_ANSWERS_WITHIN_MS,
   });
+  // Signing in elsewhere can replace this browser's account while its read is
+  // under way. Never publish or keep the old account's answer as the new one's.
+  if (aldoWho() !== requestedBy) {
+    keepListing(null);
+    window.location.reload();
+    throw new Error("Aldo account changed while reading the directory.");
+  }
   if (firstViewMs === firstView) firstViewMs = null;
   if (openTimings === open) openTimings = null;
-  sharedReads()?.postMessage({ startedAt, body } satisfies SharedRead);
+  if (requestedBy)
+    sharedReads()?.postMessage({ who: requestedBy, startedAt, body } satisfies SharedRead);
   listingFrom = Math.max(listingFrom, startedAt);
-  return takeListing(body);
+  return takeListing(body, false, requestedBy);
 }
 
 /**
@@ -453,6 +471,7 @@ async function fetchEnvironments(): Promise<ReadonlyArray<AldoEnvironment>> {
 function takeListing(
   { environments, features }: DirectoryBody,
   kept = false,
+  who = aldoWho(),
 ): ReadonlyArray<AldoEnvironment> {
   const nextFeatures = {
     general: features?.general === true,
@@ -474,7 +493,7 @@ function takeListing(
   aldoFeatures = nextFeatures;
   if (changed) {
     knownEnvironments = listed;
-    if (!kept) keepListing(listing);
+    if (!kept) keepListing(listing, who);
     for (const listener of directoryListeners) listener();
   }
   if (kept) return listed;
@@ -492,8 +511,7 @@ const KEPT_KEY = "aldo-directory-copy";
 const KEPT_FOR_MS = 7 * 24 * 60 * 60_000;
 
 /** Keeps a listing (its JSON: environments and features) for the next open; null, or no one known, keeps none. */
-function keepListing(listing: string | null): void {
-  const who = listing ? aldoWho() : null;
+function keepListing(listing: string | null, who = aldoWho()): void {
   try {
     if (listing && who) {
       localStorage.setItem(KEPT_KEY, `{"who":"${who}","at":${Date.now()},"listing":${listing}}`);
@@ -684,6 +702,7 @@ let sharedReadChannel: BroadcastChannel | null | undefined;
 
 /** A tab's read of the directory, and when it began. */
 interface SharedRead {
+  readonly who: string;
   readonly startedAt: number;
   readonly body: DirectoryBody;
 }
@@ -708,6 +727,7 @@ function sharedReads(): BroadcastChannel | null {
 
 function takeSharedRead(read: Partial<SharedRead> | null): void {
   const startedAt = read?.startedAt;
+  if (!read?.who || read.who !== aldoWho()) return;
   if (pageHidden() || typeof startedAt !== "number" || startedAt <= listingFrom) return;
   if (!Array.isArray(read?.body?.environments)) return;
   // Not while this tab has its first view (or how its open felt) to tell Aldo: its own read, on time, says it.
@@ -724,7 +744,7 @@ function takeSharedRead(read: Partial<SharedRead> | null): void {
   failedFetches = 0;
   retryAt = 0;
   retryRequested = false;
-  const environments = takeListing(read.body);
+  const environments = takeListing(read.body, false, read.who);
   void directorySync?.(environments).catch(() => undefined);
   emitRequested = true;
 }
