@@ -95,6 +95,8 @@ describe("dormant environment projections", () => {
       yield* Effect.yieldNow;
       expect(followed.length).toBeGreaterThan(0);
       expect(new Set(followed)).toEqual(new Set([ids[0]]));
+      expect(loaded(ids[0]!).status).toBe("cached");
+      expect(registry.get(configs.configValueAtom(ids[0]!))).toEqual(config);
       expect(loaded(ids[1]!).status).toBe("cached");
     }).pipe(Effect.scoped),
   );

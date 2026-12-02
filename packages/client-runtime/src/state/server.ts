@@ -1020,7 +1020,13 @@ export function createServerEnvironmentAtoms<R, E>(
                 ? AsyncResult.initial<ServerConfigProjection>()
                 : AsyncResult.success(projection);
             }
-            return get(liveConfigProjectionFamily(environmentId));
+            const live = get(liveConfigProjectionFamily(environmentId));
+            const previous = Option.getOrNull(get.self<typeof live>());
+            return AsyncResult.isInitial(live) &&
+              previous !== null &&
+              AsyncResult.isSuccess(previous)
+              ? previous
+              : live;
           },
           (refresh) => {
             refresh(cachedProjectionsAtom);

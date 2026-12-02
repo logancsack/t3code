@@ -950,7 +950,16 @@ export function createEnvironmentShellAtoms<R, E>(
               );
               return AsyncResult.success(cached.get(environmentId) ?? EMPTY_SHELL_STATE);
             }
-            return get(liveStateAtom(environmentId));
+            const live = get(liveStateAtom(environmentId));
+            const previous = Option.getOrNull(get.self<typeof live>());
+            if (
+              AsyncResult.isSuccess(live) &&
+              live.value === EMPTY_SHELL_STATE &&
+              previous !== null &&
+              AsyncResult.isSuccess(previous)
+            )
+              return previous;
+            return live;
           },
           (refresh) => {
             refresh(cachedStatesAtom);
