@@ -326,9 +326,9 @@ function TaskLessonsSection() {
       }
     >
       <p className="px-3 pt-3 pb-1 text-xs text-muted-foreground sm:px-4">
-        Starting context from past work, not hard rules — threads verify before relying on a note
-        and replace stale ones as they learn. Remove any item anytime; secrets and other people’s
-        private data are never stored.
+        Starting context from past work, not hard rules — threads are instructed to verify notes
+        before relying on them and replace stale ones as they learn. Vault secrets are blocked and
+        personal details are filtered; remove any item anytime.
       </p>
       {error ? (
         <p className="px-3 py-2 text-sm text-destructive-foreground sm:px-4">{error}</p>
