@@ -59,12 +59,14 @@ import {
   type AldoWebImageArtifact,
 } from "./artifacts.logic";
 import { sendText, useAldoAssistant } from "./assistantSession";
+import { drawnAsRows } from "./chart.logic";
 import { chatVideoWidth, videoAspectRatio } from "./chatVideo.logic";
 import { aldoShareKind, aldoShareViewable } from "./library.logic";
 import type { AldoMadeKind } from "./made.logic";
 import { openAldoShare } from "./shareViewer";
 import { FOCUS, ICON_BUTTON, SURFACE } from "./surface";
 import { isNumberCell, numericColumns } from "./tableNumbers.logic";
+import { SourcesCard, StatCard, TimelineCard } from "./AldoVisualCards";
 
 /** What a table shows in place before its sheet: the rest is a tap away. */
 const PREVIEW = { rows: 8, columns: 6 } as const;
@@ -325,6 +327,9 @@ function Lead(props: { readonly artifact: Deliverable }) {
   const { artifact } = props;
   if (artifact.kind === "chart") return <Chart chart={artifact} />;
   if (artifact.kind === "table") return <Table table={artifact} />;
+  if (artifact.kind === "stat") return <StatCard stat={artifact} />;
+  if (artifact.kind === "timeline") return <TimelineCard timeline={artifact} />;
+  if (artifact.kind === "sources") return <SourcesCard sources={artifact} />;
   const shape = fileShape(artifact.contentType);
   if (shape === "image") return <Picture file={artifact} />;
   if (shape === "video") return <Video file={artifact} />;
@@ -669,7 +674,11 @@ function Rows(props: {
       {props.items.map((item, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- A message's artifacts never change once it's said.
         <li key={index} className={edge}>
-          {item.kind === "file" ? <FileRow file={item} /> : <DataRow data={item} />}
+          {item.kind === "file" ? (
+            <FileRow file={item} />
+          ) : item.kind === "chart" || item.kind === "table" ? (
+            <DataRow data={item} />
+          ) : null}
         </li>
       ))}
       {otherLinks.map(renderLink)}
@@ -1163,10 +1172,18 @@ function Table(props: { readonly table: AldoTableArtifact }) {
 
 function Chart(props: { readonly chart: AldoChartArtifact }) {
   const { chart } = props;
+  const rows = chart.type === "bar" || drawnAsRows(chart.type, chart.labels);
+  // Rows past the preview are in the sheet; a line's every figure is in its table, a tap away.
   const more =
-    chart.type === "bar" && chart.labels.length > PREVIEW_BARS
+    rows && chart.labels.length > PREVIEW_BARS
       ? `All ${chart.labels.length} in full screen`
-      : null;
+      : !rows &&
+          chart.type !== "pie" &&
+          chart.type !== "donut" &&
+          chart.type !== "parliament" &&
+          chart.type !== "scatter"
+        ? `Open for a table of all ${chart.labels.length} points`
+        : null;
   return (
     <DataCard
       title={chart.title}

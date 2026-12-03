@@ -1,6 +1,7 @@
 // A chart under a message of Aldo's, drawn here from its data
 // (chart.logic.ts): bars across, columns, lines and areas (stacked or not),
-// columns with lines, a pie or a donut, and points on two measures. Thin
+// columns with lines, a pie or a donut (a seats chart: AldoParliament.tsx),
+// and points on two measures; a value to read them against is a line. Thin
 // marks on one scale, the words in the page's own type, the width of the
 // conversation at most. What isn't written beside a mark is a hover away (a
 // tap or a drag, full screen), and every figure is in the table under it there.
@@ -8,11 +9,14 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent } from "react";
 
 import { cn } from "../lib/utils";
+import { Parliament } from "./AldoParliament";
 import { chartScale, formatValue, type AldoChartArtifact } from "./artifacts.logic";
+import { categoryColor, OTHER, SERIES, seriesColor } from "./chart.colors";
 import {
   arcPath,
   barPath,
   clipText,
+  drawnAsRows,
   labelEvery,
   lineFromZero,
   niceScale,
@@ -21,31 +25,6 @@ import {
   stackEnd,
 } from "./chart.logic";
 
-/**
- * A chart's default colors, in order: Aldo Blue first, then hues spaced round
- * the wheel and told apart with any color vision, at middling lightness so
- * they hold on the card in light and dark. A chart without colors of its own
- * (a series' `color`, a pie's `colors`) takes these, so no series or slice
- * shares one (a chart has 6 series at most; a pie folds past these).
- */
-const SERIES = [
-  "var(--primary)",
-  "#e8743b",
-  "#20a39e",
-  "#d6336c",
-  "#e0a100",
-  "#7b5cd6",
-  "#3f9f4a",
-  "#da291c",
-  "#3aa0e0",
-  "#946c4a",
-  "#94b520",
-];
-/** A series' color: the one it was given, else its place in the defaults. */
-const seriesColor = (chart: AldoChartArtifact, j: number) =>
-  chart.series[j]?.color ?? SERIES[j % SERIES.length]!;
-/** What a pie folds past its colors into. */
-const OTHER = "var(--muted-foreground)";
 /** The bars a chart shows in place before its sheet: the rest is a tap away. */
 export const PREVIEW_BARS = 8;
 /** About how wide a character of a chart's 12px words is, to fit them. */
@@ -82,24 +61,43 @@ export function ChartBody(props: {
   readonly all?: boolean | undefined;
 }) {
   const { chart } = props;
+  if (chart.type === "parliament") return <Parliament chart={chart} all={props.all} />;
   if (chart.type === "pie" || chart.type === "donut") return <Pie chart={chart} all={props.all} />;
   if (chart.type === "scatter") return <Scatter chart={chart} all={props.all} />;
-  if (chart.type === "bar") return <Bars chart={chart} all={props.all} />;
+  if (chart.type === "bar" || drawnAsRows(chart.type, chart.labels))
+    return <Bars chart={chart} all={props.all} />;
   return <Plot chart={chart} all={props.all} />;
 }
 
-/** A chart's legend, when there's more than one series: color is never all that tells them apart. */
-function Legend(props: { readonly chart: AldoChartArtifact }) {
-  if (props.chart.series.length < 2) return null;
+/**
+ * A chart's legend: what each series is, when there's more than one (color
+ * is never all that tells them apart), and what its reference line is when
+ * it isn't written on the chart itself.
+ */
+function Legend(props: { readonly chart: AldoChartArtifact; readonly reference?: boolean }) {
+  const { chart } = props;
+  const reference = props.reference && chart.reference?.label ? chart.reference : null;
+  if (chart.series.length < 2 && !reference) return null;
   return (
     <ul className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
-      {props.chart.series.map((s, i) => (
-        // oxlint-disable-next-line react/no-array-index-key -- Series are fixed once said, and may share a name.
-        <li key={i} className="flex min-w-0 items-center gap-1.5">
-          <Swatch color={seriesColor(props.chart, i)} />
-          <span className="truncate">{s.name}</span>
+      {chart.series.length > 1
+        ? chart.series.map((s, i) => (
+            // oxlint-disable-next-line react/no-array-index-key -- Series are fixed once said, and may share a name.
+            <li key={i} className="flex min-w-0 items-center gap-1.5">
+              <Swatch color={seriesColor(chart, i)} />
+              <span className="truncate">{s.name}</span>
+            </li>
+          ))
+        : null}
+      {reference ? (
+        <li className="flex min-w-0 items-center gap-1.5">
+          <span
+            aria-hidden
+            className="h-3 w-0 shrink-0 border-foreground/70 border-s-2 border-dashed"
+          />
+          <span className="truncate">{reference.label}</span>
         </li>
-      ))}
+      ) : null}
     </ul>
   );
 }
@@ -114,8 +112,20 @@ function Bars(props: { readonly chart: AldoChartArtifact; readonly all?: boolean
   const { chart } = props;
   const values = chart.series.map((s) => s.values);
   const segments = chart.stacked ? stack(values) : null;
-  const { top, bottom } = chartScale(segments ? segments.flat(2) : values.flat());
+  const { reference } = chart;
+  const { top, bottom } = chartScale([
+    ...(segments ? segments.flat(2) : values.flat()),
+    ...(reference ? [reference.value] : []),
+  ]);
   const at = (value: number) => ((value - bottom) / (top - bottom)) * 100;
+  // The reference is a dashed tick through each row's track, which together make one line down the chart.
+  const referenceTick = reference ? (
+    <span
+      aria-hidden
+      className="absolute -inset-y-[5px] w-0 border-foreground/70 border-s-2 border-dashed"
+      style={{ left: `${at(reference.value)}%` }}
+    />
+  ) : null;
   const labels = props.all ? chart.labels : chart.labels.slice(0, PREVIEW_BARS);
   // Every row's bar starts and ends at the same place, so bars compare: the labels' column fits
   // the longest (up to 40%), and the values' the widest.
@@ -140,7 +150,7 @@ function Bars(props: { readonly chart: AldoChartArtifact; readonly all?: boolean
   );
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <Legend chart={chart} />
+      <Legend chart={chart} reference />
       <div
         role="img"
         aria-label={chart.title}
@@ -149,7 +159,7 @@ function Bars(props: { readonly chart: AldoChartArtifact; readonly all?: boolean
         {labels.map((label, i) => (
           // oxlint-disable-next-line react/no-array-index-key -- Labels are fixed once said, and may repeat.
           <Fragment key={i}>
-            <span className="truncate text-muted-foreground">{label}</span>
+            <span className="break-words text-muted-foreground leading-4">{label}</span>
             {segments ? (
               <span className="flex min-w-0 items-center gap-2">
                 <span className="relative h-2.5 min-w-0 flex-1">
@@ -175,6 +185,7 @@ function Bars(props: { readonly chart: AldoChartArtifact; readonly all?: boolean
                       />
                     );
                   })}
+                  {referenceTick}
                 </span>
                 {figure(shown[i]![0]!)}
               </span>
@@ -193,9 +204,10 @@ function Bars(props: { readonly chart: AldoChartArtifact; readonly all?: boolean
                             left: `${Math.min(at(0), at(value))}%`,
                             width: `${Math.abs(at(value) - at(0))}%`,
                             minWidth: value !== 0 ? 3 : 0,
-                            background: seriesColor(chart, j),
+                            background: categoryColor(chart, j, i),
                           }}
                         />
+                        {referenceTick}
                       </span>
                       {figure(shown[i]![j]!)}
                     </span>
@@ -235,6 +247,65 @@ function Grid(props: {
   ));
 }
 
+/**
+ * A chart's reference value: a dashed line across the plot, named at the end
+ * where the data is farthest from it (`end`), over the line when the data
+ * there is below it (`above`).
+ */
+function ReferenceLine(props: {
+  readonly y: number;
+  readonly left: number;
+  readonly right: number;
+  readonly label: string;
+  readonly end: "start" | "end";
+  readonly above: boolean;
+}) {
+  return (
+    <g>
+      <line
+        x1={props.left}
+        x2={props.right}
+        y1={props.y}
+        y2={props.y}
+        stroke="currentColor"
+        strokeOpacity={0.7}
+        strokeWidth={1.5}
+        strokeDasharray="5 4"
+        className="text-foreground"
+      />
+      {props.label ? (
+        <text
+          x={props.end === "end" ? props.right : props.left + 2}
+          y={props.above ? props.y - 5 : props.y + 14}
+          textAnchor={props.end}
+          strokeWidth={3}
+          strokeLinejoin="round"
+          className="fill-foreground stroke-card"
+          paintOrder="stroke"
+        >
+          {props.label}
+        </text>
+      ) : null}
+    </g>
+  );
+}
+
+/** Where a reference line's words go: the end of the plot whose marks are farthest from it, over the line when they're below it. */
+function referenceEnd(
+  values: ReadonlyArray<ReadonlyArray<number>>,
+  at: number,
+  banded: boolean,
+): { end: "start" | "end"; above: boolean } {
+  // Under a column's end, the line's words would sit on its bar: they go where bars are shortest.
+  const near = (i: number) => Math.min(...values.map((s) => Math.abs((s[i] ?? 0) - at)));
+  const first = 0;
+  const last = (values[0]?.length ?? 1) - 1;
+  const end = near(last) >= near(first) ? "end" : "start";
+  const i = end === "end" ? last : first;
+  const peak = Math.max(...values.map((s) => s[i] ?? 0));
+  return { end, above: banded ? true : peak <= at };
+}
+
 /** The room a scale's written ticks need at the plot's left. */
 const gutter = (ticks: ReadonlyArray<number>, width: number, unit?: string) =>
   Math.min(
@@ -258,10 +329,16 @@ function Plot(props: { readonly chart: AldoChartArtifact; readonly all?: boolean
     chart.type === "combo" ? (s.mark ?? "column") : chart.type === "line" ? "line" : chart.type,
   );
   const segments = chart.stacked ? stack(values) : null;
-  const all = segments ? segments.flat(2) : values.flat();
+  const { reference } = chart;
+  const all = [
+    ...(segments ? segments.flat(2) : values.flat()),
+    ...(reference ? [reference.value] : []),
+  ];
   const scale = niceScale(all, chart.type !== "line" || lineFromZero(all));
   const left = gutter(scale.ticks, width, chart.unit);
-  const [top, bottom, right] = [8, 22, width - 10];
+  const widest = Math.min(72, Math.max(...chart.labels.map((l) => l.length)) * CHAR + 14);
+  // A line's labels are all centered under their points, so its last one has half its width to spare at the right.
+  const [top, bottom, right] = [8, 22, width - 10 - (chart.type === "column" ? 0 : widest / 2 - 4)];
   const plot = right - left;
   const banded = marks.includes("column");
   const band = plot / n;
@@ -276,12 +353,8 @@ function Plot(props: { readonly chart: AldoChartArtifact; readonly all?: boolean
   const k = segments ? 1 : columns.length;
   const group = Math.min(band * 0.72, k * 24 + (k - 1) * 2);
   const thick = (group - (k - 1) * 2) / Math.max(1, k);
-  // The latest label is always written, and as many before it as fit.
-  const every = labelEvery(
-    n,
-    plot,
-    Math.min(72, Math.max(...chart.labels.map((l) => l.length)) * CHAR + 14),
-  );
+  // The latest label is always written, and as many before it as fit: every figure is in the table.
+  const every = labelEvery(n, plot, widest);
   const chars = Math.max(3, Math.floor((every * plot) / n / CHAR) - 1);
   const shown = focus ?? n - 1;
   const point = (event: PointerEvent<SVGSVGElement>) => {
@@ -291,13 +364,21 @@ function Plot(props: { readonly chart: AldoChartArtifact; readonly all?: boolean
   };
   return (
     <div className="flex min-w-0 flex-col gap-2">
+      {/* What's read: the latest label's figures until one is pointed at, said as such so it isn't taken for a legend. */}
       <p className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
-        <span className="max-w-full truncate">{chart.labels[shown]}</span>
+        <span className="max-w-full truncate">
+          {focus === null ? "Latest · " : ""}
+          {chart.labels[shown]}
+        </span>
         {chart.series.map((s, j) => (
           // oxlint-disable-next-line react/no-array-index-key -- Series are fixed once said, and may share a name.
           <span key={j} className="flex min-w-0 items-center gap-1.5">
-            <Swatch color={seriesColor(chart, j)} />
-            {chart.series.length > 1 ? <span className="truncate">{s.name}</span> : null}
+            {chart.series.length > 1 ? (
+              <>
+                <Swatch color={seriesColor(chart, j)} />
+                <span className="truncate">{s.name}</span>
+              </>
+            ) : null}
             <span className="shrink-0 text-foreground tabular-nums">
               {formatValue(s.values[shown] ?? 0, chart.unit)}
             </span>
@@ -316,6 +397,15 @@ function Plot(props: { readonly chart: AldoChartArtifact; readonly all?: boolean
           onPointerLeave={() => setFocus(null)}
         >
           <Grid ticks={scale.ticks} y={y} left={left} right={right} unit={chart.unit} />
+          {reference ? (
+            <ReferenceLine
+              y={y(reference.value)}
+              left={left}
+              right={right}
+              label={reference.label}
+              {...referenceEnd(values, reference.value, banded)}
+            />
+          ) : null}
           {chart.labels.map((label, i) =>
             (n - 1 - i) % every === 0 ? (
               <text
@@ -324,10 +414,7 @@ function Plot(props: { readonly chart: AldoChartArtifact; readonly all?: boolean
                 x={x(i)}
                 y={height - 6}
                 fill="currentColor"
-                // A line's first and last labels sit inside its ends.
-                textAnchor={
-                  banded || n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle"
-                }
+                textAnchor="middle"
               >
                 {clipText(label, chars)}
               </text>
@@ -361,7 +448,7 @@ function Plot(props: { readonly chart: AldoChartArtifact; readonly all?: boolean
                   // oxlint-disable-next-line react/no-array-index-key -- Fixed once said.
                   key={`${j}-${i}`}
                   d={barPath(true, at, thick, start, end, tip ? 4 : 0)}
-                  fill={seriesColor(chart, j)}
+                  fill={categoryColor(chart, j, i)}
                 />
               );
             }),
@@ -565,7 +652,9 @@ function Pie(props: { readonly chart: AldoChartArtifact; readonly all?: boolean 
           // oxlint-disable-next-line react/no-array-index-key -- Fixed once said, and may repeat.
           <li key={i} className="flex min-w-0 items-center gap-2">
             <Swatch color={colorOf(slice)} />
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">{slice.label}</span>
+            <span className="line-clamp-2 min-w-0 flex-1 break-words text-muted-foreground leading-4">
+              {slice.label}
+            </span>
             {props.all ? (
               <span className="shrink-0 text-muted-foreground tabular-nums">
                 {formatValue(slice.value, chart.unit)}
