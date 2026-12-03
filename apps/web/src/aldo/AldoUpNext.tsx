@@ -58,7 +58,7 @@ import { elapsed } from "./home.logic";
 import { addAldoReceipt, useAldoReceipts } from "./receipts";
 import { movedOnText, receiptText } from "./receipts.logic";
 import { FOCUS, ICON_BUTTON, INSET, SECONDARY, SURFACE } from "./surface";
-import { revealAldoCard, scrollMotion, SHOW_ALDO_DECISION } from "./show";
+import { approvalFromUrl, revealAldoCard, scrollMotion, SHOW_ALDO_DECISION } from "./show";
 import { stalledOf, threadCardOf } from "./threadCard.logic";
 import { paymentWords } from "./payments.logic";
 
@@ -135,6 +135,7 @@ export function AldoUpNext(props: {
   }, [brief]);
   // One set of keys for every card on the page, wherever it sits.
   useCardKeys(end);
+  const revealedApproval = useRef<string | null>(null);
   useEffect(() => {
     // A live card's "Needs you" (its thread) or a line in the brief (its key): unfold to its card, open it, and bring it into view.
     const onShow = (event: Event) => {
@@ -145,11 +146,18 @@ export function AldoUpNext(props: {
         return t !== null && `${t.environmentId}:${t.threadId}` === detail;
       });
       if (at < 0) return;
+      if (detail === `aldo:${approvalFromUrl(new URL(window.location.href))}`) {
+        revealedApproval.current = detail;
+      }
       event.preventDefault();
       if (at >= SHOWN) setAll(true);
       focusCardSoon(decisions[at]!.key, true);
     };
     window.addEventListener(SHOW_ALDO_DECISION, onShow);
+    const approval = approvalFromUrl(new URL(window.location.href));
+    if (approval && revealedApproval.current !== `aldo:${approval}`) {
+      onShow(new CustomEvent(SHOW_ALDO_DECISION, { detail: `aldo:${approval}`, cancelable: true }));
+    }
     return () => window.removeEventListener(SHOW_ALDO_DECISION, onShow);
   }, [decisions]);
   // What the user hid is under Aldo's name at the top (AldoHiddenFromChat), not here.

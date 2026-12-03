@@ -6,6 +6,7 @@ import { Badge } from "../components/ui/badge";
 import { toastManager } from "../components/ui/toast";
 import { requestConfirmDialog } from "../confirmDialog";
 import { ApprovalChoices } from "./AldoApprovalChoices";
+import { ApprovalAttachments } from "./AldoApprovalAttachments";
 import { aldoApprovalRulesChanged } from "./AldoApprovalRules";
 import { ApprovalBody, toastAldoRule } from "./AldoApprovals";
 import { ThreadLink } from "./AldoHomeInbox";
@@ -167,6 +168,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
               <ApprovalBody approval={a} lines={6} className="text-sm" />
             </div>
           ) : null}
+          <ApprovalAttachments approval={a} />
           {a.failed && a.result ? (
             <p className="mt-2 text-destructive-foreground text-xs">{a.result}</p>
           ) : null}

@@ -9,6 +9,11 @@ import { type AldoHomeTarget } from "./homeApi";
 
 export const SHOW_ALDO_DECISION = "aldo:show-decision";
 
+export function approvalFromUrl(url: URL): string | null {
+  const approval = url.searchParams.get("approval");
+  return url.pathname === "/" && approval && /^ap_[A-Za-z0-9_-]+$/.test(approval) ? approval : null;
+}
+
 /** Asks the cards to show what `target` asks; false when none could (none here, or it asks nothing a card answers). */
 export function showAldoDecisionOf(target: AldoHomeTarget): boolean {
   return !window.dispatchEvent(
