@@ -212,4 +212,296 @@ describe("expandMergedCells", () => {
     expect(texts1[1]!.clip.x).toBe(220);
     expect(texts1[1]!.wrap.width).toBe(805);
   });
+
+  it("expands merged banners and wrapped notes across 2+ frozen columns (freeze='C5' / 'D5') without clobbering canvas clears or scrolled non-frozen merges", () => {
+    // Mirrors real `@betteroffice/xlsx` output on a sheet with 2 frozen columns (A:B = 304px)
+    // and merged ranges A1:F1 (926px) + A2:F2 (926px): the engine pre-expands anchor commands
+    // to the frozen pane width (304px), wider than single-column w0 (131px).
+    const twoFrozenDesktop: Frame = {
+      viewport: { x: 0, y: 0, width: 1200, height: 700 },
+      list: {
+        width: 1200,
+        height: 700,
+        commands: [],
+        grid: {
+          startRow: 0,
+          startCol: 0,
+          colOffsets: [0, 131, 304, 463, 622, 781, 926, 990],
+          rowOffsets: [0, 40, 78],
+        },
+      },
+      tiles: [
+        {
+          x: 0,
+          y: 0,
+          clipX: 0,
+          clipY: 0,
+          list: {
+            width: 1200,
+            height: 700,
+            grid: {
+              startRow: 0,
+              startCol: 0,
+              colOffsets: [0, 131, 304, 463, 622, 781, 926, 990],
+              rowOffsets: [0, 40, 78],
+            },
+            commands: [
+              { op: "fillRect", x: 0, y: 0, w: 1200, h: 700, color: "#ffffff" },
+              { op: "fillRect", x: 0, y: 0, w: 304, h: 40, color: "#17324d" },
+              { op: "fillRect", x: 304, y: 0, w: 159, h: 40, color: "#ffffff" },
+              { op: "line", x1: 304, y1: 0, x2: 304, y2: 700, color: "#8a8a8a", width: 2 },
+              {
+                op: "text",
+                x: 2,
+                y: 33,
+                text: "Consolidated P&L | Cedar Services",
+                fontSize: 16,
+                color: "#ffffff",
+                clip: { x: 0, y: 0, w: 304, h: 40 },
+              },
+              {
+                op: "text",
+                x: 2,
+                y: 63,
+                text: "Jan–Jun 2026 | Raw variance = actual − budget. Margin variances in percentage points.",
+                fontSize: 10,
+                color: "#475569",
+                clip: { x: 0, y: 40, w: 304, h: 38 },
+                wrap: { width: 300, lineHeight: 16, valign: "center" },
+              },
+            ] as Frame["list"]["commands"],
+          },
+        },
+      ],
+    };
+
+    const expandedDesktop = expandMergedCells(
+      twoFrozenDesktop,
+      [
+        { top: 0, left: 0, bottom: 0, right: 5, fullW: 926, fullH: 40 },
+        { top: 1, left: 0, bottom: 1, right: 5, fullW: 926, fullH: 38 },
+      ],
+      { rows: 4, cols: 2 },
+    );
+    const cmdsD = expandedDesktop.tiles[0]!.list.commands;
+    const fillsD = cmdsD.filter((c) => c.op === "fillRect") as Array<{
+      w: number;
+      h: number;
+      color: string;
+    }>;
+    // Canvas clear remains 1200×700; navy banner widens to full A:F (926px); white C1 cell dropped.
+    expect(fillsD).toEqual([
+      { op: "fillRect", x: 0, y: 0, w: 1200, h: 700, color: "#ffffff" },
+      { op: "fillRect", x: 0, y: 0, w: 926, h: 40, color: "#17324d" },
+    ]);
+    const textsD = cmdsD.filter((c) => c.op === "text") as Array<{
+      clip: { w: number };
+      wrap?: { width: number };
+    }>;
+    expect(textsD[0]!.clip.w).toBe(926);
+    expect(textsD[1]!.clip.w).toBe(926);
+    expect(textsD[1]!.wrap?.width).toBe(922);
+    const dividerD = cmdsD.filter((c) => c.op === "line") as Array<{ y1: number; y2: number }>;
+    expect(dividerD).toHaveLength(1);
+    expect(dividerD[0]!.y1).toBe(78);
+
+    // 390px phone scrolled horizontally by 160px with 2 frozen columns (A:B = 304px).
+    const twoFrozenScrolled: Frame = {
+      viewport: { x: 160, y: 0, width: 390, height: 120 },
+      list: {
+        width: 390,
+        height: 120,
+        commands: [],
+        grid: {
+          startRow: 0,
+          startCol: 0,
+          colIndices: [0, 1, 3],
+          colOffsets: [0, 131, 304, 462],
+          rowOffsets: [0, 40],
+        },
+      },
+      tiles: [
+        {
+          x: 0,
+          y: 0,
+          clipX: 0,
+          clipY: 0,
+          list: {
+            width: 390,
+            height: 120,
+            grid: {
+              startRow: 0,
+              startCol: 0,
+              colIndices: [0, 1, 3],
+              colOffsets: [0, 131, 304, 462],
+              rowOffsets: [0, 40],
+            },
+            commands: [
+              { op: "fillRect", x: 0, y: 0, w: 304, h: 40, color: "#17324d" },
+              { op: "line", x1: 304, y1: 0, x2: 304, y2: 120, color: "#8a8a8a", width: 2 },
+              {
+                op: "text",
+                x: 2,
+                y: 33,
+                text: "Consolidated P&L | Cedar Services",
+                fontSize: 16,
+                color: "#ffffff",
+                clip: { x: 0, y: 0, w: 304, h: 40 },
+              },
+            ] as Frame["list"]["commands"],
+          },
+        },
+      ],
+    };
+    const expandedScrolled = expandMergedCells(
+      twoFrozenScrolled,
+      [{ top: 0, left: 0, bottom: 0, right: 5, fullW: 926, fullH: 40 }],
+      { rows: 4, cols: 2 },
+    );
+    const fillS = expandedScrolled.tiles[0]!.list.commands.find((c) => c.op === "fillRect") as {
+      w: number;
+    };
+    expect(fillS.w).toBe(462);
+    // While horizontally scrolled, the vertical frozen-pane divider stays intact from y=0 to y=120.
+    const dividerS = expandedScrolled.tiles[0]!.list.commands.filter(
+      (c) => c.op === "line",
+    ) as Array<{
+      y1: number;
+      y2: number;
+    }>;
+    expect(dividerS).toEqual([
+      { op: "line", x1: 304, y1: 0, x2: 304, y2: 120, color: "#8a8a8a", width: 2 },
+    ]);
+    const textsS = expandedScrolled.tiles[0]!.list.commands.filter(
+      (c) => c.op === "text",
+    ) as Array<{
+      x: number;
+      clip: { x: number; w: number };
+    }>;
+    expect(textsS).toHaveLength(2);
+    expect(textsS[0]!.clip).toEqual({ x: 0, y: 0, w: 304, h: 40 });
+    expect(textsS[1]!.x).toBe(-158);
+    expect(textsS[1]!.clip).toEqual({ x: 304, y: 0, w: 462, h: 40 });
+
+    // 3 frozen columns (freeze='D5'): engine pre-expands anchor to w(A)+w(B)+w(C) = 360px.
+    const threeFrozen: Frame = {
+      viewport: { x: 0, y: 0, width: 900, height: 100 },
+      list: {
+        width: 900,
+        height: 100,
+        commands: [],
+        grid: {
+          startRow: 0,
+          startCol: 0,
+          colOffsets: [0, 120, 240, 360, 500, 640],
+          rowOffsets: [0, 36],
+        },
+      },
+      tiles: [
+        {
+          x: 0,
+          y: 0,
+          clipX: 0,
+          clipY: 0,
+          list: {
+            width: 900,
+            height: 100,
+            grid: {
+              startRow: 0,
+              startCol: 0,
+              colOffsets: [0, 120, 240, 360, 500, 640],
+              rowOffsets: [0, 36],
+            },
+            commands: [
+              { op: "fillRect", x: 0, y: 0, w: 360, h: 36, color: "#17324d" },
+              {
+                op: "text",
+                x: 2,
+                y: 24,
+                text: "Three Frozen Columns Banner",
+                fontSize: 14,
+                color: "#ffffff",
+                clip: { x: 0, y: 0, w: 360, h: 36 },
+              },
+            ] as Frame["list"]["commands"],
+          },
+        },
+      ],
+    };
+    const expandedThree = expandMergedCells(
+      threeFrozen,
+      [{ top: 0, left: 0, bottom: 0, right: 4, fullW: 640, fullH: 36 }],
+      { rows: 1, cols: 3 },
+    );
+    const fill3 = expandedThree.tiles[0]!.list.commands.find((c) => c.op === "fillRect") as {
+      w: number;
+    };
+    const text3 = expandedThree.tiles[0]!.list.commands.find((c) => c.op === "text") as {
+      clip: { w: number };
+    };
+    expect(fill3.w).toBe(640);
+    expect(text3.clip.w).toBe(640);
+
+    // Non-frozen merge D5:I5 partially scrolled left keeps exact remaining clip width (813px, not 849px).
+    const nonFrozenScrolled: Frame = {
+      viewport: { x: 160, y: 0, width: 1200, height: 240 },
+      list: {
+        width: 1200,
+        height: 240,
+        commands: [],
+        grid: {
+          startRow: 0,
+          startCol: 0,
+          colIndices: [0, 1, 3, 4, 5, 6, 7, 8, 9],
+          colOffsets: [0, 131, 262, 364, 509, 654, 799, 944, 1075, 1140],
+          rowOffsets: [0, 40, 80, 110, 148, 177],
+        },
+      },
+      tiles: [
+        {
+          x: 0,
+          y: 0,
+          clipX: 0,
+          clipY: 0,
+          list: {
+            width: 1200,
+            height: 240,
+            grid: {
+              startRow: 0,
+              startCol: 0,
+              colIndices: [0, 1, 3, 4, 5, 6, 7, 8, 9],
+              colOffsets: [0, 131, 262, 364, 509, 654, 799, 944, 1075, 1140],
+              rowOffsets: [0, 40, 80, 110, 148, 177],
+            },
+            commands: [
+              { op: "fillRect", x: 262, y: 148, w: 813, h: 29, color: "#f1f5f8" },
+              {
+                op: "text",
+                x: 228,
+                y: 166,
+                text: "Same case assumptions apply to North and South.",
+                fontSize: 10,
+                color: "#334155",
+                clip: { x: 262, y: 148, w: 813, h: 29 },
+                wrap: { width: 845, lineHeight: 18, valign: "center" },
+              },
+            ] as Frame["list"]["commands"],
+          },
+        },
+      ],
+    };
+    const expandedNonFrozen = expandMergedCells(
+      nonFrozenScrolled,
+      [{ top: 4, left: 3, bottom: 4, right: 8, fullW: 849, fullH: 29 }],
+      { rows: 4, cols: 2 },
+    );
+    const fillNF = expandedNonFrozen.tiles[0]!.list.commands.find((c) => c.op === "fillRect") as {
+      w: number;
+    };
+    const textNF = expandedNonFrozen.tiles[0]!.list.commands.find((c) => c.op === "text") as {
+      clip: { w: number };
+    };
+    expect(fillNF.w).toBe(813);
+    expect(textNF.clip.w).toBe(813);
+  });
 });

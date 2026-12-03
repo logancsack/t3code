@@ -11,6 +11,7 @@
 
 import {
   AudioLinesIcon,
+  CalendarIcon,
   ChartLineIcon,
   CheckIcon,
   DownloadIcon,
@@ -501,6 +502,8 @@ function Video(props: { readonly file: AldoFileArtifact }) {
 
 /** A file's kind in a word, and its icon. */
 function kindOf(contentType: string): { readonly word: string; readonly Icon: LucideIcon } {
+  const mime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (mime === "text/calendar") return { word: "Calendar", Icon: CalendarIcon };
   const kind = aldoShareKind(contentType);
   return {
     word: (kind && TYPE_WORD[kind]) || "File",
@@ -837,7 +840,7 @@ const CELL_MD_LINK = /\[([^\]\n]+)\]\(((?:https?:\/\/|\/s\/)[^\s)]+)\)/g;
 function TableCellValue(props: {
   readonly text: string;
   readonly links?: ReadonlyArray<AldoTableCellLink> | undefined;
-  readonly compact?: boolean | undefined;
+  readonly compact?: boolean | number | undefined;
 }) {
   const { text, links, compact } = props;
   const [expanded, setExpanded] = useState(false);
@@ -892,7 +895,8 @@ function TableCellValue(props: {
   }
 
   const plainLength = text.replace(CELL_MD_LINK, "$1").length;
-  const clampable = compact && plainLength > 140;
+  const clampAfter = typeof compact === "number" ? compact : compact ? 140 : 0;
+  const clampable = clampAfter > 0 && plainLength > clampAfter;
   if (!clampable) return <>{nodes}</>;
 
   return (
@@ -1096,7 +1100,11 @@ function Table(props: { readonly table: AldoTableArtifact }) {
                           : "break-words",
                     )}
                   >
-                    <TableCellValue text={cell} links={table.cellLinks?.[`${r}:${c}`]} compact />
+                    <TableCellValue
+                      text={cell}
+                      links={table.cellLinks?.[`${r}:${c}`]}
+                      compact={260}
+                    />
                   </td>
                 ))}
               </tr>

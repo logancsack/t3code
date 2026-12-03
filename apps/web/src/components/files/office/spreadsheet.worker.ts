@@ -268,17 +268,13 @@ function layout(workbook: WorkbookHandle, sheet: number) {
     .flatMap((merge) => anchorRange(merge.anchor))
     .map((range): MeasuredMerge => {
       if (range.right <= range.left && range.bottom <= range.top) return range;
-      const start = attempt(() => workbook.cellPosition(sheet, range.top, range.left));
-      const end = attempt(() =>
-        workbook.cellPosition(
-          sheet,
-          Math.min(range.bottom + 1, lastCell.row),
-          Math.min(range.right + 1, lastCell.col),
-        ),
-      );
+      // Use `cellRect` (sheet coordinates) rather than `cellPosition` (scroll offsets past frozen panes)
+      // so merged ranges crossing frozen columns/rows report their true full pixel span.
+      const start = attempt(() => workbook.cellRect(sheet, range.top, range.left));
+      const end = attempt(() => workbook.cellRect(sheet, range.bottom, range.right));
       if (!start || !end) return range;
-      const fullW = end.x - start.x;
-      const fullH = end.y - start.y;
+      const fullW = end.x + end.w - start.x;
+      const fullH = end.y + end.h - start.y;
       return {
         ...range,
         ...(fullW > 0 ? { fullW } : {}),

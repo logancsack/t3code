@@ -58,6 +58,16 @@ export default function Spreadsheet(props: {
   const [opened, setOpened] = useState<Opened>();
   const [error, setError] = useState("");
   const picking = useRef<AbortController | null>(null);
+  const tablistRef = useRef<HTMLDivElement>(null);
+  const activeSheet = opened?.layout.info.activeSheet;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the active sheet tab scrolled into view in the horizontal DOM tablist on open and sheet switches.
+  useEffect(() => {
+    if (activeSheet === undefined) return;
+    const activeTab = tablistRef.current?.querySelector<HTMLButtonElement>(
+      '[role="tab"][aria-selected="true"]',
+    );
+    activeTab?.scrollIntoView?.({ block: "nearest", inline: "center" });
+  }, [activeSheet]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Open the workbook worker and cancel workbook and sheet requests when the source changes or unmounts.
   useEffect(() => {
     const controller = new AbortController();
@@ -122,6 +132,7 @@ export default function Spreadsheet(props: {
         }}
       />
       <div
+        ref={tablistRef}
         role="tablist"
         aria-label={gt("Sheets")}
         className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-t border-border px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"

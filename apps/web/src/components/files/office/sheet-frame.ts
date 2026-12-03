@@ -186,13 +186,19 @@ export function expandMergedCells(
       }
       if (resolved.length === 0) return tile;
 
+      // Match anchor commands by top-left corner and size within [single-cell, full-merge].
+      // With 2+ frozen columns (`freeze_panes = 'C5'`), `@betteroffice/xlsx` pre-expands anchor
+      // fills and text clips across the frozen-left pane (`w = w(A) + w(B)`), which is wider
+      // than `w0` yet narrower than the full merged span (`mw` / `fullW`).
       const matchAnchor = (x: number, y: number, w: number, h: number) =>
         resolved.find(
           (m) =>
             Math.abs(x - m.x0) < EPS &&
             Math.abs(y - m.y0) < EPS &&
-            Math.abs(w - m.w0) < EPS &&
-            Math.abs(h - m.h0) < EPS,
+            w >= m.w0 - EPS &&
+            w <= m.fullW + EPS &&
+            h >= m.h0 - EPS &&
+            h <= m.fullH + EPS,
         );
 
       const insideMergeNonAnchor = (x: number, y: number, w: number, h: number) =>
@@ -208,8 +214,24 @@ export function expandMergedCells(
       type DrawCommand = DisplayList["commands"][number];
       const commands: DrawCommand[] = tile.list.commands.flatMap((command): DrawCommand[] => {
         if (command.op === "fillRect") {
-          const anchor = matchAnchor(command.x, command.y, command.w, command.h);
-          if (anchor) return [{ ...command, w: anchor.mw, h: anchor.mh }];
+          // Never treat the full-tile canvas background clear as a merged cell anchor.
+          const isCanvasClear =
+            command.x === 0 &&
+            command.y === 0 &&
+            Math.abs(command.w - tile.list.width) < EPS &&
+            Math.abs(command.h - tile.list.height) < EPS;
+          const anchor = isCanvasClear
+            ? undefined
+            : matchAnchor(command.x, command.y, command.w, command.h);
+          if (anchor) {
+            return [
+              {
+                ...command,
+                w: Math.max(command.w, anchor.mw),
+                h: Math.max(command.h, anchor.mh),
+              },
+            ];
+          }
           // Avoid painting empty white non-anchor cells over an expanded merged fill.
           if (
             (command.color === "#ffffff" || command.color === "#fff") &&
@@ -251,9 +273,10 @@ export function expandMergedCells(
             return [command];
           }
 
-          // Split long vertical frozen-pane dividers around merged banner ranges that cross them
-          // so merged title cells stay continuous instead of being bisected by a dark vertical line.
-          if (vertical && yMax - yMin > 10) {
+          // Split long vertical frozen-pane dividers around merged banner ranges when unscrolled
+          // so merged title cells stay continuous; keep the divider intact while horizontally scrolled
+          // so frozen and scrolled slices remain clearly separated like Excel.
+          if (vertical && yMax - yMin > 10 && frame.viewport.x === 0) {
             const cuts = resolved
               .filter((m) => xMin > m.x0 + EPS && xMax < m.x0 + m.mw - EPS)
               .map((m) => [Math.max(yMin, m.y0), Math.min(yMax, m.y0 + m.mh)] as const)
@@ -319,10 +342,18 @@ export function expandMergedCells(
               }
               return out.length > 0 ? out : [command];
             }
+            const clipW =
+              anchor.left >= frozenCols && frame.viewport.x > 0
+                ? Math.max(command.clip.w, anchor.mw)
+                : Math.max(command.clip.w, anchor.fullW);
             return [
               {
                 ...command,
-                clip: { ...command.clip, w: anchor.fullW, h: anchor.fullH },
+                clip: {
+                  ...command.clip,
+                  w: clipW,
+                  h: Math.max(command.clip.h, anchor.fullH),
+                },
                 ...(wrap ? { wrap } : {}),
               },
             ];
