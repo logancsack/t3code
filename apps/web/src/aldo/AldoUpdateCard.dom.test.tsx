@@ -67,4 +67,9 @@ it("shows a quiet task-title eyebrow and renders inline external citations as li
     ["BEA", "https://www.bea.gov/news/2026/pce"],
     ["ONS", "https://www.ons.gov.uk/economy/inflation"],
   ]);
+  for (const link of links) {
+    expect(link.classList).toContain("inline");
+    expect(link.classList).toContain("px-0.5");
+    expect(link.parentElement?.textContent).toContain("\u2060");
+  }
 });

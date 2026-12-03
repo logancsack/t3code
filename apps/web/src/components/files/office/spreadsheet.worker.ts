@@ -17,6 +17,7 @@ import {
   expandMergedCells,
   paintFrame,
   withoutGridlines,
+  type MeasuredMerge,
 } from "./sheet-frame";
 import { maximumTrackSize, minimumTrackSize } from "./sheet-sizing";
 import { sheetFonts } from "./sheet-fonts";
@@ -33,8 +34,8 @@ type Opened = {
   info: SheetInfo;
   /** Where each sheet's last cell ends, by sheet and frozen panes' size; measured once, as it costs a frame. */
   readonly ends: Map<string, { readonly x: number; readonly y: number } | undefined>;
-  /** Merged cell ranges per sheet, cached on show so frames can expand merged backgrounds and text cleanly. */
-  readonly merges: Map<number, readonly CellRange[]>;
+  /** Merged cell ranges per sheet, cached with full workbook pixel spans so frames expand merged backgrounds and text cleanly. */
+  readonly merges: Map<number, readonly MeasuredMerge[]>;
   /** The one canvas every frame paints on and hands over as a bitmap. */
   readonly surface: OffscreenCanvas;
   /** The sheets whose view hides gridlines, which the engine draws on every sheet. */
@@ -113,8 +114,13 @@ serveWorker<SheetMethods>({
         : { type: "setRowHeight", sheet: input.sheet, row: input.index, height: size * 0.75 };
     opened.info = opened.workbook.applyOps([operation]).sheetInfo;
     opened.ends.clear();
-    const { chartWidth, chartHeight } = layout(opened.workbook, input.sheet);
-    return { info: opened.info, chartWidth, chartHeight };
+    const sheetLayout = layout(opened.workbook, input.sheet);
+    opened.merges.set(input.sheet, sheetLayout.merges);
+    return {
+      info: opened.info,
+      chartWidth: sheetLayout.chartWidth,
+      chartHeight: sheetLayout.chartHeight,
+    };
   },
   frame: async (input) => {
     const opened = active(input.sheet);
@@ -124,7 +130,7 @@ serveWorker<SheetMethods>({
 
     if (!frame) return undefined;
 
-    const merged = expandMergedCells(frame, opened.merges.get(input.sheet) ?? []);
+    const merged = expandMergedCells(frame, opened.merges.get(input.sheet) ?? [], frozen);
     const drawn = chartFonts(
       opened.hiddenGridlines.has(input.sheet) ? withoutGridlines(merged) : merged,
       opened.themeFonts,
@@ -258,9 +264,31 @@ function layout(workbook: WorkbookHandle, sheet: number) {
       return corner ? [corner] : [];
     });
 
+  const measuredMerges: MeasuredMerge[] = (exported?.merges ?? [])
+    .flatMap((merge) => anchorRange(merge.anchor))
+    .map((range): MeasuredMerge => {
+      if (range.right <= range.left && range.bottom <= range.top) return range;
+      const start = attempt(() => workbook.cellPosition(sheet, range.top, range.left));
+      const end = attempt(() =>
+        workbook.cellPosition(
+          sheet,
+          Math.min(range.bottom + 1, lastCell.row),
+          Math.min(range.right + 1, lastCell.col),
+        ),
+      );
+      if (!start || !end) return range;
+      const fullW = end.x - start.x;
+      const fullH = end.y - start.y;
+      return {
+        ...range,
+        ...(fullW > 0 ? { fullW } : {}),
+        ...(fullH > 0 ? { fullH } : {}),
+      };
+    });
+
   return {
     used: exported?.usedRange ? parseRange(exported.usedRange) : undefined,
-    merges: (exported?.merges ?? []).flatMap((merge) => anchorRange(merge.anchor)),
+    merges: measuredMerges,
     hidden: {
       rows: parseSpans(exported?.hiddenRows ?? [], "rows"),
       columns: parseSpans(exported?.hiddenColumns ?? [], "columns"),

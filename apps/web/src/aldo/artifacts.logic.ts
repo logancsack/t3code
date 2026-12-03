@@ -76,11 +76,17 @@ export interface AldoChartArtifact {
   readonly xUnit?: string;
 }
 
+export interface AldoTableCellLink {
+  readonly label: string;
+  readonly url: string;
+}
+
 export interface AldoTableArtifact {
   readonly kind: "table";
   readonly title?: string;
   readonly columns: ReadonlyArray<string>;
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
+  readonly cellLinks?: Readonly<Record<string, ReadonlyArray<AldoTableCellLink>>>;
 }
 
 export interface AldoChoiceOption {
@@ -124,16 +130,43 @@ function artifactOf(value: unknown): AldoArtifact | null {
   if (a.kind === "table") {
     const columns = texts(a.columns, 8);
     if (!columns?.length || !Array.isArray(a.rows)) return null;
-    const rows = a.rows.flatMap((row: unknown) => {
-      const cells = texts(row, 8);
-      return cells ? [columns.map((_, i) => cells[i] ?? "")] : [];
-    });
+    const rows = a.rows
+      .flatMap((row: unknown) => {
+        const cells = texts(row, 8);
+        return cells ? [columns.map((_, i) => cells[i] ?? "")] : [];
+      })
+      .slice(0, 40);
     if (rows.length === 0) return null;
+    const cellLinks: Record<string, AldoTableCellLink[]> = {};
+    if (a.cellLinks && typeof a.cellLinks === "object" && !Array.isArray(a.cellLinks)) {
+      for (const [key, rawList] of Object.entries(a.cellLinks as Record<string, unknown>)) {
+        const match = /^(\d+):(\d+)$/.exec(key);
+        if (!match || !Array.isArray(rawList)) continue;
+        const r = Number(match[1]);
+        const c = Number(match[2]);
+        if (r < 0 || r >= rows.length || c < 0 || c >= columns.length) continue;
+        const kept: AldoTableCellLink[] = [];
+        for (const item of rawList) {
+          if (kept.length >= 4 || !item || typeof item !== "object") continue;
+          const link = item as Record<string, unknown>;
+          const label = isText(link.label) ? link.label.trim().slice(0, 80) : "";
+          const url = isText(link.url) ? link.url.trim() : "";
+          if (
+            label &&
+            (SHARE_PATH.test(url) || DEMO_URL.test(url) || /^https?:\/\/[^\s]+$/i.test(url))
+          ) {
+            kept.push({ label, url });
+          }
+        }
+        if (kept.length > 0) cellLinks[key] = kept;
+      }
+    }
     return {
       kind: "table",
       ...(isText(a.title) && a.title ? { title: a.title } : {}),
       columns,
-      rows: rows.slice(0, 40),
+      rows,
+      ...(Object.keys(cellLinks).length > 0 ? { cellLinks } : {}),
     };
   }
   if (a.kind === "choices") {
@@ -539,7 +572,8 @@ export function csvOf(
   columns: ReadonlyArray<string>,
   rows: ReadonlyArray<ReadonlyArray<string>>,
 ): string {
-  const cell = (value: string) => {
+  const cell = (raw: string) => {
+    const value = raw.replace(/\[([^\]\n]+)\]\((?:https?:\/\/|\/s\/)[^\s)]+\)/g, "$1");
     const safe =
       /^[=+\-@\t\r]/.test(value) && !/^-?\d[\d,.]*(e[+-]?\d+)?$/.test(value) ? `'${value}` : value;
     return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;

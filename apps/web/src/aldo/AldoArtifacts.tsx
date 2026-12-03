@@ -54,6 +54,7 @@ import {
   type AldoFileArtifact,
   type AldoLinkRow,
   type AldoTableArtifact,
+  type AldoTableCellLink,
 } from "./artifacts.logic";
 import { sendText, useAldoAssistant } from "./assistantSession";
 import { chatVideoWidth, videoAspectRatio } from "./chatVideo.logic";
@@ -537,7 +538,7 @@ function PageCard(props: { readonly file: AldoFileArtifact }) {
         "flex w-full min-w-0 max-w-full flex-col overflow-hidden text-left transition-colors hover:bg-foreground/[0.02] active:bg-foreground/[0.04] dark:hover:bg-white/[0.06]",
       )}
     >
-      <span className="relative block aspect-[16/10] w-full overflow-hidden border-foreground/[0.06] border-b bg-white bg-clip-padding dark:border-white/[0.06]">
+      <span className="relative block aspect-[16/10] w-full overflow-hidden border-foreground/[0.06] border-b bg-white bg-clip-padding dark:border-white/[0.06] dark:bg-[#09090b]">
         <iframe
           src={inlineSrc(file)}
           title={file.title}
@@ -548,7 +549,7 @@ function PageCard(props: { readonly file: AldoFileArtifact }) {
           // It takes no taps, so it shows no scrollbar either.
           scrolling="no"
           referrerPolicy="no-referrer"
-          className="pointer-events-none absolute inset-0 size-full border-0 bg-white"
+          className="pointer-events-none absolute inset-0 size-full border-0 bg-white dark:bg-[#09090b]"
         />
       </span>
       <span className="flex min-h-14 w-full min-w-0 items-center gap-3 px-3 py-2">
@@ -830,6 +831,90 @@ function DataSheet(props: {
   );
 }
 
+const CELL_MD_LINK = /\[([^\]\n]+)\]\(((?:https?:\/\/|\/s\/)[^\s)]+)\)/g;
+
+/** Renders plain table cell text with clickable links from `cellLinks` (or inline Markdown fallback), and optional compact clamp for long caveats. */
+function TableCellValue(props: {
+  readonly text: string;
+  readonly links?: ReadonlyArray<AldoTableCellLink> | undefined;
+  readonly compact?: boolean | undefined;
+}) {
+  const { text, links, compact } = props;
+  const [expanded, setExpanded] = useState(false);
+
+  const renderLink = (label: string, url: string, key: string) => (
+    <a
+      key={key}
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(event) => event.stopPropagation()}
+      className="font-medium text-foreground underline decoration-foreground/30 underline-offset-3 hover:decoration-foreground"
+    >
+      {label}
+    </a>
+  );
+
+  const nodes: ReactNode[] = [];
+  if (links && links.length > 0) {
+    let cursor = 0;
+    const unmatched: AldoTableCellLink[] = [];
+    for (let i = 0; i < links.length; i++) {
+      const link = links[i]!;
+      const at = text.indexOf(link.label, cursor);
+      if (at >= 0) {
+        if (at > cursor) nodes.push(text.slice(cursor, at));
+        nodes.push(renderLink(link.label, link.url, `cl-${i}-${at}`));
+        cursor = at + link.label.length;
+      } else {
+        unmatched.push(link);
+      }
+    }
+    if (cursor < text.length) nodes.push(text.slice(cursor));
+    if (unmatched.length > 0) {
+      for (let i = 0; i < unmatched.length; i++) {
+        const link = unmatched[i]!;
+        nodes.push(nodes.length > 0 ? " · " : "");
+        nodes.push(renderLink(link.label, link.url, `cl-tail-${i}`));
+      }
+    }
+  } else if (text.includes("](")) {
+    let cursor = 0;
+    for (const match of text.matchAll(CELL_MD_LINK)) {
+      const at = match.index ?? 0;
+      if (at > cursor) nodes.push(text.slice(cursor, at));
+      nodes.push(renderLink(match[1]!, match[2]!, `md-${at}`));
+      cursor = at + match[0].length;
+    }
+    if (cursor < text.length) nodes.push(text.slice(cursor));
+  } else {
+    nodes.push(text);
+  }
+
+  const plainLength = text.replace(CELL_MD_LINK, "$1").length;
+  const clampable = compact && plainLength > 140;
+  if (!clampable) return <>{nodes}</>;
+
+  return (
+    <div className="min-w-0">
+      <div className={cn(!expanded && "line-clamp-3")}>{nodes}</div>
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          setExpanded((open) => !open);
+        }}
+        className={cn(
+          FOCUS,
+          "mt-0.5 inline-flex items-center rounded-sm text-[12px] font-medium text-muted-foreground hover:text-foreground",
+        )}
+      >
+        {expanded ? "Less" : "More"}
+      </button>
+    </div>
+  );
+}
+
 /** A whole table in the sheet: only it scrolls, its header and first column stay put, and it saves as CSV. */
 function FullTable(
   props: Omit<AldoTableArtifact, "kind"> & { readonly chart?: AldoChartArtifact },
@@ -891,7 +976,7 @@ function FullTable(
                       numeric[c] && "whitespace-nowrap text-right",
                     )}
                   >
-                    {cell}
+                    <TableCellValue text={cell} links={props.cellLinks?.[`${r}:${c}`]} />
                   </td>
                 ))}
               </tr>
@@ -943,7 +1028,7 @@ function Table(props: { readonly table: AldoTableArtifact }) {
             // oxlint-disable-next-line react/no-array-index-key -- Rows are fixed once said.
             <div key={r} className="flex flex-col gap-1.5 py-2.5 first:pt-0.5 last:pb-0.5">
               <div className="font-semibold text-[14px] leading-5 text-foreground break-words">
-                {row[0] ?? ""}
+                <TableCellValue text={row[0] ?? ""} links={table.cellLinks?.[`${r}:0`]} compact />
               </div>
               <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 text-[13px] leading-[18px]">
                 {columns.slice(1).map((column, offset) => {
@@ -959,7 +1044,11 @@ function Table(props: { readonly table: AldoTableArtifact }) {
                           numeric[colIndex] && "tabular-nums",
                         )}
                       >
-                        {value}
+                        <TableCellValue
+                          text={value}
+                          links={table.cellLinks?.[`${r}:${colIndex}`]}
+                          compact
+                        />
                       </dd>
                     </div>
                   );
@@ -1007,7 +1096,7 @@ function Table(props: { readonly table: AldoTableArtifact }) {
                           : "break-words",
                     )}
                   >
-                    {cell}
+                    <TableCellValue text={cell} links={table.cellLinks?.[`${r}:${c}`]} compact />
                   </td>
                 ))}
               </tr>

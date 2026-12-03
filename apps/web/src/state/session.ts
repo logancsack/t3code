@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { createEnvironmentSessionAtoms } from "@t3tools/client-runtime/state/session";
 import {
   type AuthEnvironmentScope,
+  AuthOrchestrationOperateScope,
   type AuthSessionState,
   AuthRelayConfigureScope,
   type EnvironmentId,
@@ -10,6 +11,7 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { isAldoCloud, isAldoEnvironmentId } from "../aldo/api";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -45,7 +47,7 @@ export function useEnvironmentScope(
     environmentId === null
       ? EMPTY_SESSION_STATE_ATOM
       : environmentSession.sessionStateAtom(environmentId),
-    (result) => sessionHasScope(result, scope),
+    (result) => hasEnvironmentScope(environmentId, result, scope),
   );
 }
 
@@ -71,13 +73,32 @@ export function sessionHasScope(
   return result._tag !== "Failure" && session !== null && sessionGrantsScope(session, scope);
 }
 
+function hasEnvironmentScope(
+  environmentId: EnvironmentId | null,
+  result: AsyncResult.AsyncResult<AuthSessionState, unknown>,
+  scope: AuthEnvironmentScope,
+): boolean {
+  if (sessionHasScope(result, scope)) return true;
+  // Sleeping Aldo cloud environments are dormant (no live WebSocket session yet),
+  // so Aldo routes operate commands (settle, archive, pin, rename) through its own
+  // signed-in server endpoint. Once a live session exists or fails, honor it directly.
+  return (
+    isAldoCloud &&
+    environmentId !== null &&
+    isAldoEnvironmentId(environmentId) &&
+    scope === AuthOrchestrationOperateScope &&
+    result._tag !== "Failure" &&
+    AsyncResult.getOrElse(result, () => null) === null
+  );
+}
+
 const environmentsWithScopeAtom = Atom.family((key: string) => {
   const [scope, idsKey = ""] = key.split(/\n(.*)/s) as [AuthEnvironmentScope, string?];
   const ids = idsKey === "" ? [] : (idsKey.split("\n") as EnvironmentId[]);
   const statesAtom = environmentSessionStatesAtom(idsKey);
   return Atom.make((get) => {
     const states = get(statesAtom);
-    return new Set(ids.filter((_, index) => sessionHasScope(states[index]!, scope)));
+    return new Set(ids.filter((id, index) => hasEnvironmentScope(id, states[index]!, scope)));
   }).pipe(Atom.withLabel(`web-environments-with-scope:${key}`));
 });
 
@@ -96,7 +117,8 @@ export function readEnvironmentScope(
   environmentId: EnvironmentId,
   scope: AuthEnvironmentScope,
 ): boolean {
-  return sessionHasScope(
+  return hasEnvironmentScope(
+    environmentId,
     appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId)),
     scope,
   );

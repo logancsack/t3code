@@ -72,21 +72,35 @@ export function AldoUpdateCard({
         </div>
       ) : null}
       <p className="whitespace-pre-wrap wrap-anywhere">
-        {linkRuns(update.summary).map((run) =>
-          run.href ? (
-            <a
-              key={run.at}
-              href={run.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-baseline rounded-full bg-foreground/[0.06] px-1.5 py-px font-medium text-[12.5px] leading-5 text-foreground/85 no-underline transition-colors hover:bg-foreground/[0.12] hover:text-foreground dark:bg-white/[0.09] dark:hover:bg-white/[0.16]"
-            >
-              {run.text}
-            </a>
-          ) : (
-            run.text
-          ),
-        )}
+        {(() => {
+          const runs = linkRuns(update.summary);
+          return runs.map((run, idx) => {
+            if (!run.href) return run.text;
+            const prev = idx > 0 && !runs[idx - 1]?.href ? runs[idx - 1]!.text : "";
+            const next = idx + 1 < runs.length && !runs[idx + 1]?.href ? runs[idx + 1]!.text : "";
+            const inParens = prev.endsWith("(") && next.startsWith(")");
+            const joinLeft = /[(["“‘]$/.test(prev);
+            const joinRight = /^[.,;:!?)\]"”’]/.test(next);
+            return (
+              <span key={run.at}>
+                {joinLeft ? "\u2060" : null}
+                <a
+                  href={run.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(
+                    "inline rounded-[5px] bg-foreground/[0.06] py-px font-medium text-[12.5px] leading-5 text-foreground/85 no-underline transition-colors [box-decoration-break:clone] hover:bg-foreground/[0.12] hover:text-foreground dark:bg-white/[0.09] dark:hover:bg-white/[0.16]",
+                    inParens ? "px-0.5" : "px-1",
+                    run.text.length <= 24 && "whitespace-nowrap",
+                  )}
+                >
+                  {run.text}
+                </a>
+                {joinRight ? "\u2060" : null}
+              </span>
+            );
+          });
+        })()}
       </p>
       {update.partial ? (
         <p className="mt-1.5 text-[13px] leading-5 text-muted-foreground">

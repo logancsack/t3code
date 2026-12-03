@@ -289,7 +289,13 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
             <iframe
               src={open.url}
               title={open.title}
-              className={page ? "size-full border-0 bg-white" : "size-full border-0"}
+              className={
+                page
+                  ? type === "image/svg+xml"
+                    ? "size-full border-0 bg-white"
+                    : "size-full border-0 bg-white dark:bg-[#09090b]"
+                  : "size-full border-0"
+              }
               // As its link serves a page: its own origin, never Aldo's.
               {...(page
                 ? {

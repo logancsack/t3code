@@ -24,6 +24,7 @@ export default function Presentation(props: {
   const [opened, setOpened] = useState<Opened>();
   const [page, setPage] = useState(0);
   const [zoom, setZoom] = useState(1);
+  const [showNotes, setShowNotes] = useState(false);
   const [failed, setFailed] = useState<Record<number, boolean>>({});
   const scroll = useRef<((index: number, y?: number) => void) | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Open and paint slides through a worker whose requests and lifetime belong to this presentation.
@@ -109,6 +110,8 @@ export default function Presentation(props: {
       const nextIdx = Math.min(zoomSteps.length - 1, Math.max(0, (idx === -1 ? 0 : idx) + delta));
       return zoomSteps[nextIdx]!;
     });
+  const hasAnyNotes = opened.slides.some((slide) => Boolean(slide.notes));
+  const activeNotes = opened.slides[page]?.notes;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className={FILE_SURFACE_SUBHEADER_CLASS}>
@@ -125,6 +128,24 @@ export default function Presentation(props: {
             count: String(opened.slides.length),
           })}
         </span>
+        {hasAnyNotes ? (
+          <button
+            type="button"
+            data-office-notes-toggle=""
+            aria-pressed={showNotes}
+            onClick={() => setShowNotes((open) => !open)}
+            className={
+              showNotes
+                ? "inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium bg-foreground/10 text-foreground"
+                : "inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+            }
+          >
+            {gt("Notes")}
+            {activeNotes && !showNotes ? (
+              <span aria-hidden className="size-1.5 rounded-full bg-current opacity-65" />
+            ) : null}
+          </button>
+        ) : null}
         <div className="flex items-center gap-0.5" data-office-zoom-controls="">
           <FileSurfaceAction
             label={gt("Zoom out")}
@@ -183,26 +204,33 @@ export default function Presentation(props: {
         )}
         footer={(index) => {
           const slide = opened.slides[index];
-          return slide?.notes || slide?.hidden ? (
-            <div className="space-y-1 text-xs text-muted-foreground">
-              {slide.hidden ? (
-                <p>
-                  <T>Hidden slide</T>
-                </p>
-              ) : null}
-              {slide.notes ? (
-                <p
-                  role="note"
-                  aria-label={gt("Speaker notes")}
-                  className="select-text whitespace-pre-wrap break-words"
-                >
-                  {slide.notes}
-                </p>
-              ) : null}
+          return slide?.hidden ? (
+            <div className="text-xs text-muted-foreground">
+              <p>
+                <T>Hidden slide</T>
+              </p>
             </div>
           ) : null;
         }}
       />
+      {showNotes ? (
+        <div
+          data-office-notes-panel=""
+          role="note"
+          aria-label={gt("Speaker notes")}
+          className="max-h-40 shrink-0 overflow-y-auto border-border/60 border-t bg-background px-4 py-2.5 text-xs leading-5 text-muted-foreground"
+        >
+          {activeNotes ? (
+            <p className="select-text whitespace-pre-wrap break-words text-foreground/85">
+              {activeNotes}
+            </p>
+          ) : (
+            <p className="italic">
+              <T>No speaker notes on this slide.</T>
+            </p>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
