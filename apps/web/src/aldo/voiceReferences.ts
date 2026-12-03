@@ -13,7 +13,7 @@ export function voiceReferencesOf(value: unknown): AldoVoiceReference[] {
     const r = raw as Record<string, unknown>;
     if (r.kind === "artifact") {
       return (artifactsField([r.artifact]).artifacts ?? [])
-        .filter((artifact) => artifact.kind !== "choices")
+        .filter((artifact) => artifact.kind !== "choices" && artifact.kind !== "web_image")
         .map((artifact) => ({
           kind: "artifact",
           artifact,
