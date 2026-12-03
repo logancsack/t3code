@@ -4,7 +4,6 @@ import type { TaskResult } from "./taskResult.logic";
 const Details = lazy(() => import("./AldoTaskResultDetails"));
 export default function AldoTaskResult(props: {
   readonly result: TaskResult;
-  readonly compact?: boolean;
   readonly cwd?: string | undefined;
   readonly threadRef?: ScopedThreadRef | undefined;
 }) {
