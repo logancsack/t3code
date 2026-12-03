@@ -14,8 +14,8 @@ import {
   type AldoStatArtifact,
   type AldoTimelineArtifact,
   type AldoTimelineItem,
-  type AldoWebImage,
 } from "./visual.logic";
+import type { AldoWebImageArtifact } from "./webImage.logic";
 
 const CARD = cn(SURFACE, "flex w-full min-w-0 max-w-full flex-col gap-3 p-4");
 /** A quiet link: a thumb's height on a touchscreen, a line's on a pointer. */
@@ -43,7 +43,7 @@ export function StatCard(props: { readonly stat: AldoStatArtifact }) {
 }
 
 /** A photo from the web and a source link that also works if the image can't load. */
-function Photo(props: { readonly photo: AldoWebImage }) {
+function Photo(props: { readonly photo: AldoWebImageArtifact }) {
   const { photo } = props;
   const [failed, setFailed] = useState(false);
   const host = hostOf(photo.sourceUrl);

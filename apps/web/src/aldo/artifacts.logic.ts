@@ -5,6 +5,9 @@
 // an Aldo without them sends none.
 
 import { visualArtifactOf, type AldoVisualArtifact } from "./visual.logic";
+import { webImageOf, type AldoWebImageArtifact } from "./webImage.logic";
+
+export type { AldoWebImageArtifact } from "./webImage.logic";
 
 /** One of the user's shares (`/s/<id>`), or a thread's recording or screenshot (`/demo/<id>/file`; an Aldo from before kept it in a public Blob store). */
 export interface AldoFileArtifact {
@@ -118,7 +121,8 @@ export type AldoArtifact =
   | AldoChartArtifact
   | AldoTableArtifact
   | AldoChoicesArtifact
-  | AldoVisualArtifact;
+  | AldoVisualArtifact
+  | AldoWebImageArtifact;
 
 const SHARE_PATH = /^\/s\/([A-Za-z0-9_-]{16,32})$/;
 const DEMO_URL =
@@ -138,6 +142,7 @@ function artifactOf(value: unknown): AldoArtifact | null {
     const bytes = typeof a.bytes === "number" && a.bytes > 0 ? { bytes: a.bytes } : {};
     return { kind: "file", url: a.url, title: a.title, contentType: a.contentType, ...bytes };
   }
+  if (a.kind === "web_image") return webImageOf(a);
   if (a.kind === "chart") return chartOf(a);
   const visual = visualArtifactOf(a);
   if (visual) return visual;

@@ -10,7 +10,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const web = "/api/assistant/web-image/abcdefgh12345678";
+const web = `/api/assistant/web-image/${"a".repeat(240)}.${"b".repeat(43)}`;
 
 it("advertises visual answers beside the cards the page already shows, in a chat turn", async () => {
   const fetchMock = vi.fn(
@@ -21,7 +21,7 @@ it("advertises visual answers beside the cards the page already shows, in a chat
   const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
   const { cards } = JSON.parse(String(init.body)) as { cards: string[] };
   expect(cards).toEqual(
-    expect.arrayContaining(["artifacts", "charts", "choices", "visual_answers"]),
+    expect.arrayContaining(["artifacts", "charts", "choices", "visual_answers", "web_image"]),
   );
 });
 

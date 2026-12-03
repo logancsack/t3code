@@ -5,20 +5,14 @@
 // (artifacts.logic.ts): what doesn't parse is left out, and every address is
 // one a page may link to.
 
+import { webImageOf, type AldoWebImageArtifact } from "./webImage.logic";
+
 /** One figure that is the answer: "326", "of 650". */
 export interface AldoStatArtifact {
   readonly kind: "stat";
   readonly title: string;
   readonly value: string;
   readonly detail?: string;
-}
-
-/** A photo from the web, loaded through Aldo (`/api/assistant/web-image/<token>`) and credited to the page it came from. */
-export interface AldoWebImage {
-  readonly kind: "web_image";
-  readonly title: string;
-  readonly url: string;
-  readonly sourceUrl: string;
 }
 
 export interface AldoTimelineItem {
@@ -28,7 +22,7 @@ export interface AldoTimelineItem {
   readonly rating?: string;
   readonly hours?: string;
   readonly mapUrl?: string;
-  readonly photo?: AldoWebImage;
+  readonly photo?: AldoWebImageArtifact;
 }
 
 export interface AldoTimelineArtifact {
@@ -52,7 +46,6 @@ export type AldoVisualArtifact = AldoStatArtifact | AldoTimelineArtifact | AldoS
 
 const MAX_ITEMS = 12;
 const MAX_LINKS = 12;
-const WEB_IMAGE_PATH = /^\/api\/assistant\/web-image\/[A-Za-z0-9_-]{8,200}$/;
 
 const text = (value: unknown, max: number): string =>
   typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -66,22 +59,13 @@ function webUrl(value: unknown): string | null {
   return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
 }
 
-function photoOf(value: unknown): AldoWebImage | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const p = value as Record<string, unknown>;
-  const url = typeof p.url === "string" ? p.url : "";
-  const sourceUrl = webUrl(p.sourceUrl);
-  if (p.kind !== "web_image" || !WEB_IMAGE_PATH.test(url) || !sourceUrl) return undefined;
-  return { kind: "web_image", title: text(p.title, 160), url, sourceUrl };
-}
-
 function itemOf(value: unknown): AldoTimelineItem | null {
   if (!value || typeof value !== "object") return null;
   const i = value as Record<string, unknown>;
   const title = text(i.title, 120);
   if (!title) return null;
   const mapUrl = webUrl(i.mapUrl);
-  const photo = photoOf(i.photo);
+  const photo = webImageOf(i.photo);
   return {
     title,
     ...optional("when", text(i.when, 60)),
