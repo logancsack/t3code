@@ -201,6 +201,14 @@ export function expandMergedCells(
       }
       if (resolved.length === 0) return tile;
 
+      const crossesVerticalFreeze = (m: ResolvedMerge) =>
+        frozenCols > 0 && m.left < frozenCols && m.right >= frozenCols;
+
+      const visibleMergeWidth = (m: ResolvedMerge) =>
+        frame.viewport.x > 0 && crossesVerticalFreeze(m)
+          ? Math.max(0, m.fullW - frame.viewport.x)
+          : m.mw;
+
       // Match anchor commands by top-left corner and size within [single-cell, full-merge].
       // With 2+ frozen columns (`freeze_panes = 'C5'`), `@betteroffice/xlsx` pre-expands anchor
       // fills and text clips across the frozen-left pane (`w = w(A) + w(B)`), which is wider
@@ -221,7 +229,7 @@ export function expandMergedCells(
           (m) =>
             x >= m.x0 - EPS &&
             y >= m.y0 - EPS &&
-            x + w <= m.x0 + m.mw + EPS &&
+            x + w <= m.x0 + Math.min(m.mw, visibleMergeWidth(m)) + EPS &&
             y + h <= m.y0 + m.mh + EPS &&
             !(Math.abs(x - m.x0) < EPS && Math.abs(y - m.y0) < EPS),
         );
@@ -239,6 +247,17 @@ export function expandMergedCells(
             ? undefined
             : matchAnchor(command.x, command.y, command.w, command.h);
           if (anchor) {
+            if (frame.viewport.x > 0 && crossesVerticalFreeze(anchor)) {
+              const visibleSpan = Math.max(0, anchor.fullW - frame.viewport.x);
+              if (visibleSpan <= 0) return [];
+              return [
+                {
+                  ...command,
+                  w: Math.min(Math.max(command.w, anchor.mw), visibleSpan),
+                  h: Math.max(command.h, anchor.mh),
+                },
+              ];
+            }
             return [
               {
                 ...command,
@@ -266,10 +285,11 @@ export function expandMergedCells(
 
           if (gridline(command)) {
             const strictlyInside = resolved.some((m) => {
+              const mergeW = Math.min(m.mw, visibleMergeWidth(m));
               if (vertical) {
                 return (
                   xMin > m.x0 + EPS &&
-                  xMax < m.x0 + m.mw - EPS &&
+                  xMax < m.x0 + mergeW - EPS &&
                   yMin >= m.y0 - EPS &&
                   yMax <= m.y0 + m.mh + EPS
                 );
@@ -279,7 +299,7 @@ export function expandMergedCells(
                   yMin > m.y0 + EPS &&
                   yMax < m.y0 + m.mh - EPS &&
                   xMin >= m.x0 - EPS &&
-                  xMax <= m.x0 + m.mw + EPS
+                  xMax <= m.x0 + mergeW + EPS
                 );
               }
               return false;
@@ -288,12 +308,12 @@ export function expandMergedCells(
             return [command];
           }
 
-          // Split long vertical frozen-pane dividers around merged banner ranges when unscrolled
-          // so merged title cells stay continuous; keep the divider intact while horizontally scrolled
-          // so frozen and scrolled slices remain clearly separated like Excel.
-          if (vertical && yMax - yMin > 10 && frame.viewport.x === 0) {
+          // Split long vertical frozen-pane dividers around cross-freeze merged banner ranges so
+          // titles, warnings, and reading notes stay continuous while non-merged data rows keep
+          // their frozen-pane divider intact both before and after horizontal scrolling.
+          if (vertical && yMax - yMin > 10) {
             const cuts = resolved
-              .filter((m) => xMin > m.x0 + EPS && xMax < m.x0 + m.mw - EPS)
+              .filter((m) => xMin > m.x0 + EPS && xMax < m.x0 + visibleMergeWidth(m) - EPS)
               .map((m) => [Math.max(yMin, m.y0), Math.min(yMax, m.y0 + m.mh)] as const)
               .filter(([a, b]) => b > a + EPS)
               .sort((a, b) => a[0] - b[0]);
@@ -328,34 +348,29 @@ export function expandMergedCells(
                   width: Math.max(command.wrap.width, anchor.fullW - 4),
                 }
               : undefined;
-            const splitFrozen =
+            // For merged banners/warnings that cross the vertical freeze boundary, scroll the
+            // merged text once continuously across the visible merge width instead of splicing a
+            // frozen left slice onto a scrolled right slice at the divider.
+            if (
               frame.viewport.x > 0 &&
               frozenPaneX > command.clip.x + EPS &&
-              anchor.left < frozenCols &&
-              anchor.right >= frozenCols;
-            if (splitFrozen) {
-              const leftClipW = Math.max(0, Math.min(anchor.fullW, frozenPaneX - command.clip.x));
-              const rightClipW = Math.max(
-                0,
-                anchor.x0 + anchor.fullW - frame.viewport.x - frozenPaneX,
-              );
-              const out: DrawCommand[] = [];
-              if (leftClipW > 0) {
-                out.push({
-                  ...command,
-                  clip: { ...command.clip, w: leftClipW, h: anchor.fullH },
-                  ...(wrap ? { wrap } : {}),
-                });
-              }
-              if (rightClipW > 0) {
-                out.push({
+              crossesVerticalFreeze(anchor)
+            ) {
+              const visibleSpan = anchor.fullW - frame.viewport.x;
+              if (visibleSpan <= 0) return [];
+              return [
+                {
                   ...command,
                   x: command.x - frame.viewport.x,
-                  clip: { x: frozenPaneX, y: command.clip.y, w: rightClipW, h: anchor.fullH },
+                  clip: {
+                    x: anchor.x0,
+                    y: command.clip.y,
+                    w: visibleSpan,
+                    h: Math.max(command.clip.h, anchor.fullH),
+                  },
                   ...(wrap ? { wrap } : {}),
-                });
-              }
-              return out.length > 0 ? out : [command];
+                },
+              ];
             }
             // Compute remaining true merge width across tiles after horizontal scroll so tiled
             // frames preserve cross-tile text compositing without letting partially scrolled

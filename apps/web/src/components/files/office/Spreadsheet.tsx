@@ -212,6 +212,9 @@ function SpreadsheetGrid(props: {
     let chartHeight = layout.chartHeight;
     const sheet = info.activeSheet;
     const frozen = { rows: info.frozenRows, cols: info.frozenCols };
+    const hasCrossFreezeMerges =
+      frozen.cols > 0 &&
+      layout.merges.some((merge) => merge.left < frozen.cols && merge.right >= frozen.cols);
     const headers = { width: 44, height: headerHeight };
     let selection: Selection = selectionAt(initialCell ?? { row: 0, col: 0 });
     let painted: Painted | undefined;
@@ -286,7 +289,7 @@ function SpreadsheetGrid(props: {
         ...size,
         ratio,
         offset: { x: 0, y: 0 },
-        wider: bufferedViewport(viewport),
+        wider: bufferedViewport(viewport, hasCrossFreezeMerges),
       };
       const key = JSON.stringify(input);
       const needsFrame =
@@ -294,6 +297,7 @@ function SpreadsheetGrid(props: {
         requested === "" ||
         drawn.x !== left ||
         drawn.y !== top ||
+        (hasCrossFreezeMerges && painted.frame.viewport.x !== left) ||
         painted.request.width !== size.width ||
         painted.request.height !== size.height ||
         painted.request.ratio !== ratio;
@@ -316,12 +320,17 @@ function SpreadsheetGrid(props: {
             }
             if (
               painted &&
-              retainCachedViewport(painted.frame.viewport, reply.viewport, {
-                x: root.scrollLeft,
-                y: root.scrollTop,
-                width: root.clientWidth - headers.width,
-                height: root.clientHeight - headers.height,
-              })
+              retainCachedViewport(
+                painted.frame.viewport,
+                reply.viewport,
+                {
+                  x: root.scrollLeft,
+                  y: root.scrollTop,
+                  width: root.clientWidth - headers.width,
+                  height: root.clientHeight - headers.height,
+                },
+                hasCrossFreezeMerges,
+              )
             ) {
               reply.bitmap.close();
               if (requested === key) requested = JSON.stringify(painted.request);
@@ -730,67 +739,85 @@ function SpreadsheetGrid(props: {
       root.removeEventListener("pointerleave", leave);
     };
   }, [engine, layout, initialCell]);
+  const activeRef = `${columnName(active.col)}${active.row + 1}`;
+  const activeText =
+    reader.find((cell) => cell.row === active.row && cell.col === active.col)?.text ?? "";
   return (
-    <div className="relative flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <div
-        ref={scroller}
-        dir="ltr"
-        tabIndex={0}
-        role="grid"
-        aria-label={layout.info.sheetNames[layout.info.activeSheet]}
-        aria-readonly="true"
-        aria-multiselectable="true"
-        aria-rowcount={lastCell.row + 1}
-        aria-colcount={lastCell.col + 1}
-        aria-activedescendant={`office-cell-${active.row}-${active.col}`}
-        className="relative min-h-0 min-w-0 flex-1 select-none overflow-auto bg-white outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        role="region"
+        aria-label={activeRef}
+        data-office-cell-bar=""
+        className="flex min-h-8 shrink-0 items-start gap-2 border-b border-border bg-muted/40 px-2.5 py-1.5 text-xs text-foreground"
       >
-        <div
-          ref={spacer}
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-0"
-        />
-        <div aria-hidden="true" className="sticky left-0 top-0 h-0 w-0">
-          <canvas ref={canvas} className="absolute left-0 top-0 block" />
-          <div ref={columnHeaderBand} className="absolute left-11 top-0 h-5 touch-none" />
-          <div ref={rowHeaderBand} className="absolute left-0 top-5 w-11 touch-none" />
-        </div>
-        <div className="sr-only">
-          {[...new Set(reader.map((cell) => cell.row))].map((row) => (
-            <div key={row} role="row" aria-rowindex={row + 1}>
-              {reader
-                .filter((cell) => cell.row === row)
-                .map((cell) => (
-                  <span
-                    key={cell.col}
-                    role="gridcell"
-                    id={`office-cell-${cell.row}-${cell.col}`}
-                    aria-colindex={cell.col + 1}
-                    aria-label={`${columnName(cell.col)}${cell.row + 1}`}
-                  >
-                    {cell.text}
-                  </span>
-                ))}
-            </div>
-          ))}
+        <span className="min-w-10 shrink-0 border-r border-border pr-2 text-center font-mono text-2xs font-medium text-muted-foreground tabular-nums">
+          {activeRef}
+        </span>
+        <div className="max-h-16 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words leading-4 select-text">
+          {activeText}
         </div>
       </div>
-      {!hasPainted && !notice ? (
+      <div className="relative flex min-h-0 flex-1">
         <div
-          data-office-sheet-loading=""
-          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-white/95"
+          ref={scroller}
+          dir="ltr"
+          tabIndex={0}
+          role="grid"
+          aria-label={layout.info.sheetNames[layout.info.activeSheet]}
+          aria-readonly="true"
+          aria-multiselectable="true"
+          aria-rowcount={lastCell.row + 1}
+          aria-colcount={lastCell.col + 1}
+          aria-activedescendant={`office-cell-${active.row}-${active.col}`}
+          className="relative min-h-0 min-w-0 flex-1 select-none overflow-auto bg-white outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          <FileSurfaceLoading />
+          <div
+            ref={spacer}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 top-0"
+          />
+          <div aria-hidden="true" className="sticky left-0 top-0 h-0 w-0">
+            <canvas ref={canvas} className="absolute left-0 top-0 block" />
+            <div ref={columnHeaderBand} className="absolute left-11 top-0 h-5 touch-none" />
+            <div ref={rowHeaderBand} className="absolute left-0 top-5 w-11 touch-none" />
+          </div>
+          <div className="sr-only">
+            {[...new Set(reader.map((cell) => cell.row))].map((row) => (
+              <div key={row} role="row" aria-rowindex={row + 1}>
+                {reader
+                  .filter((cell) => cell.row === row)
+                  .map((cell) => (
+                    <span
+                      key={cell.col}
+                      role="gridcell"
+                      id={`office-cell-${cell.row}-${cell.col}`}
+                      aria-colindex={cell.col + 1}
+                      aria-label={`${columnName(cell.col)}${cell.row + 1}`}
+                    >
+                      {cell.text}
+                    </span>
+                  ))}
+              </div>
+            ))}
+          </div>
         </div>
-      ) : null}
-      {notice ? (
-        <div
-          role="status"
-          className="absolute inset-x-3 bottom-3 rounded-md bg-background p-2 text-xs text-foreground shadow-md"
-        >
-          {notice}
-        </div>
-      ) : null}
+        {!hasPainted && !notice ? (
+          <div
+            data-office-sheet-loading=""
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-white/95"
+          >
+            <FileSurfaceLoading />
+          </div>
+        ) : null}
+        {notice ? (
+          <div
+            role="status"
+            className="absolute inset-x-3 bottom-3 rounded-md bg-background p-2 text-xs text-foreground shadow-md"
+          >
+            {notice}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

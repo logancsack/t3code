@@ -202,15 +202,14 @@ describe("expandMergedCells", () => {
     );
     const texts1 = scrolled.tiles[0]!.list.commands.filter((c) => c.op === "text") as Array<{
       x: number;
-      clip: { x: number; w: number };
+      clip: { x: number; y: number; w: number; h: number };
       wrap: { width: number };
     }>;
-    expect(texts1).toHaveLength(2);
-    expect(texts1[0]!.x).toBe(2);
-    expect(texts1[0]!.clip).toEqual({ x: 0, y: 0, w: 220, h: 30 });
-    expect(texts1[1]!.x).toBe(-158);
-    expect(texts1[1]!.clip.x).toBe(220);
-    expect(texts1[1]!.wrap.width).toBe(805);
+    // Cross-freeze merged text scrolls once continuously rather than splicing frozen and scrolled slices.
+    expect(texts1).toHaveLength(1);
+    expect(texts1[0]!.x).toBe(-158);
+    expect(texts1[0]!.clip).toEqual({ x: 0, y: 0, w: 649, h: 30 });
+    expect(texts1[0]!.wrap.width).toBe(805);
   });
 
   it("expands merged banners and wrapped notes across 2+ frozen columns (freeze='C5' / 'D5') without clobbering canvas clears or scrolled non-frozen merges", () => {
@@ -362,7 +361,8 @@ describe("expandMergedCells", () => {
       w: number;
     };
     expect(fillS.w).toBe(462);
-    // While horizontally scrolled, the vertical frozen-pane divider stays intact from y=0 to y=120.
+    // While horizontally scrolled, the vertical frozen-pane divider breaks cleanly around the
+    // cross-freeze merged banner (y=0..40) and stays intact across all non-merged data rows (y=40..120).
     const dividerS = expandedScrolled.tiles[0]!.list.commands.filter(
       (c) => c.op === "line",
     ) as Array<{
@@ -370,18 +370,17 @@ describe("expandMergedCells", () => {
       y2: number;
     }>;
     expect(dividerS).toEqual([
-      { op: "line", x1: 304, y1: 0, x2: 304, y2: 120, color: "#8a8a8a", width: 2 },
+      { op: "line", x1: 304, y1: 40, x2: 304, y2: 120, color: "#8a8a8a", width: 2 },
     ]);
     const textsS = expandedScrolled.tiles[0]!.list.commands.filter(
       (c) => c.op === "text",
     ) as Array<{
       x: number;
-      clip: { x: number; w: number };
+      clip: { x: number; y: number; w: number; h: number };
     }>;
-    expect(textsS).toHaveLength(2);
-    expect(textsS[0]!.clip).toEqual({ x: 0, y: 0, w: 304, h: 40 });
-    expect(textsS[1]!.x).toBe(-158);
-    expect(textsS[1]!.clip).toEqual({ x: 304, y: 0, w: 462, h: 40 });
+    expect(textsS).toHaveLength(1);
+    expect(textsS[0]!.x).toBe(-158);
+    expect(textsS[0]!.clip).toEqual({ x: 0, y: 0, w: 766, h: 40 });
 
     // 3 frozen columns (freeze='D5'): engine pre-expands anchor to w(A)+w(B)+w(C) = 360px.
     const threeFrozen: Frame = {

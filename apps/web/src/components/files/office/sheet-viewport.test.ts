@@ -52,3 +52,19 @@ it.each([
     ).toBe(expected);
   },
 );
+
+it("keeps horizontal viewport origin exact when cross-freeze merges are active", () => {
+  const viewport = { x: 220, y: 100, width: 346, height: 600 };
+  const exact = bufferedViewport(viewport, true);
+  expect(exact.x).toBe(220);
+  expect(exact.width).toBe(346);
+  expect(exact.y).toBe(0);
+  expect(
+    retainCachedViewport(
+      { x: 134, y: 0, width: 520, height: 800 },
+      { x: 220, y: 0, width: 346, height: 800 },
+      viewport,
+      true,
+    ),
+  ).toBe(false);
+});
