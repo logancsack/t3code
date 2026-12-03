@@ -37,6 +37,7 @@ export function OfficePages(props: {
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const rows = useRef(new Map<number, HTMLDivElement>());
+  const pinnedScroll = useRef<number | null>(null);
   const { onPageChange } = props;
   const pageCount = props.pages.length;
   const [width, setWidth] = useState(0);
@@ -49,16 +50,23 @@ export function OfficePages(props: {
     if (!root || !onPageChange) return;
     const count = Math.min(mounted, pageCount);
     if (count <= 0) return;
-    if (
-      root.scrollHeight > root.clientHeight &&
-      root.scrollTop + root.clientHeight >= root.scrollHeight - 2
-    ) {
+    if (pinnedScroll.current !== null) {
+      if (Math.abs(root.scrollTop - pinnedScroll.current) <= 2) return;
+      pinnedScroll.current = null;
+    }
+    const maxScroll = Math.max(0, root.scrollHeight - root.clientHeight);
+    if (maxScroll > 0 && root.scrollTop <= 2) {
+      onPageChange(0);
+      return;
+    }
+    if (maxScroll > 0 && root.scrollTop >= maxScroll - 2) {
       onPageChange(count - 1);
       return;
     }
     const viewTop = root.scrollTop;
     const viewBottom = viewTop + root.clientHeight;
-    const viewMid = (viewTop + viewBottom) / 2;
+    const progress = maxScroll > 0 ? Math.min(1, Math.max(0, viewTop / maxScroll)) : 0;
+    const focusY = viewTop + progress * root.clientHeight;
     let bestIndex: number | null = null;
     let bestOverlap = -1;
     let bestDistance = Number.POSITIVE_INFINITY;
@@ -67,7 +75,7 @@ export function OfficePages(props: {
       const top = row.offsetTop;
       const bottom = top + row.offsetHeight;
       const overlap = Math.max(0, Math.min(bottom, viewBottom) - Math.max(top, viewTop));
-      const distance = Math.abs((top + bottom) / 2 - viewMid);
+      const distance = Math.abs((top + bottom) / 2 - focusY);
       if (
         overlap > bestOverlap + 1 ||
         (Math.abs(overlap - bestOverlap) <= 1 && distance < bestDistance)
@@ -112,13 +120,15 @@ export function OfficePages(props: {
     props.scrollRef,
     () =>
       (index: number, y = 0) => {
+        const root = scroller.current;
         const row = rows.current.get(index);
         const page = props.pages[index];
-        if (row && page) {
+        if (root && row && page) {
           const fit = Math.min(1, Math.max(0, width - gutter) / page.width);
-          scroller.current?.scrollTo({
-            top: row.offsetTop + y * fit * zoom - 24,
-          });
+          const maxScroll = Math.max(0, root.scrollHeight - root.clientHeight);
+          const targetTop = Math.min(maxScroll, Math.max(0, row.offsetTop + y * fit * zoom - 24));
+          pinnedScroll.current = targetTop;
+          root.scrollTo({ top: targetTop });
         }
       },
     [props.pages, width, gutter, zoom],
@@ -129,6 +139,12 @@ export function OfficePages(props: {
       className="relative min-h-0 flex-1 overflow-auto bg-muted/60"
       data-office-pages
       onScroll={syncVisiblePage}
+      onWheel={() => {
+        pinnedScroll.current = null;
+      }}
+      onTouchStart={() => {
+        pinnedScroll.current = null;
+      }}
     >
       <div
         className={
