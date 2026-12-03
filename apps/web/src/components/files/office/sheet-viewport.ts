@@ -10,8 +10,8 @@ export function cachedViewport(frame: SheetViewport, viewport: SheetViewport) {
   };
 }
 
-export function bufferedViewport(viewport: SheetViewport): SheetViewport {
-  const marginX = Math.min(128, viewport.width / 4);
+export function bufferedViewport(viewport: SheetViewport, exactHorizontal = false): SheetViewport {
+  const marginX = exactHorizontal ? 0 : Math.min(128, viewport.width / 4);
   const marginY = Math.min(256, viewport.height / 3);
   const x = Math.max(0, viewport.x - marginX);
   const y = Math.max(0, viewport.y - marginY);
@@ -27,9 +27,10 @@ export function retainCachedViewport(
   cached: SheetViewport,
   incoming: SheetViewport,
   current: SheetViewport,
+  exactHorizontal = false,
 ) {
   const covers = (frame: SheetViewport) =>
-    frame.x <= current.x &&
+    (exactHorizontal ? frame.x === current.x : frame.x <= current.x) &&
     frame.y <= current.y &&
     frame.x + frame.width >= current.x + current.width &&
     frame.y + frame.height >= current.y + current.height;
