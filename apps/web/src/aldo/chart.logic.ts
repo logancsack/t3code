@@ -189,3 +189,61 @@ export function labelEvery(count: number, room: number, widest = 64): number {
 export function clipText(text: string, chars: number): string {
   return text.length <= chars ? text : `${text.slice(0, Math.max(1, chars - 1)).trimEnd()}…`;
 }
+
+/**
+ * Whether a chart's labels are moments (dates, years, weeks, "Day 3"): a
+ * line over them may write every few, with its figures in the table, where
+ * names of things (teams, places) are all written or none is.
+ */
+export function isTimeLabels(labels: ReadonlyArray<string>): boolean {
+  if (labels.length === 0) return false;
+  const moment =
+    /\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[a-z]*\b/i;
+  return labels.filter((label) => moment.test(label)).length / labels.length >= 0.8;
+}
+
+/**
+ * A seat's arc on a half-donut of radius 1 at the origin, opening downward:
+ * from `from` to `to` of the seats (0 to 1), left to right over the top,
+ * the ring from `inner` to 1.
+ */
+export function seatArc(from: number, to: number, inner: number): string {
+  const point = (share: number, r: number) =>
+    `${round(-Math.cos(Math.PI * share) * r)} ${round(-Math.sin(Math.PI * share) * r)}`;
+  return [
+    `M ${point(from, 1)} A 1 1 0 0 1 ${point(to, 1)}`,
+    `L ${point(to, inner)} A ${inner} ${inner} 0 0 0 ${point(from, inner)} Z`,
+  ].join(" ");
+}
+
+/** Where a half-donut's line at `share` of the seats runs: across the ring, a little past it, and where its words go. */
+export function seatLine(
+  share: number,
+  inner: number,
+  past = 0.1,
+): { x1: number; y1: number; x2: number; y2: number; lx: number; ly: number } {
+  const at = (r: number) =>
+    [-Math.cos(Math.PI * share) * r, -Math.sin(Math.PI * share) * r] as const;
+  const [x1, y1] = at(inner - 0.04);
+  const [x2, y2] = at(1 + past);
+  const [lx, ly] = at(1 + past + 0.07);
+  return {
+    x1: round(x1),
+    y1: round(y1),
+    x2: round(x2),
+    y2: round(y2),
+    lx: round(lx),
+    ly: round(ly),
+  };
+}
+
+/**
+ * Whether a chart of columns is drawn as rows instead (as bars are): its
+ * labels name things, so every one has to be written whole, and a phone's
+ * columns have room for a few short ones only. Moments over time stay
+ * columns, writing every few labels, with every figure in the table.
+ */
+export function drawnAsRows(type: string, labels: ReadonlyArray<string>): boolean {
+  if (type !== "column" || isTimeLabels(labels)) return false;
+  return labels.length > 5 || labels.some((label) => label.length > 8);
+}

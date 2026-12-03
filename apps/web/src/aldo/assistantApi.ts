@@ -224,9 +224,19 @@ export function showAldoCards(cards: ReadonlyArray<string>): () => void {
  * The cards a written turn says the page shows: the page's, and what any
  * reply shows under it (AldoArtifacts.tsx), with every type of chart
  * (AldoChart.tsx: "charts"; an older page draws bars and lines alone) and
- * tappable choice cards ("choices").
+ * tappable choice cards ("choices"), and the visual answers of visual.logic.ts
+ * ("visual_answers": a figure, a timeline, sources, and a seats chart).
  */
-const cardsShown = () => [...new Set([...shownCards, "artifacts", "charts", "choices"])];
+const cardsShown = () => [
+  ...new Set([
+    ...shownCards,
+    "artifacts",
+    "charts",
+    "choices",
+    // A figure, a timeline, sources and a seats chart (visual.logic.ts).
+    "visual_answers",
+  ]),
+];
 
 /**
  * The conversation as Aldo keeps it (`history`): messages, and with an Aldo that draws calls as cards

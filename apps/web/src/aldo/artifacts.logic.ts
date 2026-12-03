@@ -4,6 +4,8 @@
 // or after this page loses nothing: what isn't one of these is left out, and
 // an Aldo without them sends none.
 
+import { visualArtifactOf, type AldoVisualArtifact } from "./visual.logic";
+
 /** One of the user's shares (`/s/<id>`), or a thread's recording or screenshot (`/demo/<id>/file`; an Aldo from before kept it in a public Blob store). */
 export interface AldoFileArtifact {
   readonly kind: "file";
@@ -24,6 +26,7 @@ export type AldoChartType =
   | "area"
   | "pie"
   | "donut"
+  | "parliament"
   | "scatter"
   | "combo";
 
@@ -34,6 +37,7 @@ const CHART_TYPES: ReadonlyArray<AldoChartType> = [
   "area",
   "pie",
   "donut",
+  "parliament",
   "scatter",
   "combo",
 ];
@@ -56,7 +60,7 @@ export interface AldoChartSeries {
   readonly mark?: "column" | "line";
   /** Its color, as hex; else the chart's defaults. */
   readonly color?: string;
-  /** A pie's slices' colors, as hex, for each label ("" for the default). */
+  /** A pie's, seats chart's, or single series' bars' colors, as hex, for each label ("" for the default). */
   readonly colors?: ReadonlyArray<string>;
 }
 
@@ -74,6 +78,13 @@ export interface AldoChartArtifact {
   readonly xAxis?: string;
   readonly yAxis?: string;
   readonly xUnit?: string;
+  /** A value to read the others against (a majority, a budget, a target), drawn as a line across a chart of bars, columns, lines or areas, and as the line a seats chart's majority is at. */
+  readonly reference?: AldoChartReference;
+}
+
+export interface AldoChartReference {
+  readonly value: number;
+  readonly label: string;
 }
 
 export interface AldoTableCellLink {
@@ -106,7 +117,8 @@ export type AldoArtifact =
   | AldoFileArtifact
   | AldoChartArtifact
   | AldoTableArtifact
-  | AldoChoicesArtifact;
+  | AldoChoicesArtifact
+  | AldoVisualArtifact;
 
 const SHARE_PATH = /^\/s\/([A-Za-z0-9_-]{16,32})$/;
 const DEMO_URL =
@@ -127,6 +139,8 @@ function artifactOf(value: unknown): AldoArtifact | null {
     return { kind: "file", url: a.url, title: a.title, contentType: a.contentType, ...bytes };
   }
   if (a.kind === "chart") return chartOf(a);
+  const visual = visualArtifactOf(a);
+  if (visual) return visual;
   if (a.kind === "table") {
     const columns = texts(a.columns, 8);
     if (!columns?.length || !Array.isArray(a.rows)) return null;
@@ -232,6 +246,18 @@ function pointsOf(value: unknown): AldoChartPoint[] {
   });
 }
 
+/** A pie, a donut or a seats chart: parts of a whole, one series. */
+const isWhole = (type: AldoChartType) =>
+  type === "pie" || type === "donut" || type === "parliament";
+
+/** The value a chart is read against: on a seats chart a share of its seats, on a chart with a scale a place on it; none on a pie or a scatter chart. */
+function referenceOf(value: unknown, type: AldoChartType): AldoChartReference | undefined {
+  if (type === "pie" || type === "donut" || type === "scatter") return undefined;
+  const { value: at, label } = (value ?? {}) as Record<string, unknown>;
+  if (!isNumber(at) || (type === "parliament" && at <= 0)) return undefined;
+  return { value: at, label: isText(label) ? label.trim().slice(0, 60) : "" };
+}
+
 /** A chart as this page draws it: a type it knows, and a value for each label (a point, in a scatter chart). */
 function chartOf(a: Record<string, unknown>): AldoChartArtifact | null {
   const type = CHART_TYPES.find((t) => t === a.type);
@@ -250,13 +276,9 @@ function chartOf(a: Record<string, unknown>): AldoChartArtifact | null {
       return [];
     const kept = (values as number[]).slice(0, labels.length);
     // A part of a whole is never less than nothing, and the whole is something.
-    if (
-      (type === "pie" || type === "donut") &&
-      (kept.some((v) => v < 0) || !kept.some((v) => v > 0))
-    )
-      return [];
+    if (isWhole(type) && (kept.some((v) => v < 0) || !kept.some((v) => v > 0))) return [];
     const slices =
-      (type === "pie" || type === "donut") && Array.isArray(colors)
+      (isWhole(type) || type === "bar" || type === "column") && Array.isArray(colors)
         ? colors.slice(0, labels.length).map((c) => hex(c) ?? "")
         : [];
     return [
@@ -269,10 +291,11 @@ function chartOf(a: Record<string, unknown>): AldoChartArtifact | null {
       },
     ];
   });
-  // A pie is one series.
-  const drawn = type === "pie" || type === "donut" ? series.slice(0, 1) : series;
+  // A pie, or a seats chart, is one series.
+  const drawn = isWhole(type) ? series.slice(0, 1) : series;
   if (drawn.length === 0) return null;
   const stacks = type === "bar" || type === "column" || type === "area";
+  const reference = referenceOf(a.reference, type);
   return {
     kind: "chart",
     title: isText(a.title) ? a.title : "",
@@ -280,6 +303,7 @@ function chartOf(a: Record<string, unknown>): AldoChartArtifact | null {
     labels,
     series: drawn,
     ...optionalText("unit", a.unit),
+    ...(reference ? { reference } : {}),
     ...(stacks && a.stacked === true && drawn.length > 1 ? { stacked: true } : {}),
     ...(type === "scatter"
       ? {
@@ -454,9 +478,14 @@ export function arrange<T extends AldoArtifact>(
     return true;
   });
   const all = (shape: string) => once.filter((a) => shapeOf(a) === shape);
-  const lead =
+  // What Aldo draws is read in the order it was said (a figure, then the chart that backs it); its sources close it.
+  const drawn = once.filter(
+    (a) => a.kind === "chart" || a.kind === "stat" || a.kind === "timeline",
+  );
+  const sources = all("sources");
+  const first =
     [
-      all("chart"),
+      drawn,
       all("video").slice(0, 1),
       all("table").slice(0, 1),
       all("image"),
@@ -464,6 +493,7 @@ export function arrange<T extends AldoArtifact>(
       all("audio").slice(0, 1),
       all("choices").slice(0, 1),
     ].find((group) => group.length > 0) ?? [];
+  const lead = [...first, ...sources];
   return { lead, rest: once.filter((a) => !lead.includes(a) && a.kind !== "choices") };
 }
 
@@ -543,7 +573,7 @@ export function chartTable(chart: AldoChartArtifact, raw = false): Omit<AldoTabl
       ),
     };
   }
-  const pie = chart.type === "pie" || chart.type === "donut";
+  const pie = chart.type === "pie" || chart.type === "donut" || chart.type === "parliament";
   const total = pie ? chart.series[0]!.values.reduce((sum, v) => sum + v, 0) : 0;
   const share = (value: number) => {
     const percent = total ? (value / total) * 100 : 0;
