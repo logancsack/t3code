@@ -6,9 +6,30 @@ export type AxisScaleSpec = {
   readonly decimals: number;
 };
 
+/**
+ * Per-barChart metadata extracted from OOXML so `@betteroffice/pptx` waterfall /
+ * stacked-bar charts honor `<a:noFill/>` spacer bars and drop 1px zero-value slivers.
+ */
+export type BarChartSpec = {
+  readonly horizontal: boolean;
+  readonly seriesCount: number;
+  readonly categoryCount: number;
+  /** 0-based series indexes whose `<c:spPr>` explicitly requests `<a:noFill/>`. */
+  readonly noFillSeries: ReadonlySet<number>;
+  /** 0-based series indexes whose `<c:spPr>` has `<a:ln><a:noFill/></a:ln>` or no stroke. */
+  readonly noLineSeries: ReadonlySet<number>;
+  /** `"seriesIdx:catIdx"` point-level `<c:dPt>` `<a:noFill/>` overrides. */
+  readonly noFillPoints: ReadonlySet<string>;
+  /** `"seriesIdx:catIdx"` point-level `<c:dPt>` no-line overrides. */
+  readonly noLinePoints: ReadonlySet<string>;
+  /** `"seriesIdx:catIdx"` cells whose cached numeric value is 0 (clamped to 1px by WASM). */
+  readonly zeroPoints: ReadonlySet<string>;
+};
+
 export type SlideChartMetadata = {
-  readonly scales: ReadonlyMap<number, readonly AxisScaleSpec[]>;
+  readonly scales: ReadonlyMap<number, readonly (AxisScaleSpec | null)[]>;
   readonly duplicateAxisTitles: ReadonlyMap<number, readonly string[]>;
+  readonly barCharts: ReadonlyMap<number, readonly (BarChartSpec | null)[]>;
 };
 
 const XML_ENTITY: Record<string, string> = {
@@ -119,22 +140,113 @@ function extractChartDuplicateAxisTitles(xml: string): string[] {
   return titles;
 }
 
+/** Inspects an OOXML `<c:spPr>` block for explicit fill `<a:noFill/>` and line `<a:noFill/>` without conflating `<a:ln><a:noFill/></a:ln>` with fill. */
+function parseSpPrNoFill(spPr: string): { noFill: boolean; noLine: boolean } {
+  const withoutLn = spPr.replace(/<a:ln\b[^>]*\/>|<a:ln\b[\s\S]*?<\/a:ln>/gi, "");
+  const noFill = /<a:noFill\s*\/>|<a:noFill\b[^>]*><\/a:noFill>/i.test(withoutLn);
+  const lnBlock = /<a:ln\b[\s\S]*?<\/a:ln>/i.exec(spPr)?.[0] ?? "";
+  const noLine =
+    !lnBlock ||
+    /<a:noFill\s*\/>|<a:noFill\b[^>]*><\/a:noFill>/i.test(lnBlock) ||
+    !/<a:(?:solidFill|gradFill|pattFill)\b/i.test(lnBlock);
+  return { noFill, noLine };
+}
+
 /**
- * Reads chart value-axis scaling rules and confirmed un-titled category-axis titles
- * per presentation slide index (0-based) from a PPTX archive in a single unzip pass.
+ * Extracts `<c:barChart>` series/point `<a:noFill/>` and zero-value cell positions so
+ * stacked waterfall spacer bars (`<a:noFill/>`) and 1px zero-bar slivers are not painted.
+ */
+function extractBarChartSpec(xml: string): BarChartSpec | null {
+  const barChart = /<c:barChart\b[\s\S]*?<\/c:barChart>/i.exec(xml)?.[0];
+  if (!barChart) return null;
+  const horizontal = /<c:barDir\b[^>]*\bval="bar"/i.test(barChart);
+  const seriesBlocks = barChart.match(/<c:ser\b[\s\S]*?<\/c:ser>/gi) ?? [];
+  if (seriesBlocks.length === 0) return null;
+
+  const noFillSeries = new Set<number>();
+  const noLineSeries = new Set<number>();
+  const noFillPoints = new Set<string>();
+  const noLinePoints = new Set<string>();
+  const zeroPoints = new Set<string>();
+  let categoryCount = 0;
+
+  for (let s = 0; s < seriesBlocks.length; s++) {
+    const ser = seriesBlocks[s]!;
+    // Strip <c:dPt>, <c:dLbls>, <c:trendline>, <c:errBars> before reading series-level <c:spPr>.
+    const serTop = ser
+      .replace(/<c:dPt\b[\s\S]*?<\/c:dPt>/gi, "")
+      .replace(/<c:dLbls\b[\s\S]*?<\/c:dLbls>/gi, "")
+      .replace(/<c:trendline\b[\s\S]*?<\/c:trendline>/gi, "")
+      .replace(/<c:errBars\b[\s\S]*?<\/c:errBars>/gi, "");
+    const serSpPr = /<c:spPr\b[\s\S]*?<\/c:spPr>/i.exec(serTop)?.[0];
+    if (serSpPr) {
+      const { noFill, noLine } = parseSpPrNoFill(serSpPr);
+      if (noFill) noFillSeries.add(s);
+      if (noLine) noLineSeries.add(s);
+    }
+
+    for (const dPt of ser.match(/<c:dPt\b[\s\S]*?<\/c:dPt>/gi) ?? []) {
+      const idxStr = /<c:idx\b[^>]*\bval="(\d+)"/i.exec(dPt)?.[1];
+      const spPr = /<c:spPr\b[\s\S]*?<\/c:spPr>/i.exec(dPt)?.[0];
+      if (!idxStr || !spPr) continue;
+      const ptIdx = Number(idxStr);
+      const { noFill, noLine } = parseSpPrNoFill(spPr);
+      if (noFill) noFillPoints.add(`${s}:${ptIdx}`);
+      if (noLine) noLinePoints.add(`${s}:${ptIdx}`);
+    }
+
+    const valBlock = /<c:val\b[\s\S]*?<\/c:val>/i.exec(ser)?.[0] ?? "";
+    const ptCountMatch = /<c:ptCount\b[^>]*\bval="(\d+)"/i.exec(valBlock);
+    if (ptCountMatch) categoryCount = Math.max(categoryCount, Number(ptCountMatch[1]));
+    for (const ptMatch of valBlock.matchAll(
+      /<c:pt\b[^>]*\bidx="(\d+)"[^>]*>[\s\S]*?<c:v>([^<]*)<\/c:v>[\s\S]*?<\/c:pt>/gi,
+    )) {
+      const c = Number(ptMatch[1]);
+      categoryCount = Math.max(categoryCount, c + 1);
+      const num = Number((ptMatch[2] ?? "").trim());
+      if (Number.isFinite(num) && Math.abs(num) < 1e-12) {
+        zeroPoints.add(`${s}:${c}`);
+      }
+    }
+  }
+
+  if (
+    categoryCount === 0 ||
+    (noFillSeries.size === 0 && noFillPoints.size === 0 && zeroPoints.size === 0)
+  ) {
+    return null;
+  }
+
+  return {
+    horizontal,
+    seriesCount: seriesBlocks.length,
+    categoryCount,
+    noFillSeries,
+    noLineSeries,
+    noFillPoints,
+    noLinePoints,
+    zeroPoints,
+  };
+}
+
+/**
+ * Reads chart value-axis scaling rules, confirmed un-titled category-axis titles,
+ * and `<c:barChart>` `<a:noFill/>` metadata per slide index (0-based) in a single unzip pass.
  */
 export async function extractSlideChartMetadata(bytes: Uint8Array): Promise<SlideChartMetadata> {
-  const scales = new Map<number, AxisScaleSpec[]>();
+  const scales = new Map<number, (AxisScaleSpec | null)[]>();
   const duplicateAxisTitles = new Map<number, string[]>();
+  const barCharts = new Map<number, (BarChartSpec | null)[]>();
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes);
   } catch {
-    return { scales, duplicateAxisTitles };
+    return { scales, duplicateAxisTitles, barCharts };
   }
 
   const chartScales = new Map<string, AxisScaleSpec>();
   const chartDupTitles = new Map<string, string[]>();
+  const chartBars = new Map<string, BarChartSpec>();
   const chartNames = Object.keys(zip.files).filter((name) =>
     /^ppt\/charts\/chart\d+\.xml$/i.test(name),
   );
@@ -155,9 +267,11 @@ export async function extractSlideChartMetadata(bytes: Uint8Array): Promise<Slid
     }
     const dupTitles = extractChartDuplicateAxisTitles(xml);
     if (dupTitles.length > 0) chartDupTitles.set(lower, dupTitles);
+    const barSpec = extractBarChartSpec(xml);
+    if (barSpec) chartBars.set(lower, barSpec);
   }
-  if (chartScales.size === 0 && chartDupTitles.size === 0) {
-    return { scales, duplicateAxisTitles };
+  if (chartScales.size === 0 && chartDupTitles.size === 0 && chartBars.size === 0) {
+    return { scales, duplicateAxisTitles, barCharts };
   }
 
   const slideOrder = await resolveSlideOrder(zip);
@@ -172,13 +286,42 @@ export async function extractSlideChartMetadata(bytes: Uint8Array): Promise<Slid
     if (slideIndex === undefined) continue;
     const relFile = zip.file(relName);
     if (!relFile) continue;
-    const xml = await relFile.async("string").catch(() => "");
-    const slideSpecs: AxisScaleSpec[] = [];
+    const relXml = await relFile.async("string").catch(() => "");
+    const relById = new Map<string, string>();
+    const relChartOrder: string[] = [];
+    for (const rel of relXml.matchAll(/<Relationship\b[^>]*>/gi)) {
+      const tag = rel[0];
+      const id = /\bId="([^"]+)"/i.exec(tag)?.[1];
+      const target = /\bTarget="([^"]*charts\/chart\d+\.xml)"/i.exec(tag)?.[1];
+      if (id && target) {
+        const resolved = normalizePptTarget(target);
+        relById.set(id, resolved);
+        relChartOrder.push(resolved);
+      }
+    }
+    if (relChartOrder.length === 0) continue;
+
+    // Align chart metadata strictly to the slide XML's visual chart order when available.
+    const slideXml =
+      (await zip
+        .file(new RegExp(`^ppt/slides/${slideFileMatch[1]!.replace(/\./g, "\\.")}$`, "i"))[0]
+        ?.async("string")
+        .catch(() => "")) ?? "";
+    const orderedCharts: string[] = [];
+    if (slideXml) {
+      for (const ref of slideXml.matchAll(/<c:chart\b[^>]*\br:id="([^"]+)"/gi)) {
+        const resolved = relById.get(ref[1]!);
+        if (resolved) orderedCharts.push(resolved);
+      }
+    }
+    const charts = orderedCharts.length > 0 ? orderedCharts : relChartOrder;
+
+    const slideSpecs: (AxisScaleSpec | null)[] = [];
     const slideDups: string[] = [];
-    for (const targetMatch of xml.matchAll(/\bTarget="([^"]*charts\/chart\d+\.xml)"/gi)) {
-      const resolved = normalizePptTarget(targetMatch[1]!);
-      const spec = chartScales.get(resolved);
-      if (spec) slideSpecs.push(spec);
+    const slideBars: (BarChartSpec | null)[] = [];
+    for (const resolved of charts) {
+      slideSpecs.push(chartScales.get(resolved) ?? null);
+      slideBars.push(chartBars.get(resolved) ?? null);
       const dups = chartDupTitles.get(resolved);
       if (dups) {
         for (const t of dups) {
@@ -186,11 +329,12 @@ export async function extractSlideChartMetadata(bytes: Uint8Array): Promise<Slid
         }
       }
     }
-    if (slideSpecs.length > 0) scales.set(slideIndex, slideSpecs);
+    if (slideSpecs.some((s) => s !== null)) scales.set(slideIndex, slideSpecs);
     if (slideDups.length > 0) duplicateAxisTitles.set(slideIndex, slideDups);
+    if (slideBars.some((b) => b !== null)) barCharts.set(slideIndex, slideBars);
   }
 
-  return { scales, duplicateAxisTitles };
+  return { scales, duplicateAxisTitles, barCharts };
 }
 
 /**
@@ -201,7 +345,13 @@ export async function extractSlideChartMetadata(bytes: Uint8Array): Promise<Slid
 export async function extractSlideAxisScales(
   bytes: Uint8Array,
 ): Promise<ReadonlyMap<number, readonly AxisScaleSpec[]>> {
-  return (await extractSlideChartMetadata(bytes)).scales;
+  const meta = await extractSlideChartMetadata(bytes);
+  const dense = new Map<number, readonly AxisScaleSpec[]>();
+  for (const [index, specs] of meta.scales) {
+    const kept = specs.filter((s): s is AxisScaleSpec => s !== null);
+    if (kept.length > 0) dense.set(index, kept);
+  }
+  return dense;
 }
 
 const SUFFIXED_NUMBER = /^([+-]?\s*[$€£¥]?)\s*(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d+))?\s*([kKmMbB])$/;
@@ -352,15 +502,85 @@ function dedupeChartAxisTitles(
 }
 
 /**
+ * Strips `<a:noFill/>` waterfall/stacked-bar spacer bars (which `@betteroffice/pptx` paints solid
+ * `#4F81BD` blue) and drops 1px zero-value bar slivers clamped by WASM.
+ */
+function stripNoFillChartBars(
+  primitives: SlidePrimitive[],
+  spec: BarChartSpec | null | undefined,
+): SlidePrimitive[] {
+  if (!spec) return primitives;
+  const expected = spec.categoryCount * spec.seriesCount;
+  if (expected <= 0) return primitives;
+
+  const rectIndexes: number[] = [];
+  for (let i = 0; i < primitives.length; i++) {
+    const p = primitives[i];
+    if (p && p.kind === "shape" && p.geometry === "rect") rectIndexes.push(i);
+  }
+  if (rectIndexes.length < expected) return primitives;
+
+  let barRectIndexes = rectIndexes;
+  if (rectIndexes.length > expected) {
+    // @betteroffice/pptx appends square legend swatches (8.5x8.5) after all bar rects.
+    const trailing = rectIndexes.slice(expected);
+    const allLegendSwatches = trailing.every((idx) => {
+      const s = primitives[idx];
+      return s?.kind === "shape" && s.w <= 12 && s.h <= 12;
+    });
+    if (!allLegendSwatches) return primitives;
+    barRectIndexes = rectIndexes.slice(0, expected);
+  }
+
+  const drop = new Set<number>();
+  const clearFill = new Set<number>();
+  for (let pos = 0; pos < barRectIndexes.length; pos++) {
+    const primIndex = barRectIndexes[pos]!;
+    const shape = primitives[primIndex];
+    if (!shape || shape.kind !== "shape") continue;
+    const c = Math.floor(pos / spec.seriesCount);
+    const s = pos % spec.seriesCount;
+    const key = `${s}:${c}`;
+    const isNoFill = spec.noFillSeries.has(s) || spec.noFillPoints.has(key);
+    const isNoLine = spec.noLineSeries.has(s) || spec.noLinePoints.has(key);
+    if (isNoFill) {
+      if (isNoLine || !shape.stroke) drop.add(primIndex);
+      else clearFill.add(primIndex);
+      continue;
+    }
+    if (spec.zeroPoints.has(key)) {
+      const sliver = spec.horizontal ? shape.w <= 1.5 : shape.h <= 1.5;
+      if (sliver) drop.add(primIndex);
+    }
+  }
+
+  if (drop.size === 0 && clearFill.size === 0) return primitives;
+  const next: SlidePrimitive[] = [];
+  for (let i = 0; i < primitives.length; i++) {
+    if (drop.has(i)) continue;
+    const p = primitives[i]!;
+    if (clearFill.has(i) && p.kind === "shape") {
+      const { fill: _removed, ...rest } = p;
+      next.push(rest as SlidePrimitive);
+    } else {
+      next.push(p);
+    }
+  }
+  return next;
+}
+
+/**
  * Rewrites unscaled chart value-axis ticks (`$300,000k` -> `$300k`) in a slide's display list
- * when the slide's chart XML specifies trailing-comma scaling (`$0,"k"`), and drops confirmed
- * duplicate category-axis titles on un-titled charts.
+ * when the slide's chart XML specifies trailing-comma scaling (`$0,"k"`), drops confirmed
+ * duplicate category-axis titles on un-titled charts, and strips `<a:noFill/>` waterfall base
+ * bars and 1px zero-value slivers.
  */
 export function applyChartAxisScales(
   list: SlideDisplayList,
-  specs: readonly AxisScaleSpec[] | undefined,
+  specs: readonly (AxisScaleSpec | null)[] | undefined,
   measure?: (text: string, font: string) => number,
   confirmedDuplicateAxisTitles?: readonly string[],
+  barSpecs?: readonly (BarChartSpec | null)[] | undefined,
 ): SlideDisplayList {
   let chartIdx = 0;
 
@@ -369,21 +589,23 @@ export function applyChartAxisScales(
       return { ...primitive, primitives: primitive.primitives.map(rewrite) };
     }
     if (primitive.kind !== "chart") return primitive;
+    const idx = chartIdx++;
     const deduped = dedupeChartAxisTitles(primitive.primitives, confirmedDuplicateAxisTitles);
-    const spec = specs && specs.length > 0 ? (specs[chartIdx] ?? specs[0]) : undefined;
-    chartIdx++;
+    const cleaned = stripNoFillChartBars(deduped, barSpecs?.[idx]);
+    const spec =
+      specs && specs.length > 0 ? (idx < specs.length ? specs[idx] : specs[0]) : undefined;
     if (!spec) {
-      return deduped === primitive.primitives ? primitive : { ...primitive, primitives: deduped };
+      return cleaned === primitive.primitives ? primitive : { ...primitive, primitives: cleaned };
     }
 
-    const axisTickIndexes = findValueAxisTickIndexes(deduped, spec);
+    const axisTickIndexes = findValueAxisTickIndexes(cleaned, spec);
     if (axisTickIndexes.size === 0) {
-      return deduped === primitive.primitives ? primitive : { ...primitive, primitives: deduped };
+      return cleaned === primitive.primitives ? primitive : { ...primitive, primitives: cleaned };
     }
 
     return {
       ...primitive,
-      primitives: deduped.map((child, childIndex) => {
+      primitives: cleaned.map((child, childIndex) => {
         if (!axisTickIndexes.has(childIndex)) return child;
         if (child.kind !== "textBox" || child.lines.length !== 1) return child;
         const line = child.lines[0]!;

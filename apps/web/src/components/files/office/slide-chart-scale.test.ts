@@ -225,4 +225,125 @@ describe("slide-chart-scale", () => {
       ],
     );
   });
+
+  it("strips <a:noFill/> waterfall base bars and 1px zero-value slivers while preserving real bars and legend swatches", async () => {
+    const zip = new JSZip();
+    zip.file(
+      "ppt/presentation.xml",
+      `<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>`,
+    );
+    zip.file(
+      "ppt/_rels/presentation.xml.rels",
+      `<Relationships><Relationship Id="rId1" Target="slides/slide1.xml"/></Relationships>`,
+    );
+    zip.file(
+      "ppt/slides/slide1.xml",
+      `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:chart r:id="rId1"/></p:sld>`,
+    );
+    zip.file(
+      "ppt/slides/_rels/slide1.xml.rels",
+      `<Relationships><Relationship Id="rId1" Target="../charts/chart1.xml"/></Relationships>`,
+    );
+    zip.file(
+      "ppt/charts/chart1.xml",
+      `<c:chartSpace><c:chart><c:plotArea><c:barChart><c:barDir val="col"/>
+        <c:ser><c:idx val="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>
+          <c:val><c:numRef><c:numCache><c:ptCount val="4"/>
+            <c:pt idx="0"><c:v>0</c:v></c:pt><c:pt idx="1"><c:v>241.01</c:v></c:pt>
+            <c:pt idx="2"><c:v>241.01</c:v></c:pt><c:pt idx="3"><c:v>0</c:v></c:pt>
+          </c:numCache></c:numRef></c:val></c:ser>
+        <c:ser><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="193547"/></a:solidFill></c:spPr>
+          <c:val><c:numRef><c:numCache><c:ptCount val="4"/>
+            <c:pt idx="0"><c:v>244.34</c:v></c:pt><c:pt idx="1"><c:v>0</c:v></c:pt>
+            <c:pt idx="2"><c:v>0</c:v></c:pt><c:pt idx="3"><c:v>245.27</c:v></c:pt>
+          </c:numCache></c:numRef></c:val></c:ser>
+        <c:ser><c:idx val="2"/><c:spPr><a:solidFill><a:srgbClr val="A64C42"/></a:solidFill></c:spPr>
+          <c:val><c:numRef><c:numCache><c:ptCount val="4"/>
+            <c:pt idx="0"><c:v>0</c:v></c:pt><c:pt idx="1"><c:v>3.33</c:v></c:pt>
+            <c:pt idx="2"><c:v>0</c:v></c:pt><c:pt idx="3"><c:v>0</c:v></c:pt>
+          </c:numCache></c:numRef></c:val></c:ser>
+        <c:ser><c:idx val="3"/><c:spPr><a:solidFill><a:srgbClr val="24766D"/></a:solidFill></c:spPr>
+          <c:val><c:numRef><c:numCache><c:ptCount val="4"/>
+            <c:pt idx="0"><c:v>0</c:v></c:pt><c:pt idx="1"><c:v>0</c:v></c:pt>
+            <c:pt idx="2"><c:v>4.26</c:v></c:pt><c:pt idx="3"><c:v>0</c:v></c:pt>
+          </c:numCache></c:numRef></c:val></c:ser>
+      </c:barChart></c:plotArea></c:chart></c:chartSpace>`,
+    );
+
+    const meta = await extractSlideChartMetadata(await zip.generateAsync({ type: "uint8array" }));
+    const bar = (x: number, y: number, h: number, color: string) => ({
+      kind: "shape" as const,
+      geometry: "rect",
+      x,
+      y,
+      w: 83.2,
+      h,
+      fill: { kind: "solid", color },
+    });
+    const list = {
+      width: 960,
+      height: 540,
+      primitives: [
+        {
+          kind: "chart",
+          x: 61,
+          y: 273,
+          w: 624,
+          h: 336,
+          primitives: [
+            // Category 0: Budget (only Series 1 real)
+            bar(149, 567, 1, "#4F81BD"),
+            bar(149, 391, 176.1, "#193547"),
+            bar(149, 391, 1, "#A64C42"),
+            bar(149, 391, 1, "#24766D"),
+            // Category 1: Volume (Series 0 is <a:noFill/> spacer painted blue; Series 2 real)
+            bar(286, 483, 83.6, "#4F81BD"),
+            bar(286, 483, 1, "#193547"),
+            bar(286, 391, 92.5, "#A64C42"),
+            bar(286, 391, 1, "#24766D"),
+            // Category 2: Price (Series 0 is <a:noFill/> spacer painted blue; Series 3 real)
+            bar(423, 483, 83.6, "#4F81BD"),
+            bar(423, 483, 1, "#193547"),
+            bar(423, 483, 1, "#A64C42"),
+            bar(423, 365, 118.3, "#24766D"),
+            // Category 3: Actual (only Series 1 real)
+            bar(561, 567, 1, "#4F81BD"),
+            bar(561, 365, 201.9, "#193547"),
+            bar(561, 365, 1, "#A64C42"),
+            bar(561, 365, 1, "#24766D"),
+            // Trailing legend swatch preserved
+            {
+              kind: "shape",
+              geometry: "rect",
+              x: 600,
+              y: 10,
+              w: 8.5,
+              h: 8.5,
+              fill: { kind: "solid", color: "#193547" },
+            },
+          ],
+        },
+      ],
+    } as unknown as SlideDisplayList;
+
+    const cleaned = applyChartAxisScales(
+      list,
+      undefined,
+      undefined,
+      undefined,
+      meta.barCharts.get(0),
+    );
+    const shapes = (
+      cleaned.primitives[0] as unknown as {
+        primitives: Array<{ w: number; h: number; fill?: { color: string } }>;
+      }
+    ).primitives;
+    expect(shapes.map((s) => [s.fill?.color, s.h])).toEqual([
+      ["#193547", 176.1],
+      ["#A64C42", 92.5],
+      ["#24766D", 118.3],
+      ["#193547", 201.9],
+      ["#193547", 8.5],
+    ]);
+  });
 });

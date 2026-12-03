@@ -600,3 +600,39 @@ it("demotes SVG alongside raster PNGs into a labeled Vector row, preserves 16:9 
     "Deep work block",
   );
 });
+
+it("gives Page embeds a dark-safe canvas, renders clickable table cellLinks, and clamps long caveats with More/Less", async () => {
+  await render([PAGE_FILE]);
+  const iframe = container.querySelector("iframe");
+  expect(iframe?.className).toContain("dark:bg-[#09090b]");
+  expect(iframe?.parentElement?.className).toContain("dark:bg-[#09090b]");
+
+  const longCaveat =
+    "Official IRS limits apply to 2025 tax years; see Notice 2024-80 for full phase-out rules, catch-up tiers for ages 60–63, and employer plan aggregation details.";
+  await render([
+    {
+      kind: "table",
+      title: "Retirement limits",
+      columns: ["Account", "Limit", "Notes"],
+      rows: [["401(k)", "$23,500", longCaveat]],
+      cellLinks: {
+        "0:2": [{ label: "Notice 2024-80", url: "https://www.irs.gov/pub/irs-drop/n-24-80.pdf" }],
+      },
+    },
+  ]);
+  const links = [...container.querySelectorAll<HTMLAnchorElement>("a")];
+  expect(
+    links.some((a) => a.textContent === "Notice 2024-80" && a.href.includes("n-24-80.pdf")),
+  ).toBe(true);
+  const moreButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent === "More",
+  );
+  expect(moreButton).toBeTruthy();
+  await act(async () => moreButton!.click());
+  expect(container.querySelector("[role='dialog']")).toBeNull();
+  expect(
+    [...container.querySelectorAll<HTMLButtonElement>("button")].some(
+      (b) => b.textContent === "Less",
+    ),
+  ).toBe(true);
+});

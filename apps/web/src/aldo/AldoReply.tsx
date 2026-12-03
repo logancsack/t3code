@@ -3,6 +3,7 @@ import { lazy, Suspense } from "react";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { cn } from "../lib/utils";
 import { AldoUpdateCard } from "./AldoUpdateCard";
+import { Quoted } from "./AldoQuoted";
 import {
   currentDecisionReport,
   legacyHomeUpdate,
@@ -87,8 +88,8 @@ export function AldoReply(props: {
         )
       ) : text ? (
         <div className="group/reply flex max-w-[92%] flex-col items-start gap-1 self-start sm:max-w-[85%]">
-          <p className="w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] border border-foreground/[0.07] bg-card px-4 py-2 text-[16px] leading-6 sm:text-[15px] dark:border-white/[0.08] dark:bg-white/[0.045]">
-            {linkRuns(text).map((run) =>
+          {(() => {
+            const runs = linkRuns(text).map((run) =>
               run.href ? (
                 <a
                   key={run.at}
@@ -102,8 +103,21 @@ export function AldoReply(props: {
               ) : (
                 run.text
               ),
-            )}
-          </p>
+            );
+            const clampForFiles =
+              text.length > 420 && artifacts.some((artifact) => artifact.kind === "file");
+            return clampForFiles ? (
+              <div className="w-full rounded-[20px] border border-foreground/[0.07] bg-card px-4 py-2 text-[16px] leading-6 sm:text-[15px] dark:border-white/[0.08] dark:bg-white/[0.045]">
+                <Quoted lines={6} className="w-full whitespace-pre-wrap wrap-anywhere">
+                  {runs}
+                </Quoted>
+              </div>
+            ) : (
+              <p className="w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] border border-foreground/[0.07] bg-card px-4 py-2 text-[16px] leading-6 sm:text-[15px] dark:border-white/[0.08] dark:bg-white/[0.045]">
+                {runs}
+              </p>
+            );
+          })()}
           {text.length >= 40 ? (
             <button
               type="button"

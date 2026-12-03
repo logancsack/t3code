@@ -157,7 +157,7 @@ export function AldoUpNext(props: {
   // Actions remain visible on every shown card; no opening step before deciding.
   const shown = all ? decisions : decisions.slice(0, SHOWN);
   return (
-    <section aria-label="Needs you" className="flex flex-col gap-2" data-aldo-up-next="">
+    <section aria-label="Needs you" className="my-1 flex flex-col gap-2" data-aldo-up-next="">
       {shown.map((d) => (
         <DecisionCard
           key={d.key}
@@ -832,7 +832,7 @@ export function DecisionCard(props: {
       actions = (
         <ActionButton
           primary
-          className="w-full"
+          className="self-start px-5"
           busy={busy === "continue"}
           disabled={busy !== null}
           onClick={() => void decide("continue", { kind: "continue" })}
@@ -880,7 +880,11 @@ function CardFrame(props: {
   readonly children: ReactNode;
 }) {
   const d = props.decision;
-  const surface = cn(SURFACE, d.kind === "failed" && "rounded-2xl");
+  const surface = cn(
+    SURFACE,
+    d.kind === "failed" &&
+      "rounded-2xl border-destructive/30 bg-destructive/[0.04] dark:border-destructive/35 dark:bg-destructive/[0.08]",
+  );
   const openThread = useContext(AldoOpenContext);
   const arrive = useAldoArrive();
   const thread = decisionThread(d);
@@ -942,7 +946,21 @@ function CardFrame(props: {
     <article {...shared} className={cn(surface, FOCUS, "flex w-full flex-col gap-3 p-4")}>
       <header className="flex items-start gap-2">
         <div className="min-w-0 flex-1 pt-0.5">
-          {props.showContext && props.who && props.who !== props.headline ? (
+          {d.kind === "failed" ? (
+            <p className="mb-1 flex min-w-0 items-center gap-1.5 font-medium text-[12px] leading-4 text-destructive-foreground">
+              <span>Stopped</span>
+              {props.when ? (
+                <>
+                  <span aria-hidden className="text-muted-foreground">
+                    ·
+                  </span>
+                  <span className="shrink-0 font-normal tabular-nums text-muted-foreground">
+                    {props.when}
+                  </span>
+                </>
+              ) : null}
+            </p>
+          ) : props.showContext && props.who && props.who !== props.headline ? (
             <p className="mb-1 flex min-w-0 items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
               {who}
             </p>

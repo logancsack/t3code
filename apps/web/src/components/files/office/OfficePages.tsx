@@ -37,11 +37,48 @@ export function OfficePages(props: {
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const rows = useRef(new Map<number, HTMLDivElement>());
+  const { onPageChange } = props;
+  const pageCount = props.pages.length;
   const [width, setWidth] = useState(0);
   const [settledWidth, setSettledWidth] = useState(0);
   const [mounted, setMounted] = useState(6);
   const zoom = Math.min(2.5, Math.max(1, props.zoom ?? 1));
   const gutter = width > 0 && width < 480 ? 24 : 48;
+  const syncVisiblePage = () => {
+    const root = scroller.current;
+    if (!root || !onPageChange) return;
+    const count = Math.min(mounted, pageCount);
+    if (count <= 0) return;
+    if (
+      root.scrollHeight > root.clientHeight &&
+      root.scrollTop + root.clientHeight >= root.scrollHeight - 2
+    ) {
+      onPageChange(count - 1);
+      return;
+    }
+    const viewTop = root.scrollTop;
+    const viewBottom = viewTop + root.clientHeight;
+    const viewMid = (viewTop + viewBottom) / 2;
+    let bestIndex: number | null = null;
+    let bestOverlap = -1;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const [index, row] of [...rows.current].sort(([a], [b]) => a - b)) {
+      if (index >= count) continue;
+      const top = row.offsetTop;
+      const bottom = top + row.offsetHeight;
+      const overlap = Math.max(0, Math.min(bottom, viewBottom) - Math.max(top, viewTop));
+      const distance = Math.abs((top + bottom) / 2 - viewMid);
+      if (
+        overlap > bestOverlap + 1 ||
+        (Math.abs(overlap - bestOverlap) <= 1 && distance < bestDistance)
+      ) {
+        bestOverlap = overlap;
+        bestDistance = distance;
+        bestIndex = index;
+      }
+    }
+    if (bestIndex !== null) onPageChange(bestIndex);
+  };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Observe the scroll container width and debounce raster resizing, releasing the observer and timer on unmount.
   useEffect(() => {
     const root = scroller.current;
@@ -61,10 +98,16 @@ export function OfficePages(props: {
   }, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Yield between page mounting batches with a timer so large documents do not block the browser.
   useEffect(() => {
-    if (mounted >= props.pages.length) return;
-    const timer = setTimeout(() => setMounted((n) => Math.min(props.pages.length, n + 50)), 0);
+    if (mounted >= pageCount) return;
+    const timer = setTimeout(() => setMounted((n) => Math.min(pageCount, n + 50)), 0);
     return () => clearTimeout(timer);
-  }, [mounted, props.pages.length]);
+  }, [mounted, pageCount]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Re-read DOM scroll geometry on the next animation frame whenever layout width, zoom, or mounted pages change.
+  useEffect(() => {
+    if (width <= 0 || zoom <= 0) return;
+    const raf = requestAnimationFrame(syncVisiblePage);
+    return () => cancelAnimationFrame(raf);
+  }, [syncVisiblePage, width, zoom]);
   useImperativeHandle(
     props.scrollRef,
     () =>
@@ -85,23 +128,7 @@ export function OfficePages(props: {
       ref={scroller}
       className="relative min-h-0 flex-1 overflow-auto bg-muted/60"
       data-office-pages
-      onScroll={() => {
-        const root = scroller.current;
-        if (!root || !props.onPageChange) return;
-        if (
-          root.scrollHeight > root.clientHeight &&
-          root.scrollTop + root.clientHeight >= root.scrollHeight - 1
-        ) {
-          props.onPageChange(Math.min(mounted, props.pages.length) - 1);
-          return;
-        }
-        for (const [index, row] of [...rows.current].sort(([a], [b]) => a - b)) {
-          if (row.offsetTop + row.offsetHeight > root.scrollTop + 24) {
-            props.onPageChange(index);
-            break;
-          }
-        }
-      }}
+      onScroll={syncVisiblePage}
     >
       <div
         className={

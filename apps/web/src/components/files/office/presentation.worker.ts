@@ -276,6 +276,7 @@ function createDeck(
         chartMetadata.scales.get(index),
         measureAxis,
         chartMetadata.duplicateAxisTitles.get(index),
+        chartMetadata.barCharts.get(index),
       );
       const shadowed = await attempt(scaled);
 

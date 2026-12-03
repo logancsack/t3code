@@ -109,15 +109,27 @@ function rowAt(grid: GridMeta, pos: number): number {
   return grid.rowIndices?.[pos] ?? grid.startRow + pos;
 }
 
+/** A merged range enriched with its true workbook pixel span across all merged columns/rows. */
+export type MeasuredMerge = CellRange & {
+  readonly fullW?: number;
+  readonly fullH?: number;
+};
+
 /**
  * Expands anchor-cell backgrounds and text clips across merged ranges (`A1:E1`, `A2:E2`, etc.)
  * and hides internal gridlines inside merged areas so titles and wrapped notes don't clip at
- * column or frozen-pane edges.
+ * column or frozen-pane edges. Uses true workbook merge widths (`fullW`/`fullH`) for text wrap
+ * so narrow phone viewports don't force single-line merged notes into clipped multi-line wraps.
  */
-export function expandMergedCells(frame: Frame, merges: readonly CellRange[]): Frame {
+export function expandMergedCells(
+  frame: Frame,
+  merges: readonly MeasuredMerge[],
+  frozen?: { readonly rows: number; readonly cols: number },
+): Frame {
   if (merges.length === 0) return frame;
   const multi = merges.filter((m) => m.right > m.left || m.bottom > m.top);
   if (multi.length === 0) return frame;
+  const frozenCols = frozen?.cols ?? 0;
 
   return {
     ...frame,
@@ -128,13 +140,20 @@ export function expandMergedCells(frame: Frame, merges: readonly CellRange[]): F
       const rowCount = Math.max(0, grid.rowOffsets.length - 1);
       if (colCount === 0 || rowCount === 0) return tile;
 
+      const frozenPaneX =
+        frozenCols > 0 && frozenCols <= colCount ? (grid.colOffsets[frozenCols] ?? 0) : 0;
+
       type ResolvedMerge = {
+        left: number;
+        right: number;
         x0: number;
         y0: number;
         w0: number;
         h0: number;
         mw: number;
         mh: number;
+        fullW: number;
+        fullH: number;
       };
       const resolved: ResolvedMerge[] = [];
       for (const m of multi) {
@@ -152,15 +171,17 @@ export function expandMergedCells(frame: Frame, merges: readonly CellRange[]): F
           if (r === m.top && q0 === -1) q0 = q;
           if (r >= m.top && r <= m.bottom) q1 = q;
         }
-        if (p0 === -1 || q0 === -1 || (p1 <= p0 && q1 <= q0)) continue;
+        if (p0 === -1 || q0 === -1) continue;
         const x0 = grid.colOffsets[p0]!;
         const y0 = grid.rowOffsets[q0]!;
         const w0 = grid.colOffsets[p0 + 1]! - x0;
         const h0 = grid.rowOffsets[q0 + 1]! - y0;
         const mw = grid.colOffsets[p1 + 1]! - x0;
         const mh = grid.rowOffsets[q1 + 1]! - y0;
-        if (mw > w0 + EPS || mh > h0 + EPS) {
-          resolved.push({ x0, y0, w0, h0, mw, mh });
+        const fullW = Math.max(mw, m.fullW ?? 0);
+        const fullH = Math.max(mh, m.fullH ?? 0);
+        if (fullW > w0 + EPS || fullH > h0 + EPS) {
+          resolved.push({ left: m.left, right: m.right, x0, y0, w0, h0, mw, mh, fullW, fullH });
         }
       }
       if (resolved.length === 0) return tile;
@@ -263,18 +284,46 @@ export function expandMergedCells(frame: Frame, merges: readonly CellRange[]): F
             command.clip.h,
           );
           if (anchor) {
+            const wrap = command.wrap
+              ? {
+                  ...command.wrap,
+                  width: Math.max(command.wrap.width, anchor.fullW - 4),
+                }
+              : undefined;
+            const splitFrozen =
+              frame.viewport.x > 0 &&
+              frozenPaneX > command.clip.x + EPS &&
+              anchor.left < frozenCols &&
+              anchor.right >= frozenCols;
+            if (splitFrozen) {
+              const leftClipW = Math.max(0, Math.min(anchor.fullW, frozenPaneX - command.clip.x));
+              const rightClipW = Math.max(
+                0,
+                anchor.x0 + anchor.fullW - frame.viewport.x - frozenPaneX,
+              );
+              const out: DrawCommand[] = [];
+              if (leftClipW > 0) {
+                out.push({
+                  ...command,
+                  clip: { ...command.clip, w: leftClipW, h: anchor.fullH },
+                  ...(wrap ? { wrap } : {}),
+                });
+              }
+              if (rightClipW > 0) {
+                out.push({
+                  ...command,
+                  x: command.x - frame.viewport.x,
+                  clip: { x: frozenPaneX, y: command.clip.y, w: rightClipW, h: anchor.fullH },
+                  ...(wrap ? { wrap } : {}),
+                });
+              }
+              return out.length > 0 ? out : [command];
+            }
             return [
               {
                 ...command,
-                clip: { ...command.clip, w: anchor.mw, h: anchor.mh },
-                ...(command.wrap
-                  ? {
-                      wrap: {
-                        ...command.wrap,
-                        width: Math.max(command.wrap.width, anchor.mw - 4),
-                      },
-                    }
-                  : {}),
+                clip: { ...command.clip, w: anchor.fullW, h: anchor.fullH },
+                ...(wrap ? { wrap } : {}),
               },
             ];
           }
