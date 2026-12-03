@@ -7,6 +7,7 @@
 
 import { isAldoCloud } from "./api";
 import { approvalFromUrl, showAldoDecisionKey } from "./show";
+import { showAldoConversation } from "./simpleMode";
 
 const WORKER = "/sw.js";
 
@@ -23,9 +24,10 @@ export function installAldoServiceWorker(navigate: (href: string) => Promise<unk
     if (url.origin !== location.origin) return;
     // Acknowledge synchronously so the worker knows this client can route the tap.
     event.ports[0]?.postMessage("opened");
+    const approval = approvalFromUrl(url);
+    if (approval) showAldoConversation();
     void navigate(url.pathname + url.search + url.hash)
       .then(() => {
-        const approval = approvalFromUrl(url);
         if (approval) showAldoDecisionKey(`aldo:${approval}`);
       })
       .catch(() => location.assign(url.href));

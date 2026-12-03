@@ -37,10 +37,16 @@ it("routes notification taps inside the app, keeping query and fragment", async 
   expect(assign).not.toHaveBeenCalled();
   expect(register).toHaveBeenCalledWith("/sw.js");
 
-  const revealed = new Promise<CustomEvent<string>>((resolve) => {
+  const { aldoHomeShowsConversation, useAldoSimple, useAldoUnderTheHood } =
+    await import("./simpleMode");
+  useAldoSimple.setState({ on: true, place: "library" });
+  useAldoUnderTheHood.setState({ open: true });
+  expect(aldoHomeShowsConversation()).toBe(false);
+  const revealed = new Promise<CustomEvent<string>>((resolve, reject) => {
     vi.stubGlobal("window", {
       dispatchEvent: (event: CustomEvent<string>) => {
-        resolve(event);
+        if (aldoHomeShowsConversation()) resolve(event);
+        else reject(new Error("The approval card is outside the current Home view"));
         return true;
       },
     });
