@@ -56,6 +56,7 @@ import {
   type AldoLinkRow,
   type AldoTableArtifact,
   type AldoTableCellLink,
+  type AldoWebImageArtifact,
 } from "./artifacts.logic";
 import { sendText, useAldoAssistant } from "./assistantSession";
 import { chatVideoWidth, videoAspectRatio } from "./chatVideo.logic";
@@ -69,6 +70,8 @@ import { isNumberCell, numericColumns } from "./tableNumbers.logic";
 const PREVIEW = { rows: 8, columns: 6 } as const;
 /** The tallest a picture shows in place, in rem. */
 const TALLEST = 28;
+
+type Deliverable = Exclude<AldoArtifact, AldoChoicesArtifact | AldoWebImageArtifact>;
 
 const FILE_ICON: Record<AldoMadeKind, LucideIcon> = {
   sheet: FileSpreadsheetIcon,
@@ -126,8 +129,11 @@ export default function AldoArtifacts(props: {
   readonly answeredWith?: string | undefined;
 }) {
   const choices = props.artifacts.filter((a): a is AldoChoicesArtifact => a.kind === "choices");
-  const nonChoices = props.artifacts.filter((a) => a.kind !== "choices");
-  const { lead, rest } = arrange(nonChoices);
+  const webImages = props.artifacts.filter((a) => a.kind === "web_image");
+  const deliverables = props.artifacts.filter(
+    (a) => a.kind !== "choices" && a.kind !== "web_image",
+  );
+  const { lead, rest } = arrange(deliverables);
   const links = props.links ?? [];
   // Keep pull requests, live previews (/p/... or /preview/...), and internal shares in deliverable rows; show web citations as compact source chips.
   const isDeliverableLink = (link: AldoLinkRow) =>
@@ -172,6 +178,9 @@ export default function AldoArtifacts(props: {
     );
   return (
     <div data-aldo-artifacts="" className="flex w-full min-w-0 max-w-full flex-col gap-2">
+      {webImages.map((image) => (
+        <WebImage key={image.url} image={image} />
+      ))}
       {rowsAboveMedia && hasDeliverables ? (
         <Rows items={effectiveRest} links={deliverableLinks} />
       ) : null}
@@ -312,7 +321,7 @@ function ChoicesCard(props: {
 }
 
 /** What a reply shows in place (one of its charts, when it leads with several). */
-function Lead(props: { readonly artifact: Exclude<AldoArtifact, AldoChoicesArtifact> }) {
+function Lead(props: { readonly artifact: Deliverable }) {
   const { artifact } = props;
   if (artifact.kind === "chart") return <Chart chart={artifact} />;
   if (artifact.kind === "table") return <Table table={artifact} />;
@@ -321,6 +330,42 @@ function Lead(props: { readonly artifact: Exclude<AldoArtifact, AldoChoicesArtif
   if (shape === "video") return <Video file={artifact} />;
   if (shape === "audio") return <Audio file={artifact} />;
   return <PageCard file={artifact} />;
+}
+
+function WebImage({ image }: { readonly image: AldoWebImageArtifact }) {
+  const [failed, setFailed] = useState(false);
+  const host = new URL(image.sourceUrl).hostname.replace(/^www\./, "");
+  return (
+    <figure className="w-full min-w-0 max-w-lg">
+      {failed ? (
+        <p role="status" className={cn(SURFACE, "p-3 text-sm text-muted-foreground")}>
+          Photo couldn’t load.
+        </p>
+      ) : (
+        <img
+          src={image.url}
+          alt={image.title}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+          className="block max-h-88 max-w-full rounded-lg"
+        />
+      )}
+      <figcaption>
+        <a
+          href={image.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(
+            FOCUS,
+            "inline-flex min-h-8 max-w-full items-center rounded-sm text-sm text-muted-foreground underline decoration-current/40 underline-offset-4 wrap-anywhere hover:text-foreground active:text-foreground pointer-coarse:min-h-11",
+          )}
+        >
+          Photo source · {host}
+        </a>
+      </figcaption>
+    </figure>
+  );
 }
 
 /**
@@ -597,7 +642,7 @@ function RowBody(props: {
  * list: live preview links first, then files in order, then pull requests and other links.
  */
 function Rows(props: {
-  readonly items: ReadonlyArray<Exclude<AldoArtifact, AldoChoicesArtifact>>;
+  readonly items: ReadonlyArray<Deliverable>;
   readonly links: ReadonlyArray<AldoLinkRow>;
 }) {
   const edge = "border-foreground/[0.06] border-t first:border-t-0 dark:border-white/[0.06]";

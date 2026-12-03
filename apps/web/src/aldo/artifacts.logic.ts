@@ -102,13 +102,22 @@ export interface AldoChoicesArtifact {
   readonly options: ReadonlyArray<AldoChoiceOption>;
 }
 
+export interface AldoWebImageArtifact {
+  readonly kind: "web_image";
+  readonly title: string;
+  readonly url: string;
+  readonly sourceUrl: string;
+}
+
 export type AldoArtifact =
   | AldoFileArtifact
   | AldoChartArtifact
   | AldoTableArtifact
-  | AldoChoicesArtifact;
+  | AldoChoicesArtifact
+  | AldoWebImageArtifact;
 
 const SHARE_PATH = /^\/s\/([A-Za-z0-9_-]{16,32})$/;
+const WEB_IMAGE_PATH = /^\/api\/assistant\/web-image\/[A-Za-z0-9_-][A-Za-z0-9_.~-]*$/;
 const DEMO_URL =
   /^(?:\/demo\/a_[0-9a-z]{12}\/file|https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\/artifacts\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+)$/;
 const MAX = 6;
@@ -125,6 +134,15 @@ function artifactOf(value: unknown): AldoArtifact | null {
     if (!isText(a.title) || !isText(a.contentType)) return null;
     const bytes = typeof a.bytes === "number" && a.bytes > 0 ? { bytes: a.bytes } : {};
     return { kind: "file", url: a.url, title: a.title, contentType: a.contentType, ...bytes };
+  }
+  if (a.kind === "web_image") {
+    if (!isText(a.url) || !WEB_IMAGE_PATH.test(a.url)) return null;
+    const title = isText(a.title) ? a.title.trim() : "";
+    if (!title || !isText(a.sourceUrl) || !/^https:\/\//i.test(a.sourceUrl)) return null;
+    if (!URL.canParse(a.sourceUrl)) return null;
+    const source = new URL(a.sourceUrl);
+    if (source.username || source.password) return null;
+    return { kind: "web_image", title, url: a.url, sourceUrl: source.href };
   }
   if (a.kind === "chart") return chartOf(a);
   if (a.kind === "table") {

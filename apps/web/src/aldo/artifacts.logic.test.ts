@@ -83,6 +83,27 @@ describe("artifactsOf", () => {
     expect(artifactsField(undefined)).toEqual({});
   });
 
+  it("keeps web photos with a signed local path and an HTTPS source", () => {
+    const photo = {
+      kind: "web_image",
+      title: "Ice rink inside Magness Arena",
+      url: "/api/assistant/web-image/payload.signature",
+      sourceUrl: "https://denverpioneers.com/facilities/magness-arena/4",
+    };
+    expect(
+      artifactsOf([
+        photo,
+        { ...photo, url: "//tracker.example/arena.jpg" },
+        { ...photo, url: "/api/assistant/web-image/../history" },
+        { ...photo, url: photo.url + "?image=https://tracker.example/arena.jpg" },
+        { ...photo, sourceUrl: "javascript:alert(1)" },
+        { ...photo, sourceUrl: "http://denverpioneers.com/" },
+        { ...photo, sourceUrl: "https://denverpioneers.com@tracker.example/" },
+        { ...photo, title: " " },
+      ]),
+    ).toEqual([photo]);
+  });
+
   it("keeps the colors it is given as hex, on series, a pie's slices and scatter points, and drops the rest", () => {
     const [column, pie, scatter] = artifactsOf([
       {
