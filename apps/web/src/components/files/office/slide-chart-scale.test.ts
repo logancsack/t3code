@@ -346,4 +346,116 @@ describe("slide-chart-scale", () => {
       ["#193547", 8.5],
     ]);
   });
+
+  it("honors point-level <c:dPt> fill and line overrides before applying series-level noFill defaults", async () => {
+    const zip = new JSZip();
+    zip.file(
+      "ppt/presentation.xml",
+      `<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>`,
+    );
+    zip.file(
+      "ppt/_rels/presentation.xml.rels",
+      `<Relationships><Relationship Id="rId1" Target="slides/slide1.xml"/></Relationships>`,
+    );
+    zip.file(
+      "ppt/slides/slide1.xml",
+      `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:chart r:id="rId1"/></p:sld>`,
+    );
+    zip.file(
+      "ppt/slides/_rels/slide1.xml.rels",
+      `<Relationships><Relationship Id="rId1" Target="../charts/chart1.xml"/></Relationships>`,
+    );
+    zip.file(
+      "ppt/charts/chart1.xml",
+      `<c:chartSpace><c:chart><c:plotArea><c:barChart><c:barDir val="col"/>
+        <c:ser>
+          <c:idx val="0"/>
+          <c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>
+          <c:dPt><c:idx val="0"/><c:spPr><a:solidFill><a:srgbClr val="CC0000"/></a:solidFill></c:spPr></c:dPt>
+          <c:dPt><c:idx val="1"/><c:spPr><a:ln w="12700"><a:solidFill><a:srgbClr val="112233"/></a:solidFill></a:ln></c:spPr></c:dPt>
+          <c:val><c:numRef><c:numCache><c:ptCount val="3"/>
+            <c:pt idx="0"><c:v>42</c:v></c:pt>
+            <c:pt idx="1"><c:v>28</c:v></c:pt>
+            <c:pt idx="2"><c:v>15</c:v></c:pt>
+          </c:numCache></c:numRef></c:val>
+        </c:ser>
+        <c:ser>
+          <c:idx val="1"/>
+          <c:spPr><a:solidFill><a:srgbClr val="193547"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr>
+          <c:dPt><c:idx val="0"/><c:spPr><a:noFill/></c:spPr></c:dPt>
+          <c:dPt><c:idx val="1"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:dPt>
+          <c:val><c:numRef><c:numCache><c:ptCount val="3"/>
+            <c:pt idx="0"><c:v>30</c:v></c:pt>
+            <c:pt idx="1"><c:v>20</c:v></c:pt>
+            <c:pt idx="2"><c:v>10</c:v></c:pt>
+          </c:numCache></c:numRef></c:val>
+        </c:ser>
+      </c:barChart></c:plotArea></c:chart></c:chartSpace>`,
+    );
+
+    const meta = await extractSlideChartMetadata(await zip.generateAsync({ type: "uint8array" }));
+    const bar = (
+      x: number,
+      h: number,
+      color: string,
+      stroke?: { color: string; width: number },
+    ) => ({
+      kind: "shape" as const,
+      geometry: "rect",
+      x,
+      y: 300 - h,
+      w: 50,
+      h,
+      fill: { kind: "solid", color },
+      ...(stroke ? { stroke } : {}),
+    });
+    const list = {
+      width: 960,
+      height: 540,
+      primitives: [
+        {
+          kind: "chart",
+          x: 0,
+          y: 0,
+          w: 600,
+          h: 350,
+          primitives: [
+            // Category 0: s0 has explicit solid red override (KEEP fill); s1 has point noFill only (CLEAR fill, KEEP inherited stroke)
+            bar(100, 120, "#CC0000"),
+            bar(100, 90, "#193547", { color: "#000000", width: 1 }),
+            // Category 1: s0 has explicit outline override (CLEAR fill, KEEP stroke); s1 has point noFill + noLine (DROP)
+            bar(200, 80, "#4F81BD", { color: "#112233", width: 1 }),
+            bar(200, 60, "#193547", { color: "#000000", width: 1 }),
+            // Category 2: s0 inherits series noFill + noLine (DROP); s1 inherits series fill + stroke (KEEP both)
+            bar(300, 45, "#4F81BD"),
+            bar(300, 30, "#193547", { color: "#000000", width: 1 }),
+          ],
+        },
+      ],
+    } as unknown as SlideDisplayList;
+
+    const cleaned = applyChartAxisScales(
+      list,
+      undefined,
+      undefined,
+      undefined,
+      meta.barCharts.get(0),
+    );
+    const shapes = (
+      cleaned.primitives[0] as unknown as {
+        primitives: Array<{
+          x: number;
+          h: number;
+          fill?: { color: string };
+          stroke?: { color: string; width: number };
+        }>;
+      }
+    ).primitives;
+    expect(shapes.map((s) => [s.x, s.h, s.fill?.color ?? null, s.stroke?.color ?? null])).toEqual([
+      [100, 120, "#CC0000", null],
+      [100, 90, null, "#000000"],
+      [200, 80, null, "#112233"],
+      [300, 30, "#193547", "#000000"],
+    ]);
+  });
 });

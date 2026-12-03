@@ -16,12 +16,12 @@ export type BarChartSpec = {
   readonly categoryCount: number;
   /** 0-based series indexes whose `<c:spPr>` explicitly requests `<a:noFill/>`. */
   readonly noFillSeries: ReadonlySet<number>;
-  /** 0-based series indexes whose `<c:spPr>` has `<a:ln><a:noFill/></a:ln>` or no stroke. */
+  /** 0-based series indexes whose `<c:spPr>` explicitly requests `<a:ln><a:noFill/></a:ln>`. */
   readonly noLineSeries: ReadonlySet<number>;
-  /** `"seriesIdx:catIdx"` point-level `<c:dPt>` `<a:noFill/>` overrides. */
-  readonly noFillPoints: ReadonlySet<string>;
-  /** `"seriesIdx:catIdx"` point-level `<c:dPt>` no-line overrides. */
-  readonly noLinePoints: ReadonlySet<string>;
+  /** `"seriesIdx:catIdx"` point-level `<c:dPt>` fill overrides (`true` = `<a:noFill/>`, `false` = explicit fill). */
+  readonly pointNoFill: ReadonlyMap<string, boolean>;
+  /** `"seriesIdx:catIdx"` point-level `<c:dPt>` line overrides (`true` = `<a:ln><a:noFill/></a:ln>`, `false` = explicit line fill). */
+  readonly pointNoLine: ReadonlyMap<string, boolean>;
   /** `"seriesIdx:catIdx"` cells whose cached numeric value is 0 (clamped to 1px by WASM). */
   readonly zeroPoints: ReadonlySet<string>;
 };
@@ -140,21 +140,42 @@ function extractChartDuplicateAxisTitles(xml: string): string[] {
   return titles;
 }
 
-/** Inspects an OOXML `<c:spPr>` block for explicit fill `<a:noFill/>` and line `<a:noFill/>` without conflating `<a:ln><a:noFill/></a:ln>` with fill. */
-function parseSpPrNoFill(spPr: string): { noFill: boolean; noLine: boolean } {
-  const withoutLn = spPr.replace(/<a:ln\b[^>]*\/>|<a:ln\b[\s\S]*?<\/a:ln>/gi, "");
-  const noFill = /<a:noFill\s*\/>|<a:noFill\b[^>]*><\/a:noFill>/i.test(withoutLn);
-  const lnBlock = /<a:ln\b[\s\S]*?<\/a:ln>/i.exec(spPr)?.[0] ?? "";
-  const noLine =
-    !lnBlock ||
-    /<a:noFill\s*\/>|<a:noFill\b[^>]*><\/a:noFill>/i.test(lnBlock) ||
-    !/<a:(?:solidFill|gradFill|pattFill)\b/i.test(lnBlock);
-  return { noFill, noLine };
+type SpPrOverride = "none" | "explicit" | "inherit";
+
+/**
+ * Inspects an OOXML `<c:spPr>` block for explicit fill and line overrides (`"none"` for
+ * `<a:noFill/>`, `"explicit"` for an explicit fill/stroke, `"inherit"` when omitted)
+ * without conflating `<a:ln>` or effect/extension subtrees with shape fill.
+ */
+function parseSpPrOverrides(spPr: string): { fill: SpPrOverride; line: SpPrOverride } {
+  const withoutNested = spPr
+    .replace(/<a:ln\b[^>]*\/>|<a:ln\b[\s\S]*?<\/a:ln>/gi, "")
+    .replace(/<a:effectLst\b[\s\S]*?<\/a:effectLst>/gi, "")
+    .replace(/<a:effectDag\b[\s\S]*?<\/a:effectDag>/gi, "")
+    .replace(/<a:extLst\b[\s\S]*?<\/a:extLst>/gi, "");
+  let fill: SpPrOverride = "inherit";
+  if (/<a:noFill\s*\/>|<a:noFill\b[^>]*><\/a:noFill>/i.test(withoutNested)) {
+    fill = "none";
+  } else if (/<a:(?:solidFill|gradFill|pattFill|blipFill|grpFill)\b/i.test(withoutNested)) {
+    fill = "explicit";
+  }
+
+  let line: SpPrOverride = "inherit";
+  const lnBlock = /<a:ln\b[^>]*\/>|<a:ln\b[\s\S]*?<\/a:ln>/i.exec(spPr)?.[0];
+  if (lnBlock) {
+    if (/<a:noFill\s*\/>|<a:noFill\b[^>]*><\/a:noFill>/i.test(lnBlock)) {
+      line = "none";
+    } else if (/<a:(?:solidFill|gradFill|pattFill)\b/i.test(lnBlock)) {
+      line = "explicit";
+    }
+  }
+  return { fill, line };
 }
 
 /**
- * Extracts `<c:barChart>` series/point `<a:noFill/>` and zero-value cell positions so
- * stacked waterfall spacer bars (`<a:noFill/>`) and 1px zero-bar slivers are not painted.
+ * Extracts `<c:barChart>` series/point `<a:noFill/>` overrides and zero-value cell positions so
+ * stacked waterfall spacer bars (`<a:noFill/>`) and 1px zero-bar slivers are not painted while
+ * preserving explicit point-level fill or outline overrides.
  */
 function extractBarChartSpec(xml: string): BarChartSpec | null {
   const barChart = /<c:barChart\b[\s\S]*?<\/c:barChart>/i.exec(xml)?.[0];
@@ -165,8 +186,8 @@ function extractBarChartSpec(xml: string): BarChartSpec | null {
 
   const noFillSeries = new Set<number>();
   const noLineSeries = new Set<number>();
-  const noFillPoints = new Set<string>();
-  const noLinePoints = new Set<string>();
+  const pointNoFill = new Map<string, boolean>();
+  const pointNoLine = new Map<string, boolean>();
   const zeroPoints = new Set<string>();
   let categoryCount = 0;
 
@@ -180,9 +201,9 @@ function extractBarChartSpec(xml: string): BarChartSpec | null {
       .replace(/<c:errBars\b[\s\S]*?<\/c:errBars>/gi, "");
     const serSpPr = /<c:spPr\b[\s\S]*?<\/c:spPr>/i.exec(serTop)?.[0];
     if (serSpPr) {
-      const { noFill, noLine } = parseSpPrNoFill(serSpPr);
-      if (noFill) noFillSeries.add(s);
-      if (noLine) noLineSeries.add(s);
+      const { fill, line } = parseSpPrOverrides(serSpPr);
+      if (fill === "none") noFillSeries.add(s);
+      if (line === "none") noLineSeries.add(s);
     }
 
     for (const dPt of ser.match(/<c:dPt\b[\s\S]*?<\/c:dPt>/gi) ?? []) {
@@ -190,9 +211,10 @@ function extractBarChartSpec(xml: string): BarChartSpec | null {
       const spPr = /<c:spPr\b[\s\S]*?<\/c:spPr>/i.exec(dPt)?.[0];
       if (!idxStr || !spPr) continue;
       const ptIdx = Number(idxStr);
-      const { noFill, noLine } = parseSpPrNoFill(spPr);
-      if (noFill) noFillPoints.add(`${s}:${ptIdx}`);
-      if (noLine) noLinePoints.add(`${s}:${ptIdx}`);
+      const key = `${s}:${ptIdx}`;
+      const { fill, line } = parseSpPrOverrides(spPr);
+      if (fill !== "inherit") pointNoFill.set(key, fill === "none");
+      if (line !== "inherit") pointNoLine.set(key, line === "none");
     }
 
     const valBlock = /<c:val\b[\s\S]*?<\/c:val>/i.exec(ser)?.[0] ?? "";
@@ -210,9 +232,10 @@ function extractBarChartSpec(xml: string): BarChartSpec | null {
     }
   }
 
+  const hasNoFillPoint = [...pointNoFill.values()].some(Boolean);
   if (
     categoryCount === 0 ||
-    (noFillSeries.size === 0 && noFillPoints.size === 0 && zeroPoints.size === 0)
+    (noFillSeries.size === 0 && !hasNoFillPoint && zeroPoints.size === 0)
   ) {
     return null;
   }
@@ -223,8 +246,8 @@ function extractBarChartSpec(xml: string): BarChartSpec | null {
     categoryCount,
     noFillSeries,
     noLineSeries,
-    noFillPoints,
-    noLinePoints,
+    pointNoFill,
+    pointNoLine,
     zeroPoints,
   };
 }
@@ -541,8 +564,8 @@ function stripNoFillChartBars(
     const c = Math.floor(pos / spec.seriesCount);
     const s = pos % spec.seriesCount;
     const key = `${s}:${c}`;
-    const isNoFill = spec.noFillSeries.has(s) || spec.noFillPoints.has(key);
-    const isNoLine = spec.noLineSeries.has(s) || spec.noLinePoints.has(key);
+    const isNoFill = spec.pointNoFill.get(key) ?? spec.noFillSeries.has(s);
+    const isNoLine = spec.pointNoLine.get(key) ?? spec.noLineSeries.has(s);
     if (isNoFill) {
       if (isNoLine || !shape.stroke) drop.add(primIndex);
       else clearFill.add(primIndex);
