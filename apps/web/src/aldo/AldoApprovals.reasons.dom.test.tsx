@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import type { AldoApproval } from "./homeApi";
+import { aldoOpenShareNow, closeAldoShare } from "./shareViewer";
 
 const backend = vi.hoisted(() => ({ send: vi.fn(), toast: vi.fn() }));
 vi.mock("../components/ui/toast", () => ({ toastManager: { add: backend.toast } }));
@@ -91,8 +92,49 @@ beforeEach(async () => {
   backend.toast.mockReset();
 });
 afterEach(() => {
+  closeAldoShare();
   act(() => root.unmount());
   container.remove();
+});
+
+it("opens attached visual evidence full screen without deciding the approval", async () => {
+  const attachments = [
+    {
+      title: "Before · phone",
+      url: "/s/before12345678901?in=chat",
+      previewUrl: "/s/before12345678901?in=chat",
+      contentType: "image/png",
+    },
+    {
+      title: "Draft page",
+      url: "/s/draft123456789012?in=chat",
+      previewUrl: "/s/preview123456789?in=chat",
+      contentType: "text/html",
+    },
+  ];
+  await show(booking({ attachments }));
+  const strip = container.querySelector('[aria-label="Review attachments"]')!;
+  expect(strip).not.toBeNull();
+  expect([...strip.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual(
+    attachments.map((file) => file.previewUrl),
+  );
+  for (const attachment of attachments) {
+    const button = [...strip.querySelectorAll("button")].find(
+      (item) => item.getAttribute("aria-label") === `Open ${attachment.title} full screen`,
+    )!;
+    await act(async () => button.click());
+    expect(aldoOpenShareNow()).toMatchObject({
+      url: attachment.url,
+      title: attachment.title,
+      contentType: attachment.contentType,
+      fullScreen: true,
+    });
+    closeAldoShare();
+  }
+  await act(async () => strip.querySelector("img")!.dispatchEvent(new Event("error")));
+  expect(strip.textContent).toContain("Preview unavailable");
+  expect(strip.querySelectorAll("button")).toHaveLength(2);
+  expect(backend.send).not.toHaveBeenCalled();
 });
 
 it("declines with a reason in a tap, from the reasons Aldo offers", async () => {

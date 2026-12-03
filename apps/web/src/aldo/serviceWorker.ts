@@ -6,6 +6,7 @@
 // it, and an Aldo whose worker only shows notifications is unaffected.
 
 import { isAldoCloud } from "./api";
+import { approvalFromUrl, showAldoDecisionKey } from "./show";
 
 const WORKER = "/sw.js";
 
@@ -22,7 +23,12 @@ export function installAldoServiceWorker(navigate: (href: string) => Promise<unk
     if (url.origin !== location.origin) return;
     // Acknowledge synchronously so the worker knows this client can route the tap.
     event.ports[0]?.postMessage("opened");
-    void navigate(url.pathname + url.search + url.hash).catch(() => location.assign(url.href));
+    void navigate(url.pathname + url.search + url.hash)
+      .then(() => {
+        const approval = approvalFromUrl(url);
+        if (approval) showAldoDecisionKey(`aldo:${approval}`);
+      })
+      .catch(() => location.assign(url.href));
   });
   const register = () => {
     navigator.serviceWorker.register(WORKER).catch(() => undefined);

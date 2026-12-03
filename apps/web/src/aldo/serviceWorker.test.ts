@@ -36,4 +36,24 @@ it("routes notification taps inside the app, keeping query and fragment", async 
   expect(navigate).toHaveBeenCalledOnce();
   expect(assign).not.toHaveBeenCalled();
   expect(register).toHaveBeenCalledWith("/sw.js");
+
+  const revealed = new Promise<CustomEvent<string>>((resolve) => {
+    vi.stubGlobal("window", {
+      dispatchEvent: (event: CustomEvent<string>) => {
+        resolve(event);
+        return true;
+      },
+    });
+  });
+  receive({
+    data: { type: "aldo-open", url: "https://aldo.test/?approval=ap_visual" },
+    ports: [{ postMessage }],
+  } as unknown as MessageEvent);
+  expect(await revealed).toMatchObject({ type: "aldo:show-decision", detail: "aldo:ap_visual" });
+  expect(navigate).toHaveBeenLastCalledWith("/?approval=ap_visual");
+
+  const { approvalFromUrl } = await import("./show");
+  for (const path of ["/?approval=invalid", "/thread?approval=ap_visual", "/"]) {
+    expect(approvalFromUrl(new URL(path, "https://aldo.test"))).toBeNull();
+  }
 });
