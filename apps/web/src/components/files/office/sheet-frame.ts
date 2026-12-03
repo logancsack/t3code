@@ -113,6 +113,8 @@ function rowAt(grid: GridMeta, pos: number): number {
 export type MeasuredMerge = CellRange & {
   readonly fullW?: number;
   readonly fullH?: number;
+  /** Un-scrolled width of the merge's anchor column (`left`), used to compute remaining span when partially scrolled. */
+  readonly anchorW?: number;
 };
 
 /**
@@ -154,6 +156,7 @@ export function expandMergedCells(
         mh: number;
         fullW: number;
         fullH: number;
+        anchorW?: number | undefined;
       };
       const resolved: ResolvedMerge[] = [];
       for (const m of multi) {
@@ -181,7 +184,19 @@ export function expandMergedCells(
         const fullW = Math.max(mw, m.fullW ?? 0);
         const fullH = Math.max(mh, m.fullH ?? 0);
         if (fullW > w0 + EPS || fullH > h0 + EPS) {
-          resolved.push({ left: m.left, right: m.right, x0, y0, w0, h0, mw, mh, fullW, fullH });
+          resolved.push({
+            left: m.left,
+            right: m.right,
+            x0,
+            y0,
+            w0,
+            h0,
+            mw,
+            mh,
+            fullW,
+            fullH,
+            anchorW: m.anchorW,
+          });
         }
       }
       if (resolved.length === 0) return tile;
@@ -342,10 +357,21 @@ export function expandMergedCells(
               }
               return out.length > 0 ? out : [command];
             }
-            const clipW =
+            // Compute remaining true merge width across tiles after horizontal scroll so tiled
+            // frames preserve cross-tile text compositing without letting partially scrolled
+            // non-frozen merges bleed past their true right edge.
+            const scrolledOffLeft =
               anchor.left >= frozenCols && frame.viewport.x > 0
-                ? Math.max(command.clip.w, anchor.mw)
-                : Math.max(command.clip.w, anchor.fullW);
+                ? anchor.anchorW !== undefined
+                  ? Math.max(0, anchor.anchorW - anchor.w0)
+                  : command.align !== "center" &&
+                      command.align !== "right" &&
+                      command.x < command.clip.x - EPS
+                    ? Math.max(0, command.clip.x + 2 - command.x)
+                    : 0
+                : 0;
+            const remainingFullW = Math.max(anchor.mw, anchor.fullW - scrolledOffLeft);
+            const clipW = Math.max(command.clip.w, remainingFullW);
             return [
               {
                 ...command,

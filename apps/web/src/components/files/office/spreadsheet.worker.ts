@@ -279,6 +279,7 @@ function layout(workbook: WorkbookHandle, sheet: number) {
         ...range,
         ...(fullW > 0 ? { fullW } : {}),
         ...(fullH > 0 ? { fullH } : {}),
+        ...(start.w > 0 ? { anchorW: start.w } : {}),
       };
     });
 

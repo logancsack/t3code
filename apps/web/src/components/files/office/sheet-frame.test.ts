@@ -492,7 +492,7 @@ describe("expandMergedCells", () => {
     };
     const expandedNonFrozen = expandMergedCells(
       nonFrozenScrolled,
-      [{ top: 4, left: 3, bottom: 4, right: 8, fullW: 849, fullH: 29 }],
+      [{ top: 4, left: 3, bottom: 4, right: 8, fullW: 849, fullH: 29, anchorW: 138 }],
       { rows: 4, cols: 2 },
     );
     const fillNF = expandedNonFrozen.tiles[0]!.list.commands.find((c) => c.op === "fillRect") as {
@@ -503,5 +503,69 @@ describe("expandMergedCells", () => {
     };
     expect(fillNF.w).toBe(813);
     expect(textNF.clip.w).toBe(813);
+
+    // Tiled horizontally scrolled frame: non-frozen merge whose tile only represents 300px of a
+    // 700px merge keeps its full remaining width for paintFrame cross-tile text compositing.
+    const tiledScrolled = (anchorVisibleW: number, textX: number): Frame => ({
+      viewport: { x: 200, y: 0, width: 1200, height: 240 },
+      list: {
+        width: 1200,
+        height: 240,
+        commands: [],
+        grid: {
+          startRow: 0,
+          startCol: 0,
+          colIndices: [0, 1, 3, 4, 5],
+          colOffsets: [0, 100, 200, 200 + anchorVisibleW, 400, 500],
+          rowOffsets: [0, 30],
+        },
+      },
+      tiles: [
+        {
+          x: 0,
+          y: 0,
+          clipX: 0,
+          clipY: 0,
+          list: {
+            width: 500,
+            height: 240,
+            grid: {
+              startRow: 0,
+              startCol: 0,
+              colIndices: [0, 1, 3, 4, 5],
+              colOffsets: [0, 100, 200, 200 + anchorVisibleW, 400, 500],
+              rowOffsets: [0, 30],
+            },
+            commands: [
+              {
+                op: "text",
+                x: textX,
+                y: 20,
+                text: "Cross-tile merged note spanning beyond the first tile boundary.",
+                fontSize: 10,
+                color: "#334155",
+                clip: { x: 200, y: 0, w: anchorVisibleW, h: 30 },
+              },
+            ] as Frame["list"]["commands"],
+          },
+        },
+      ],
+    });
+
+    // Anchor column fully visible (100px): preserves full 700px cross-tile clip (not truncated to tile's 300px mw).
+    const tiledFull = expandMergedCells(
+      tiledScrolled(100, 202),
+      [{ top: 0, left: 3, bottom: 0, right: 9, fullW: 700, fullH: 30, anchorW: 100 }],
+      { rows: 0, cols: 2 },
+    );
+    expect((tiledFull.tiles[0]!.list.commands[0] as { clip: { w: number } }).clip.w).toBe(700);
+
+    // Anchor column scrolled off by 40px (60px visible): preserves exact 660px remaining cross-tile clip.
+    const tiledPartial = expandMergedCells(
+      tiledScrolled(60, 162),
+      [{ top: 0, left: 3, bottom: 0, right: 9, fullW: 700, fullH: 30, anchorW: 100 }],
+      { rows: 0, cols: 2 },
+    );
+    expect((tiledPartial.tiles[0]!.list.commands[0] as { clip: { w: number } }).clip.w).toBe(660);
   });
 });
