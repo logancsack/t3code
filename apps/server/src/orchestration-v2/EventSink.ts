@@ -217,6 +217,8 @@ export interface EventSinkV2Shape {
     };
     /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
     readonly updateDelegatedCompletionOnlyRunId?: RunId;
+    /** Runs inside the command commit transaction right before commit (rolls back if event persistence fails). */
+    readonly onCommit?: Effect.Effect<void, SqlError.SqlError>;
   }) => Effect.Effect<
     {
       readonly receipt: CommandReceiptStore.CommandReceiptV2;
@@ -870,6 +872,9 @@ const layerBase: Layer.Layer<
             error: null,
           };
           yield* commandReceipts.upsert(receipt);
+          if (input.onCommit !== undefined) {
+            yield* input.onCommit;
+          }
           const cancelledEffectIds =
             input.cancelUnsettledEffects === undefined
               ? []

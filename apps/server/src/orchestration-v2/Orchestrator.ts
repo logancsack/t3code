@@ -13,7 +13,8 @@ import {
   runRanAfter,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
-import { threadIssueKeysEqual } from "@t3tools/contracts";
+import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { threadIssueKeysEqual, withMessageSenderNote } from "@t3tools/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
@@ -110,6 +111,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "./ProjectStore.ts";
+import * as TurnInstructions from "../managedDevPc/TurnInstructions.ts";
 import {
   isCheckpointRestoreIsolated,
   SHARED_WORKSPACE_RESTORE_MESSAGE,
@@ -262,6 +264,18 @@ export class OrchestratorProjectionError extends Schema.TaggedError<Orchestrator
 }
 
 const isOrchestratorProjectionError = Schema.is(OrchestratorProjectionError);
+
+interface PendingFreshContextConsumption {
+  readonly threadId: ThreadId;
+  readonly rev: number;
+  readonly runId: RunId;
+  readonly text: string;
+}
+const PendingFreshContextConsumptions = Context.Reference<
+  Array<PendingFreshContextConsumption> | undefined
+>("t3/orchestration-v2/Orchestrator/PendingFreshContextConsumptions", {
+  defaultValue: () => undefined,
+});
 
 export class OrchestratorDomainEventStreamError extends Schema.TaggedError<OrchestratorDomainEventStreamError>()(
   "OrchestratorDomainEventStreamError",
@@ -1644,6 +1658,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const turnInstructions = Option.getOrUndefined(
+    yield* Effect.serviceOption(TurnInstructions.TurnInstructions),
+  );
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
   const { managedPolicy } = serverSettings;
@@ -6218,15 +6235,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       OrchestrationV2Command,
       { readonly type: "message.dispatch" | "queued-message.promote-to-steer" }
     >,
-    message: Pick<OrchestrationV2ConversationMessage, "text" | "attachments" | "context">,
+    message: Pick<
+      OrchestrationV2ConversationMessage,
+      | "text"
+      | "attachments"
+      | "context"
+      | "createdBy"
+      | "creationSource"
+      | "scheduledTaskId"
+      | "senderThreadId"
+      | "linkedSender"
+    >,
   ) {
-    if (
-      expandAssistantCitationsForProvider(message.text).length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
-    ) {
+    const expandedSteeringText = expandAssistantCitationsForProvider(message.text);
+    const effectiveSteeringTextLength = withMessageSenderNote(message, expandedSteeringText).length;
+    if (effectiveSteeringTextLength > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
       return yield* new OrchestratorCommandRejectedError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after expanding quotes. Shorten it and try again.`,
+        cause:
+          expandedSteeringText.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+            ? `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after expanding quotes. Shorten it and try again.`
+            : `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after adding sender context. Shorten it and try again.`,
       });
     }
     if (isNativeMaintenanceCommand(message)) {
@@ -6518,6 +6548,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         forceRestart: input.forceRestart || selectionMustApplyNow || attachmentsNeedRestart,
       }),
     );
+
+    if (
+      steeringPolicy !== "active_steering" &&
+      turnInstructions?.snapshotLength !== undefined &&
+      !/^\/[^\s/]+(?:\s|$)/.test(input.text.trimStart())
+    ) {
+      const committedSnapshotLen = yield* turnInstructions.snapshotLength(targetRun.id);
+      if (committedSnapshotLen > 0) {
+        const projectedRestartText = projectComposerContextForProvider({
+          text: expandAssistantCitationsForProvider(input.text),
+          records: input.context?.records ?? [],
+        });
+        const baseRestartLen = withMessageSenderNote(input, projectedRestartText).length;
+        const requiredLen =
+          baseRestartLen === 0 ? committedSnapshotLen : baseRestartLen + 2 + committedSnapshotLen;
+        if (requiredLen > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
+          return yield* new OrchestratorCommandRejectedError({
+            commandId: input.command.commandId,
+            commandType: input.command.type,
+            cause: `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after including active task-state instructions. Shorten it and try again.`,
+          });
+        }
+      }
+    }
 
     if (steeringPolicy === "active_steering") {
       const instanceChanged =
@@ -7471,7 +7525,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       dispatchMode = { type: "start_immediately" };
     }
-    const freshContext = command.freshContext === true;
+    const pendingManagedFresh =
+      turnInstructions !== undefined &&
+      command.scheduledTaskId === undefined &&
+      !isNativeMaintenanceCommand(command) &&
+      (dispatchMode.type === "start_immediately" || command.freshContext === true)
+        ? yield* turnInstructions.pendingFreshContext({
+            threadId: command.threadId,
+            alreadyFresh: command.freshContext === true,
+            userText: command.text,
+            budgetBaseLength: withMessageSenderNote(
+              command,
+              projectComposerContextForProvider({
+                text: command.text,
+                records: command.context?.records ?? [],
+              }),
+            ).length,
+          })
+        : null;
+    const managedFreshContext = pendingManagedFresh?.freshContext === true;
+    const freshContext = command.freshContext === true || managedFreshContext;
     if (
       freshContext &&
       (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active")
@@ -8114,6 +8187,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
         ...(notification === undefined ? {} : { notification }),
       };
+      if (pendingManagedFresh !== null) {
+        const consumptions = yield* PendingFreshContextConsumptions;
+        consumptions?.push({
+          threadId: command.threadId,
+          rev: pendingManagedFresh.rev,
+          runId,
+          text: pendingManagedFresh.text,
+        });
+      }
       const emitEvent = emit(events, command);
       if (targetProviderThread === undefined) {
         yield* emitEvent({
@@ -8538,6 +8620,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
         ...(notification === undefined ? {} : { notification }),
       };
+      if (pendingManagedFresh !== null) {
+        const consumptions = yield* PendingFreshContextConsumptions;
+        consumptions?.push({
+          threadId: command.threadId,
+          rev: pendingManagedFresh.rev,
+          runId,
+          text: pendingManagedFresh.text,
+        });
+      }
       const turnItem: OrchestrationV2TurnItem = {
         createdBy: command.createdBy,
         creationSource: command.creationSource,
@@ -16109,7 +16200,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
+    const consumedFreshContexts: Array<PendingFreshContextConsumption> = [];
     const plan = yield* dispatchOnce(command, sideChatIds).pipe(
+      Effect.provideService(PendingFreshContextConsumptions, consumedFreshContexts),
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
       Effect.filterOrFail(
         (planned) =>
@@ -16260,6 +16353,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(plan.updateDelegatedCompletionOnlyRunId === undefined
           ? {}
           : { updateDelegatedCompletionOnlyRunId: plan.updateDelegatedCompletionOnlyRunId }),
+        ...(consumedFreshContexts.length === 0 || turnInstructions === undefined
+          ? {}
+          : {
+              onCommit: Effect.forEach(
+                consumedFreshContexts,
+                (entry) => turnInstructions.markFreshContextConsumed(entry),
+                { discard: true },
+              ),
+            }),
       })
       .pipe(
         Effect.mapError(

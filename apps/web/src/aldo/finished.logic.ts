@@ -143,9 +143,19 @@ export function resultState(
   options: { readonly clock?: boolean; readonly conversation?: AldoHomeConversation } = {},
 ): AldoResultState {
   const top = prs.map((pr) => pullRequestState(pr, now, options)).sort(morePressing)[0];
-  if (!top)
+  if (!top) {
+    const verification = options.conversation?.progress?.verification;
     return {
-      tone: options.conversation?.result?.state === "finished" ? "done" : "quiet",
+      tone:
+        verification === "failed"
+          ? "failing"
+          : verification === "verified"
+            ? "done"
+            : verification === "unverified"
+              ? "quiet"
+              : options.conversation?.result?.state === "finished"
+                ? "done"
+                : "quiet",
       words:
         options.conversation?.progress?.label ??
         (options.conversation?.result?.state === "finished"
@@ -153,6 +163,7 @@ export function resultState(
           : "Reply received"),
       pullRequest: null,
     };
+  }
   return prs.length > 1 ? { ...top, words: `#${top.pullRequest!.number}: ${top.words}` } : top;
 }
 

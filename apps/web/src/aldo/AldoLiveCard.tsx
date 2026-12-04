@@ -92,14 +92,16 @@ export function StateDot(props: {
         "size-2 shrink-0 rounded-full",
         queuedComputer(c)
           ? "bg-muted-foreground/50"
-          : kind === "failed"
+          : kind === "failed" || c.progress?.verification === "failed"
             ? "bg-destructive"
             : kind || isStuck(c, props.now)
               ? "bg-warning"
               : isWorkingNow(c)
                 ? "animate-pulse bg-primary"
                 : c.state === "done"
-                  ? "bg-success"
+                  ? c.progress?.verification === "unverified"
+                    ? "bg-muted-foreground/50"
+                    : "bg-success"
                   : "bg-muted-foreground/50",
         props.className,
       )}
@@ -291,8 +293,10 @@ export function AldoThreadCard(props: {
   const conversation = home?.conversations.find((c) => sameTarget(c.thread, props.target));
   if (!home || !conversation) return props.fallback;
   const c = conversation;
-  // Once a task finishes, keep Home focused on the user's messages and Aldo's reply.
-  if (c.state === "done" && !queuedComputer(c)) return null;
+  // Once a task finishes, keep Home focused on the user's messages and Aldo's reply,
+  // except when independent verification disagreed with the reported result.
+  if (c.state === "done" && !queuedComputer(c) && c.progress?.verification !== "failed")
+    return null;
   const view = threadCardOf(home, c, now);
   const stalled = stalledOf(home, c, now);
   const kind = needsYouKind(c);

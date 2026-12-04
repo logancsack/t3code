@@ -14,7 +14,7 @@ import {
   listAldoRepositories,
 } from "./accountApi";
 import { aldoOffboarding, aldoOrgAdmin, aldoOrgJoining } from "./orgAdminApi";
-import { aldoMemory } from "./assistantApi";
+import { aldoLessons, aldoMemory } from "./assistantApi";
 import { aldoPrebuilds } from "./workspaceApi";
 import { fetchAldoApprovalRules, fetchAldoPolicy } from "./homeApi";
 import { fetchAldoSubagents } from "./threadApi";
@@ -30,6 +30,7 @@ export const settingsPhone = createSettingsResource(fetchAldoPhone);
 export const settingsVault = createSettingsResource(aldoVault.list);
 export const settingsInstructions = createSettingsResource(aldoInstructions.list);
 export const settingsMemory = createSettingsResource(aldoMemory.list);
+export const settingsLessons = createSettingsResource(aldoLessons.list);
 export const settingsSkills = createSettingsResource(aldoSkills.list);
 export const settingsApprovalRules = createSettingsResource(fetchAldoApprovalRules);
 export const settingsHeadsUps = createSettingsResource(fetchAldoHeadsUps);
@@ -60,6 +61,7 @@ export function prefetchSettingsData() {
     settingsVault,
     settingsInstructions,
     settingsMemory,
+    settingsLessons,
     settingsSkills,
     settingsApprovalRules,
     settingsHeadsUps,

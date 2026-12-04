@@ -141,6 +141,29 @@ describe("a thread with several pull requests merging", () => {
     expect(result!.state.pullRequest).toBe(sooner);
     expect(result!.pullRequests).toEqual([sooner, later]);
   });
+
+  it("reflects independent verification states without turning unverified or failed work green", () => {
+    const mk = (verification: "verified" | "unverified" | "failed", label: string) =>
+      conversation("v", {
+        progress: {
+          execution: "replied",
+          verdict: "finished",
+          verification,
+          next: { owner: "none", kind: "none" },
+          label,
+          detail: label,
+        },
+      });
+    expect(
+      resultState([], NOW, { conversation: mk("verified", "Verified complete") }),
+    ).toMatchObject({ tone: "done", words: "Verified complete" });
+    expect(
+      resultState([], NOW, { conversation: mk("unverified", "Reported complete") }),
+    ).toMatchObject({ tone: "quiet", words: "Reported complete" });
+    expect(
+      resultState([], NOW, { conversation: mk("failed", "Verification failed") }),
+    ).toMatchObject({ tone: "failing", words: "Verification failed" });
+  });
 });
 
 describe("finishedResults", () => {

@@ -79,6 +79,8 @@ export interface AldoHomeConversation {
   readonly progress?: {
     readonly execution: "working" | "replied" | "failed" | "stopped" | "unknown";
     readonly verdict: "finished" | "unfinished" | "blocked" | "unknown";
+    /** Independent verification status for a reported completion; absent on older servers. */
+    readonly verification?: "verified" | "failed" | "unverified";
     readonly next: {
       readonly owner: "aldo" | "you" | "none";
       readonly kind: string;

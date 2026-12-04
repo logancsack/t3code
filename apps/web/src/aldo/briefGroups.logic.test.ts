@@ -120,6 +120,32 @@ describe("briefItemState", () => {
       briefItemState(watching, "working", elsewhere, liveDecisionKeys(elsewhere, NOW), NOW),
     ).toBe("working");
   });
+
+  it("preserves honest verification state on auto-settled Good to know items", () => {
+    const item: AldoBriefGroupItem = { thread: at("q"), workstream: "CSV", text: "Completed" };
+    const mk = (verification: "verified" | "unverified" | "failed", settled = true) =>
+      home([
+        conversation({
+          state: "done",
+          ...(settled ? { settled: true as const } : {}),
+          at: ago(5),
+          progress: {
+            execution: "replied",
+            verdict: "finished",
+            verification,
+            next: { owner: "none", kind: "none" },
+            label: verification,
+            detail: verification,
+          },
+        }),
+      ]);
+    const v = mk("verified", true);
+    expect(briefItemState(item, "done", v, liveDecisionKeys(v, NOW), NOW)).toBe("done");
+    const u = mk("unverified", true);
+    expect(briefItemState(item, "done", u, liveDecisionKeys(u, NOW), NOW)).toBe("reported");
+    const f = mk("failed", false);
+    expect(briefItemState(item, "done", f, liveDecisionKeys(f, NOW), NOW)).toBe("failed");
+  });
 });
 
 describe("briefItemNote", () => {

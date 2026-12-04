@@ -510,6 +510,9 @@ export const layer: Layer.Layer<
             completedAt: now,
             childrenRunning: false,
           });
+          if (turnInstructions?.clearRunSnapshot !== undefined) {
+            yield* turnInstructions.clearRunSnapshot(runId).pipe(Effect.ignoreCause);
+          }
         }
       },
     );
@@ -571,12 +574,17 @@ export const layer: Layer.Layer<
                   )) ||
                   (source.status === "completed" &&
                     handoff.delivery === undefined &&
-                    // Compaction and /goal turns defer history to the next turn.
-                    projection.messages.some(
-                      (message) =>
-                        message.id === source.userMessageId &&
-                        (isCompactionCommandMessage(message) || parseGoalCommand(message) !== null),
-                    ))),
+                    // Compaction, /goal, native slash commands, and managed input-budget deferrals carry ready history to the next turn.
+                    (turnInstructions?.enabled === true ||
+                      projection.messages.some(
+                        (message) =>
+                          message.id === source.userMessageId &&
+                          (isCompactionCommandMessage(message) ||
+                            parseGoalCommand(message) !== null ||
+                            (message.attachments.length === 0 &&
+                              parseGoalCommand(message) === null &&
+                              /^\/[^\s/]+(?:\s|$)/.test(message.text.trimStart()))),
+                      )))),
             )));
       const isSideChatHandoff = (handoff: OrchestrationV2ContextHandoff) =>
         projection.thread.lineage.sideChat === true &&
@@ -721,10 +729,40 @@ export const layer: Layer.Layer<
           return;
         }
       }
+      const expandedProviderText = expandAssistantCitationsForProvider(providerMessage.text);
+      const expandedPromptLength = withMessageSenderNote(
+        providerMessage,
+        expandedProviderText,
+      ).length;
+      const committedSnapshotLenForValidation =
+        turnInstructions?.snapshotLength === undefined ||
+        isCompactionCommandMessage(providerMessage) ||
+        parseGoalCommand(providerMessage) !== null ||
+        /^\/[^\s/]+(?:\s|$)/.test(providerMessage.text.trimStart())
+          ? 0
+          : yield* turnInstructions.snapshotLength(run.id);
+      const projectedPromptLengthForSnapshot =
+        committedSnapshotLenForValidation === 0
+          ? expandedPromptLength
+          : withMessageSenderNote(
+              providerMessage,
+              projectComposerContextForProvider({
+                text: expandedProviderText,
+                records: providerMessage.context?.records ?? [],
+              }),
+            ).length;
+      const requiredWithSnapshot =
+        committedSnapshotLenForValidation === 0
+          ? expandedPromptLength
+          : projectedPromptLengthForSnapshot === 0
+            ? committedSnapshotLenForValidation
+            : projectedPromptLengthForSnapshot + 2 + committedSnapshotLenForValidation;
       if (
-        expandAssistantCitationsForProvider(providerMessage.text).length >
-        PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+        expandedPromptLength > PROVIDER_SEND_TURN_MAX_INPUT_CHARS ||
+        requiredWithSnapshot > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
       ) {
+        const citationExceeded = expandedProviderText.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS;
+        const senderExceeded = expandedPromptLength > PROVIDER_SEND_TURN_MAX_INPUT_CHARS;
         yield* settleRunBeforeStart({
           run,
           rootNode,
@@ -740,7 +778,11 @@ export const layer: Layer.Layer<
             title: "Message is too long",
             failure: makeProviderFailure({
               class: "validation_error",
-              message: `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after expanding quotes. Shorten it and try again.`,
+              message: citationExceeded
+                ? `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after expanding quotes. Shorten it and try again.`
+                : senderExceeded
+                  ? `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after adding sender context. Shorten it and try again.`
+                  : `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after including active task-state instructions. Shorten it and try again.`,
             }),
           },
         });
@@ -1037,12 +1079,20 @@ export const layer: Layer.Layer<
           records: providerMessage.context?.records ?? [],
         }),
       );
-      // Native goal commands go verbatim; handoff history waits a turn.
+      // Native goal and slash commands go verbatim at offset 0; inline handoff history waits a turn.
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
         session.providerSession.capabilities.turns.supportsNativeGoals === true;
       const goalCommand = goalDriver && parseGoalCommand(providerMessage) !== null;
+      const isNativeSlashCommandMessage = (candidate: {
+        readonly text: string;
+        readonly attachments: ReadonlyArray<unknown>;
+      }) =>
+        candidate.attachments.length === 0 &&
+        parseGoalCommand(candidate) === null &&
+        /^\/[^\s/]+(?:\s|$)/.test(candidate.text.trimStart());
+      const nativeSlashCommand = isNativeSlashCommandMessage(providerMessage);
       // The provider turn marks cancellation work delivered; restart continuations use their own text or resume natively.
       const noteContinuation = isRestartNoteContinuation(
         run,
@@ -1059,7 +1109,8 @@ export const layer: Layer.Layer<
               .filter(
                 (candidate) =>
                   isCompactionCommandMessage(candidate) ||
-                  (goalDriver && parseGoalCommand(candidate) !== null),
+                  (goalDriver && parseGoalCommand(candidate) !== null) ||
+                  isNativeSlashCommandMessage(candidate),
               )
               .map((candidate) => candidate.id),
           ),
@@ -1611,7 +1662,8 @@ export const layer: Layer.Layer<
             handoffs: [...handoffs, ...resumedRetryHandoff.handoffs],
             providerThread: { ...resumed.success, id: providerThread.id },
             budget: context.budget,
-            deferInline: isCompactionCommandMessage(providerMessage) || goalCommand,
+            deferInline:
+              isCompactionCommandMessage(providerMessage) || goalCommand || nativeSlashCommand,
             alreadyDeliveredItemIds: context.deliveredItemIds,
             persist: () => Effect.void,
           }).pipe(
@@ -2014,7 +2066,7 @@ export const layer: Layer.Layer<
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const delivery = yield* deliverContextHandoffs({
             handoffs: [...effectiveHandoffs, ...retryHandoff.handoffs],
-            deferInline: compact || goalCommand,
+            deferInline: compact || goalCommand || nativeSlashCommand,
             providerThread: runningProviderThread,
             budget,
             alreadyDeliveredItemIds: deliveredItemIds,
@@ -2032,37 +2084,134 @@ export const layer: Layer.Layer<
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
           const start = compact ? session.compactThread! : session.startTurn;
           // Like history, the side chat context waits for a turn that sends a prompt.
-          const sideChatContext =
-            sideChatHandoff === undefined || compact || goalCommand
+          let effectiveDeliveryContext = delivery.context;
+          let deliveryAccepted = delivery.delivered;
+          let deliveryUnsent = delivery.unsent;
+          let effectiveSideChatContext =
+            sideChatHandoff === undefined || compact || goalCommand || nativeSlashCommand
               ? ""
               : sideChatHandoff.summaryText;
-          // Aldo's per-turn context follows the user's words; a native resume or command sends none.
-          const managedInstructions =
-            turnInstructions === undefined || compact || goalCommand || turnInput.resume
-              ? ""
-              : yield* turnInstructions.supply({ runId: run.id, userText: providerMessage.text });
-          const context = [delivery.context, sideChatContext, restartNote]
-            .filter((part) => part !== "")
-            .join("\n\n");
+          let effectiveRestartNote =
+            compact || goalCommand || nativeSlashCommand ? "" : restartNote;
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
           const startInput = noteContinuation ? promptedInput : turnInput;
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
           const missedAttachments =
-            compact || goalCommand
+            compact || goalCommand || nativeSlashCommand
               ? []
               : retryHandoff.attachments.filter(
                   (missed) =>
                     !turnInput.message.attachments.some((current) => current.id === missed.id),
                 );
+          // Reserve room for a committed per-run rotation snapshot BEFORE attaching inline context
+          // so a ready inline handoff or side-chat summary can never displace committed constraints
+          // or push the composed prompt over the provider input ceiling (Astra R57).
+          const committedSnapshotLen =
+            turnInstructions?.snapshotLength === undefined ||
+            compact ||
+            goalCommand ||
+            nativeSlashCommand ||
+            turnInput.resume ||
+            /^\/[^\s/]+(?:\s|$)/.test(providerMessage.text.trimStart())
+              ? 0
+              : yield* turnInstructions.snapshotLength(run.id);
+          const fitsWithInlineContext = (
+            deliveryCtx: string,
+            sideChatCtx: string,
+            restartCtx: string,
+          ): boolean => {
+            const candidateContext = [deliveryCtx, sideChatCtx, restartCtx]
+              .filter((part) => part !== "")
+              .join("\n\n");
+            const candidatePrompted = candidateContext !== "" || missedAttachments.length > 0;
+            const candidateReq =
+              turnInput.resume && candidatePrompted && userText === "" ? RESUME_PROMPT : userText;
+            const candidatePrefixed =
+              goalCommand || nativeSlashCommand
+                ? userText
+                : withInlineContext(candidateContext, candidateReq);
+            const reservedTail =
+              committedSnapshotLen === 0
+                ? 0
+                : candidatePrefixed === ""
+                  ? committedSnapshotLen
+                  : committedSnapshotLen + 2;
+            return candidatePrefixed.length + reservedTail <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS;
+          };
+          if (
+            !goalCommand &&
+            !nativeSlashCommand &&
+            !fitsWithInlineContext(
+              effectiveDeliveryContext,
+              effectiveSideChatContext,
+              effectiveRestartNote,
+            )
+          ) {
+            if (effectiveDeliveryContext !== "") {
+              yield* deliveryUnsent.pipe(
+                Effect.catchCause(() =>
+                  Effect.logWarning("Failed to defer inline context handoffs for input budget", {
+                    runId: run.id,
+                  }),
+                ),
+              );
+              effectiveDeliveryContext = "";
+              deliveryAccepted = Effect.void;
+              deliveryUnsent = Effect.void;
+            }
+            if (
+              effectiveSideChatContext !== "" &&
+              !fitsWithInlineContext(
+                effectiveDeliveryContext,
+                effectiveSideChatContext,
+                effectiveRestartNote,
+              )
+            ) {
+              effectiveSideChatContext = "";
+            }
+            if (
+              effectiveRestartNote !== "" &&
+              !fitsWithInlineContext(
+                effectiveDeliveryContext,
+                effectiveSideChatContext,
+                effectiveRestartNote,
+              )
+            ) {
+              effectiveRestartNote = "";
+            }
+          }
+          const context = [effectiveDeliveryContext, effectiveSideChatContext, effectiveRestartNote]
+            .filter((part) => part !== "")
+            .join("\n\n");
           // Like pending history, pending images need a prompt; native resume carries none.
           const prompted = context !== "" || missedAttachments.length > 0;
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           const requestText =
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
-          const prefixed = goalCommand ? userText : withInlineContext(context, requestText);
+          const prefixed =
+            goalCommand || nativeSlashCommand ? userText : withInlineContext(context, requestText);
+          // Aldo's per-turn context follows the final pre-instruction prompt (including sender note
+          // and inline handoff context) so total provider input never exceeds the provider cap.
+          const managedInstructions =
+            turnInstructions === undefined ||
+            compact ||
+            goalCommand ||
+            nativeSlashCommand ||
+            turnInput.resume
+              ? ""
+              : yield* turnInstructions.supply({
+                  runId: run.id,
+                  threadId: run.threadId,
+                  userText: providerMessage.text,
+                  budgetBaseLength: prefixed.length,
+                });
           const text =
-            managedInstructions === "" ? prefixed : `${prefixed}\n\n${managedInstructions}`;
+            managedInstructions === ""
+              ? prefixed
+              : prefixed === ""
+                ? managedInstructions
+                : `${prefixed}\n\n${managedInstructions}`;
           const operation =
             turnInput.resume && !prompted && session.resumeTurn !== undefined
               ? session.resumeTurn({ ...resumeInput, messageId: resumeMessage.messageId })
@@ -2083,7 +2232,7 @@ export const layer: Layer.Layer<
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
             Effect.tapError((error) =>
               refusedBeforePrompt(error)
-                ? delivery.unsent.pipe(
+                ? deliveryUnsent.pipe(
                     Effect.catchCause(() =>
                       Effect.logWarning("Failed to restore unsent context handoffs", {
                         runId: run.id,
@@ -2094,11 +2243,16 @@ export const layer: Layer.Layer<
             ),
           );
           // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
+          // Keep the run's rotation snapshot until the run reaches a terminal state (onRunSettled)
+          // so a mid-turn restart onto a separate-home provider still receives the committed
+          // constraints (Opus B1-T3-57).
           const nativeThreadId = runningProviderThread.nativeThreadRef?.nativeId;
           yield* Effect.forEach(
             [
-              delivery.delivered,
-              ...(sideChatContext === "" || sideChatHandoff === undefined || nativeThreadId == null
+              deliveryAccepted,
+              ...(effectiveSideChatContext === "" ||
+              sideChatHandoff === undefined ||
+              nativeThreadId == null
                 ? []
                 : [
                     persistHandoff({
@@ -2138,7 +2292,8 @@ export const layer: Layer.Layer<
         retryHandoff.attachments.length === 0 &&
         sideChatHandoff === undefined &&
         restartNote === "" &&
-        !noteContinuation
+        !noteContinuation &&
+        turnInstructions?.enabled !== true
           ? session
           : makeDeliverySession(session, startWithHandoffs);
       return runExecution.startRootRun({
@@ -2179,6 +2334,9 @@ export const layer: Layer.Layer<
         loadRunInterruptReason: runControls.loadRunInterruptReason,
         hasWorkspaceMoved: runControls.hasWorkspaceMoved,
         loadUnsettledWork: runControls.loadUnsettledWork,
+        ...(turnInstructions?.clearRunSnapshot === undefined
+          ? {}
+          : { onRunSettled: () => turnInstructions.clearRunSnapshot!(run.id) }),
         message: {
           messageId: message.id,
           text: userText,

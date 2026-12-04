@@ -195,7 +195,8 @@ export function boardFor(
       .filter(
         (c) =>
           !c.settled &&
-          ["unfinished", "failed"].includes(c.state) &&
+          (["unfinished", "failed"].includes(c.state) ||
+            (c.state === "done" && c.progress?.verification === "failed")) &&
           !waitingToContinue(c) &&
           !needsYouKind(c),
       )
@@ -204,7 +205,8 @@ export function boardFor(
       .filter(
         (c) =>
           !waitingToContinue(c) &&
-          (c.state === "done" || c.state === "stopped") &&
+          ((c.state === "done" && c.progress?.verification !== "failed") ||
+            c.state === "stopped") &&
           now - Date.parse(c.stateAt ?? c.at) < DONE_WINDOW_MS,
       )
       .sort(byAt),
