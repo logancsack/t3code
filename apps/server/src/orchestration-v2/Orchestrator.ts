@@ -6235,15 +6235,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       OrchestrationV2Command,
       { readonly type: "message.dispatch" | "queued-message.promote-to-steer" }
     >,
-    message: Pick<OrchestrationV2ConversationMessage, "text" | "attachments" | "context">,
+    message: Pick<
+      OrchestrationV2ConversationMessage,
+      | "text"
+      | "attachments"
+      | "context"
+      | "createdBy"
+      | "creationSource"
+      | "scheduledTaskId"
+      | "senderThreadId"
+      | "linkedSender"
+    >,
   ) {
     const expandedSteeringText = expandAssistantCitationsForProvider(message.text);
-    const effectiveSteeringTextLength = withMessageSenderNote(
-      command.type === "message.dispatch"
-        ? command
-        : { createdBy: "user" as const, creationSource: "web" as const },
-      expandedSteeringText,
-    ).length;
+    const effectiveSteeringTextLength = withMessageSenderNote(message, expandedSteeringText).length;
     if (effectiveSteeringTextLength > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
       return yield* new OrchestratorCommandRejectedError({
         commandId: command.commandId,
@@ -6547,17 +6552,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       steeringPolicy !== "active_steering" &&
       turnInstructions?.snapshotLength !== undefined &&
-      !/^\/[^\s/]+(?:\s|$)/.test(input.text)
+      !/^\/[^\s/]+(?:\s|$)/.test(input.text.trimStart())
     ) {
       const committedSnapshotLen = yield* turnInstructions.snapshotLength(targetRun.id);
       if (committedSnapshotLen > 0) {
-        const expandedRestartText = expandAssistantCitationsForProvider(input.text);
-        const baseRestartLen = withMessageSenderNote(
-          input.command.type === "message.dispatch"
-            ? input.command
-            : { createdBy: "user" as const, creationSource: "web" as const },
-          expandedRestartText,
-        ).length;
+        const projectedRestartText = projectComposerContextForProvider({
+          text: expandAssistantCitationsForProvider(input.text),
+          records: input.context?.records ?? [],
+        });
+        const baseRestartLen = withMessageSenderNote(input, projectedRestartText).length;
         const requiredLen =
           baseRestartLen === 0 ? committedSnapshotLen : baseRestartLen + 2 + committedSnapshotLen;
         if (requiredLen > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {

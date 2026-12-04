@@ -91,7 +91,7 @@ function isManagedTaskStatePayload(raw: string): boolean {
 }
 
 // A provider can read slash input as a native command's arguments; context must not join them.
-const isSlashCommand = (text: string) => /^\/[^\s/]+(?:\s|$)/.test(text);
+const isSlashCommand = (text: string) => /^\/[^\s/]+(?:\s|$)/.test(text.trimStart());
 
 export interface SuppliedTurnInstructions {
   readonly contract: string;

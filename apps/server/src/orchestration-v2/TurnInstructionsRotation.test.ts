@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  ComposerContextId,
   ContextHandoffId,
   EventId,
   MessageId,
@@ -932,14 +933,88 @@ it.live(
       );
       assert.strictEqual(Exit.isFailure(oversizedExit), true);
       assert.strictEqual(started.length, 1);
+      // A restart carrying composer terminal records whose projected length + committed snapshot
+      // exceeds 120,000 must also be rejected before interrupting (Opus B1-T3-59).
+      const composerOversizedExit = yield* Effect.exit(
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("restart:composer-oversized"),
+          threadId,
+          messageId: MessageId.make("restart:composer-oversized"),
+          text: `See [term-1](t3-context://v1/terminal/term-1) ${"c".repeat(56_850)}`,
+          context: {
+            version: 1,
+            records: [
+              {
+                version: 1,
+                kind: "terminal",
+                contextId: ComposerContextId.make("term-1"),
+                label: "term-1",
+                terminalId: "terminal",
+                terminalLabel: "Terminal",
+                lineStart: 1,
+                lineEnd: 1,
+                text: "y".repeat(63_000),
+              },
+            ],
+          },
+          attachments: [],
+          modelSelection: targetSel,
+          dispatchMode: { type: "restart_active", targetRunId: runId },
+          createdBy: "user",
+          creationSource: "web",
+        }),
+      );
+      assert.strictEqual(Exit.isFailure(composerOversizedExit), true);
+      assert.strictEqual(started.length, 1);
+      // A promoted queued agent message must be pre-checked with its real agent sender note
+      // (92 chars) so 119,744 + 92 + 2 + 254 > 120,000 rejects before interrupting (Opus B2-T3-59).
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("restart:queue-agent"),
+        threadId,
+        messageId: MessageId.make("restart:queue-agent"),
+        text: "a".repeat(119_744),
+        attachments: [],
+        modelSelection: targetSel,
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      const queuedAgentRun = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (candidate) => candidate.status === "queued",
+      )!;
+      const promotedAgentExit = yield* Effect.exit(
+        orchestrator.dispatch({
+          type: "queued-message.promote-to-steer",
+          commandId: CommandId.make("restart:promote-agent"),
+          threadId,
+          queuedRunId: queuedAgentRun.id,
+          targetRunId: runId,
+        }),
+      );
+      assert.strictEqual(Exit.isFailure(promotedAgentExit), true);
+      assert.strictEqual(started.length, 1);
+      yield* orchestrator.dispatch({
+        type: "queued-run.cancel",
+        commandId: CommandId.make("restart:cancel-queued-agent"),
+        threadId,
+        runId: queuedAgentRun.id,
+      });
       const snapAfterRejectedRestart = yield* sql<{ readonly count: number }>`
         SELECT COUNT(*) AS count FROM aldo_run_rotation_instructions WHERE run_id = ${runId}
       `;
       assert.strictEqual(snapAfterRejectedRestart[0]?.count, 1);
 
       const finalProj = yield* dispatchAndAwait("second", targetSel, runId);
-      assert.strictEqual(finalProj.runs.length, 1);
-      assert.strictEqual(finalProj.runs[0]?.status, "completed");
+      assert.strictEqual(
+        finalProj.runs.filter((candidate) => candidate.status !== "cancelled").length,
+        1,
+      );
+      assert.strictEqual(
+        finalProj.runs.find((candidate) => candidate.id === runId)?.status,
+        "completed",
+      );
       assert.strictEqual(started.length, 2);
       assert.include(started[0]!.text, "Keep the original workbook intact.");
       assert.include(started[1]!.text, "Keep the original workbook intact.");
@@ -1210,7 +1285,8 @@ it.live(
         undefined,
       );
 
-      // Next short turn MUST pick up and deliver the budget-deferred inline handoff ONCE.
+      // A native slash command (/review) MUST open the prompt at offset 0 verbatim without
+      // consuming or prepending the budget-deferred inline handoff (Astra R59).
       NodeFS.writeFileSync(
         threadFile,
         JSON.stringify({
@@ -1220,6 +1296,29 @@ it.live(
           text: "TASK STATE [rev=5 delta] Unchanged constraints omitted.",
         }),
       );
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("defer:turn-slash"),
+        threadId,
+        messageId: MessageId.make("defer:msg-slash"),
+        text: "/review",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const projSlash = yield* projections.getThreadProjection(threadId);
+      const turnSlash = yield* runAndComplete(projSlash.runs.at(-1)!.id);
+      assert.strictEqual(turnSlash.text, "/review");
+      assert.strictEqual(turnSlash.text.indexOf("/"), 0);
+      assert.notInclude(turnSlash.text, "HANDOFF-CHECK");
+      const afterSlash = yield* projections.getThreadProjection(threadId);
+      assert.strictEqual(
+        afterSlash.contextHandoffs.find((h) => h.id === "handoff:defer-inline")?.delivery,
+        undefined,
+      );
+
+      // Next ordinary short turn MUST pick up and deliver the budget-deferred inline handoff ONCE.
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make("defer:turn2"),

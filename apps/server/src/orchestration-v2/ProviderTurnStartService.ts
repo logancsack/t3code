@@ -574,13 +574,16 @@ export const layer: Layer.Layer<
                   )) ||
                   (source.status === "completed" &&
                     handoff.delivery === undefined &&
-                    // Compaction, /goal, and managed input-budget deferrals carry ready history to the next turn.
+                    // Compaction, /goal, native slash commands, and managed input-budget deferrals carry ready history to the next turn.
                     (turnInstructions?.enabled === true ||
                       projection.messages.some(
                         (message) =>
                           message.id === source.userMessageId &&
                           (isCompactionCommandMessage(message) ||
-                            parseGoalCommand(message) !== null),
+                            parseGoalCommand(message) !== null ||
+                            (message.attachments.length === 0 &&
+                              parseGoalCommand(message) === null &&
+                              /^\/[^\s/]+(?:\s|$)/.test(message.text.trimStart()))),
                       )))),
             )));
       const isSideChatHandoff = (handoff: OrchestrationV2ContextHandoff) =>
@@ -735,15 +738,25 @@ export const layer: Layer.Layer<
         turnInstructions?.snapshotLength === undefined ||
         isCompactionCommandMessage(providerMessage) ||
         parseGoalCommand(providerMessage) !== null ||
-        /^\/[^\s/]+(?:\s|$)/.test(providerMessage.text)
+        /^\/[^\s/]+(?:\s|$)/.test(providerMessage.text.trimStart())
           ? 0
           : yield* turnInstructions.snapshotLength(run.id);
+      const projectedPromptLengthForSnapshot =
+        committedSnapshotLenForValidation === 0
+          ? expandedPromptLength
+          : withMessageSenderNote(
+              providerMessage,
+              projectComposerContextForProvider({
+                text: expandedProviderText,
+                records: providerMessage.context?.records ?? [],
+              }),
+            ).length;
       const requiredWithSnapshot =
         committedSnapshotLenForValidation === 0
           ? expandedPromptLength
-          : expandedPromptLength === 0
+          : projectedPromptLengthForSnapshot === 0
             ? committedSnapshotLenForValidation
-            : expandedPromptLength + 2 + committedSnapshotLenForValidation;
+            : projectedPromptLengthForSnapshot + 2 + committedSnapshotLenForValidation;
       if (
         expandedPromptLength > PROVIDER_SEND_TURN_MAX_INPUT_CHARS ||
         requiredWithSnapshot > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
@@ -1066,12 +1079,20 @@ export const layer: Layer.Layer<
           records: providerMessage.context?.records ?? [],
         }),
       );
-      // Native goal commands go verbatim; handoff history waits a turn.
+      // Native goal and slash commands go verbatim at offset 0; inline handoff history waits a turn.
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
         session.providerSession.capabilities.turns.supportsNativeGoals === true;
       const goalCommand = goalDriver && parseGoalCommand(providerMessage) !== null;
+      const isNativeSlashCommandMessage = (candidate: {
+        readonly text: string;
+        readonly attachments: ReadonlyArray<unknown>;
+      }) =>
+        candidate.attachments.length === 0 &&
+        parseGoalCommand(candidate) === null &&
+        /^\/[^\s/]+(?:\s|$)/.test(candidate.text.trimStart());
+      const nativeSlashCommand = isNativeSlashCommandMessage(providerMessage);
       // The provider turn marks cancellation work delivered; restart continuations use their own text or resume natively.
       const noteContinuation = isRestartNoteContinuation(
         run,
@@ -1088,7 +1109,8 @@ export const layer: Layer.Layer<
               .filter(
                 (candidate) =>
                   isCompactionCommandMessage(candidate) ||
-                  (goalDriver && parseGoalCommand(candidate) !== null),
+                  (goalDriver && parseGoalCommand(candidate) !== null) ||
+                  isNativeSlashCommandMessage(candidate),
               )
               .map((candidate) => candidate.id),
           ),
@@ -1640,7 +1662,8 @@ export const layer: Layer.Layer<
             handoffs: [...handoffs, ...resumedRetryHandoff.handoffs],
             providerThread: { ...resumed.success, id: providerThread.id },
             budget: context.budget,
-            deferInline: isCompactionCommandMessage(providerMessage) || goalCommand,
+            deferInline:
+              isCompactionCommandMessage(providerMessage) || goalCommand || nativeSlashCommand,
             alreadyDeliveredItemIds: context.deliveredItemIds,
             persist: () => Effect.void,
           }).pipe(
@@ -2043,7 +2066,7 @@ export const layer: Layer.Layer<
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const delivery = yield* deliverContextHandoffs({
             handoffs: [...effectiveHandoffs, ...retryHandoff.handoffs],
-            deferInline: compact || goalCommand,
+            deferInline: compact || goalCommand || nativeSlashCommand,
             providerThread: runningProviderThread,
             budget,
             alreadyDeliveredItemIds: deliveredItemIds,
@@ -2065,16 +2088,17 @@ export const layer: Layer.Layer<
           let deliveryAccepted = delivery.delivered;
           let deliveryUnsent = delivery.unsent;
           let effectiveSideChatContext =
-            sideChatHandoff === undefined || compact || goalCommand
+            sideChatHandoff === undefined || compact || goalCommand || nativeSlashCommand
               ? ""
               : sideChatHandoff.summaryText;
-          let effectiveRestartNote = restartNote;
+          let effectiveRestartNote =
+            compact || goalCommand || nativeSlashCommand ? "" : restartNote;
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
           const startInput = noteContinuation ? promptedInput : turnInput;
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
           const missedAttachments =
-            compact || goalCommand
+            compact || goalCommand || nativeSlashCommand
               ? []
               : retryHandoff.attachments.filter(
                   (missed) =>
@@ -2087,8 +2111,9 @@ export const layer: Layer.Layer<
             turnInstructions?.snapshotLength === undefined ||
             compact ||
             goalCommand ||
+            nativeSlashCommand ||
             turnInput.resume ||
-            /^\/[^\s/]+(?:\s|$)/.test(providerMessage.text)
+            /^\/[^\s/]+(?:\s|$)/.test(providerMessage.text.trimStart())
               ? 0
               : yield* turnInstructions.snapshotLength(run.id);
           const fitsWithInlineContext = (
@@ -2102,9 +2127,10 @@ export const layer: Layer.Layer<
             const candidatePrompted = candidateContext !== "" || missedAttachments.length > 0;
             const candidateReq =
               turnInput.resume && candidatePrompted && userText === "" ? RESUME_PROMPT : userText;
-            const candidatePrefixed = goalCommand
-              ? userText
-              : withInlineContext(candidateContext, candidateReq);
+            const candidatePrefixed =
+              goalCommand || nativeSlashCommand
+                ? userText
+                : withInlineContext(candidateContext, candidateReq);
             const reservedTail =
               committedSnapshotLen === 0
                 ? 0
@@ -2115,6 +2141,7 @@ export const layer: Layer.Layer<
           };
           if (
             !goalCommand &&
+            !nativeSlashCommand &&
             !fitsWithInlineContext(
               effectiveDeliveryContext,
               effectiveSideChatContext,
@@ -2162,11 +2189,16 @@ export const layer: Layer.Layer<
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           const requestText =
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
-          const prefixed = goalCommand ? userText : withInlineContext(context, requestText);
+          const prefixed =
+            goalCommand || nativeSlashCommand ? userText : withInlineContext(context, requestText);
           // Aldo's per-turn context follows the final pre-instruction prompt (including sender note
           // and inline handoff context) so total provider input never exceeds the provider cap.
           const managedInstructions =
-            turnInstructions === undefined || compact || goalCommand || turnInput.resume
+            turnInstructions === undefined ||
+            compact ||
+            goalCommand ||
+            nativeSlashCommand ||
+            turnInput.resume
               ? ""
               : yield* turnInstructions.supply({
                   runId: run.id,
