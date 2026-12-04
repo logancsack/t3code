@@ -133,8 +133,10 @@ export class TurnInstructions extends Context.Service<
       readonly runId?: RunId;
       readonly text?: string;
     }) => Effect.Effect<void, SqlError.SqlError>;
-    /** Deletes the per-run rotation snapshot after provider acceptance so rows do not accumulate. */
+    /** Deletes the per-run rotation snapshot once the run settles to a terminal state. */
     readonly clearRunSnapshot?: (runId: RunId) => Effect.Effect<void>;
+    /** Returns the byte/char length of a committed per-run rotation snapshot, or 0 if none exists. */
+    readonly snapshotLength?: (runId: RunId) => Effect.Effect<number>;
     /** Consumes a one-shot freshContext rotation revision from the per-thread instructions file. */
     readonly consumeFreshContext: (input: {
       readonly threadId: ThreadId;
@@ -151,6 +153,7 @@ const none: TurnInstructions["Service"] = {
   pendingFreshContext: Fn.constant(Effect.succeed(null)),
   markFreshContextConsumed: Fn.constant(Effect.void),
   clearRunSnapshot: Fn.constant(Effect.void),
+  snapshotLength: Fn.constant(Effect.succeed(0)),
   consumeFreshContext: Fn.constant(Effect.succeed(false)),
 };
 
@@ -316,6 +319,16 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => undefined),
   );
 
+  const snapshotLength = Effect.fn("TurnInstructions.snapshotLength")(
+    function* (runId: RunId) {
+      const rows = yield* sql<{ readonly text: string }>`
+        SELECT text FROM aldo_run_rotation_instructions WHERE run_id = ${runId}
+      `;
+      return rows[0]?.text.length ?? 0;
+    },
+    Effect.orElseSucceed(() => 0),
+  );
+
   const consumeFreshContext = Effect.fn("TurnInstructions.consumeFreshContext")(
     function* (input: {
       readonly threadId: ThreadId;
@@ -355,6 +368,7 @@ export const make = Effect.gen(function* () {
     pendingFreshContext,
     markFreshContextConsumed,
     clearRunSnapshot,
+    snapshotLength,
     consumeFreshContext,
   });
 });

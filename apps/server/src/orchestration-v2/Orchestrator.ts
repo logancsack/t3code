@@ -6237,13 +6237,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     >,
     message: Pick<OrchestrationV2ConversationMessage, "text" | "attachments" | "context">,
   ) {
-    if (
-      expandAssistantCitationsForProvider(message.text).length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
-    ) {
+    const expandedSteeringText = expandAssistantCitationsForProvider(message.text);
+    const effectiveSteeringTextLength = withMessageSenderNote(
+      command.type === "message.dispatch"
+        ? command
+        : { createdBy: "user" as const, creationSource: "web" as const },
+      expandedSteeringText,
+    ).length;
+    if (effectiveSteeringTextLength > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
       return yield* new OrchestratorCommandRejectedError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after expanding quotes. Shorten it and try again.`,
+        cause:
+          expandedSteeringText.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+            ? `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after expanding quotes. Shorten it and try again.`
+            : `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after adding sender context. Shorten it and try again.`,
       });
     }
     if (isNativeMaintenanceCommand(message)) {

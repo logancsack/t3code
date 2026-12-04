@@ -666,6 +666,8 @@ export interface RunExecutionServiceV2StartRootRunInput {
     threadId: ThreadId,
     nodeIds: ReadonlyArray<NodeId>,
   ) => Effect.Effect<UnsettledWork, ProjectionStoreV2Error>;
+  /** Invoked once the root run commits a terminal transition (never on a superseded restart attempt). */
+  readonly onRunSettled?: () => Effect.Effect<void>;
   readonly message: ProviderAdapter.ProviderAdapterV2TurnMessage;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
@@ -740,6 +742,7 @@ export const layer: Layer.Layer<
         readonly completedAt?: DateTime.Utc;
         readonly failureItemPersisted: boolean;
         readonly refreshAfterTurn: Effect.Effect<void>;
+        readonly onRunSettled?: () => Effect.Effect<void>;
         readonly writeIfRunCurrent?: {
           readonly activeAttemptId: RunAttemptId;
           readonly expectedStatus: OrchestrationV2Run["status"];
@@ -1042,6 +1045,9 @@ export const layer: Layer.Layer<
           completedAt,
           childrenRunning: hasOpenSubagentProjection && cascadedSubagentEvents.length === 0,
         });
+        if (input.onRunSettled !== undefined) {
+          yield* input.onRunSettled().pipe(Effect.ignoreCause);
+        }
         yield* input.refreshAfterTurn;
         return true;
       },
@@ -1156,6 +1162,7 @@ export const layer: Layer.Layer<
                 ),
                 failureItemPersisted: false,
                 refreshAfterTurn,
+                ...(input.onRunSettled === undefined ? {} : { onRunSettled: input.onRunSettled }),
                 writeIfRunCurrent: {
                   activeAttemptId: input.attemptId,
                   expectedStatus: "running",
@@ -1307,6 +1314,7 @@ export const layer: Layer.Layer<
               terminal: settledTerminal,
               failureItemPersisted: settledTerminal.status === "failed",
               refreshAfterTurn,
+              ...(input.onRunSettled === undefined ? {} : { onRunSettled: input.onRunSettled }),
             }).pipe(
               Effect.mapError(
                 (cause) => new RunExecutionIngestError({ runId: input.run.id, cause }),
@@ -2154,6 +2162,9 @@ export const layer: Layer.Layer<
                     ),
                     failureItemPersisted: false,
                     refreshAfterTurn,
+                    ...(input.onRunSettled === undefined
+                      ? {}
+                      : { onRunSettled: input.onRunSettled }),
                   }).pipe(
                     // Storage failures can be defects; retry both failure channels.
                     Effect.catchCause((writeCause) =>
@@ -2318,6 +2329,9 @@ export const layer: Layer.Layer<
                           ),
                           failureItemPersisted: false,
                           refreshAfterTurn,
+                          ...(input.onRunSettled === undefined
+                            ? {}
+                            : { onRunSettled: input.onRunSettled }),
                         }),
                       ),
                     ),

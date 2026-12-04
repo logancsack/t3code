@@ -5,10 +5,19 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  ContextHandoffId,
+  EventId,
   MessageId,
+  type ModelSelection,
+  type OrchestrationV2ProviderCapabilities,
+  type OrchestrationV2ProviderSession,
+  type OrchestrationV2ProviderThread,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
+  ProviderTurnId,
+  type RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -16,7 +25,9 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -75,6 +86,7 @@ function makeRecordingAdapter(
             lastError: null,
           },
           events: Stream.never,
+          getModelContextWindow: () => 256_000,
           ensureThread: ({ threadId, existingProviderThread }) =>
             Effect.succeed({
               ...existingProviderThread!,
@@ -427,9 +439,10 @@ it.effect(
       const deltaTurn = yield* drainAndAwaitTurn(deltaThread);
       assert.include(deltaTurn.text, "rev=5 delta");
 
-      // 4. Post-commit global contract install on a near-limit prompt (118,700 chars) must NOT
-      //    displace the committed rev 4 rotation snapshot or push provider input over 120,000 chars,
-      //    and provider acceptance must prune the snapshot row (Astra R56 + Opus SF-T3-56b).
+      // 4. Post-commit global contract install AND ready inline handoff on a near-limit prompt
+      //    (118,700 chars) must NOT displace the committed rev 4 rotation snapshot or push provider
+      //    input over 120,000 chars, and the snapshot must remain retained while the run is active
+      //    (Astra R56/R57 + Opus B1-T3-57).
       const nearLimitThread = ThreadId.make("thread:managed-near-limit");
       yield* createThread(nearLimitThread, "create-near-limit");
       const nearLimitFile = NodePath.join(
@@ -456,7 +469,8 @@ it.effect(
       const nearLimitProj = yield* projections.getThreadProjection(nearLimitThread);
       const nearLimitRunId = nearLimitProj.runs.at(-1)!.id;
       assert.strictEqual(Boolean(nearLimitProj.runs.at(-1)?.freshContext), true);
-      // Install global contract AND overwrite thread file with rev 5 delta BEFORE worker drains.
+      // Install global contract, overwrite thread file with rev 5 delta, AND attach a ready inline
+      // handoff BEFORE the effect worker drains.
       NodeFS.writeFileSync(
         NodePath.join(config.stateDir, "turn-instructions.json"),
         JSON.stringify({
@@ -474,15 +488,40 @@ it.effect(
           text: "TASK STATE [rev=5 delta] Unchanged constraints omitted.",
         }),
       );
+      const handoffStamp = yield* DateTime.now;
+      const nearLimitProviderThreadId = nearLimitProj.runs.at(-1)!.providerThreadId!;
+      yield* projections.apply({
+        id: EventId.make("event:rotation-inline-handoff"),
+        type: "context-handoff.updated",
+        threadId: nearLimitThread,
+        occurredAt: handoffStamp,
+        payload: {
+          id: ContextHandoffId.make("handoff:rotation-inline"),
+          transferId: null,
+          threadId: nearLimitThread,
+          targetRunId: nearLimitRunId,
+          fromProviderThreadIds: [],
+          toProviderThreadId: nearLimitProviderThreadId,
+          coveredRunOrdinals: { from: 1, to: 1 },
+          strategy: "full_thread_summary",
+          status: "ready",
+          summaryMessageId: null,
+          summaryText: `HANDOFF-CHECK ${"h".repeat(800)}`,
+          createdByProviderInstanceId: instanceId,
+          createdAt: handoffStamp,
+          updatedAt: handoffStamp,
+        },
+      });
       const nearLimitTurn = yield* drainAndAwaitTurn(nearLimitThread);
       assert.strictEqual(nearLimitTurn.runId, nearLimitRunId);
       assert.include(nearLimitTurn.text, "Keep the original workbook intact.");
+      assert.notInclude(nearLimitTurn.text, "HANDOFF-CHECK");
       assert.isAtMost(nearLimitTurn.text.length, 120_000);
       const sql = yield* SqlClient.SqlClient;
-      const leftoverSnap = yield* sql<{ readonly count: number }>`
+      const retainedSnap = yield* sql<{ readonly count: number }>`
         SELECT COUNT(*) AS count FROM aldo_run_rotation_instructions WHERE run_id = ${nearLimitRunId}
       `;
-      assert.strictEqual(leftoverSnap[0]?.count, 0);
+      assert.strictEqual(retainedSnap[0]?.count, 1);
 
       // 5. Agent-sent near-limit turn with sender prefix (119,400 chars + sender note + 582-char
       //    rotation > 120,000) must include the sender prefix in budget calculation at both dispatch
@@ -517,6 +556,377 @@ it.effect(
       const agentTurn = yield* drainAndAwaitTurn(agentThread);
       assert.isAtMost(agentTurn.text.length, 120_000);
       assert.include(agentTurn.text, "TASK STATE omitted");
+
+      // 6. Agent-sent message whose sender note alone pushes the prompt over 120,000 chars
+      //    (119,980 + 90-char sender note = 120,070) must fail cleanly before calling the provider
+      //    and must never forward an oversized input to the adapter (Astra R57).
+      const overCapThread = ThreadId.make("thread:managed-agent-overcap");
+      yield* createThread(overCapThread, "create-agent-overcap");
+      NodeFS.writeFileSync(
+        NodePath.join(directory, TurnInstructions.threadInstructionFileName(overCapThread)),
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 4,
+          freshContext: { rev: 4 },
+          text: nearLimitRotText,
+        }),
+      );
+      const turnsBeforeOverCap = recordedTurns.length;
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("dispatch-agent-overcap-1"),
+        threadId: overCapThread,
+        messageId: MessageId.make("msg-agent-overcap-1"),
+        text: "a".repeat(119_980),
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: ThreadId.make("thread:sender-agent"),
+      });
+      yield* worker.drain();
+      const overCapProj = yield* projections.getThreadProjection(overCapThread);
+      assert.strictEqual(recordedTurns.length, turnsBeforeOverCap);
+      assert.strictEqual(Boolean(overCapProj.runs.at(-1)?.freshContext), false);
+      assert.strictEqual(overCapProj.runs.at(-1)?.status, "failed");
     }).pipe(Effect.provide(makeTestLayer("rotation-delivery", recordedTurns, waiters)));
+  },
+);
+
+it.live(
+  "retains a committed rotation snapshot across mid-turn restart onto a separate-home provider and clears it once the run completes",
+  () => {
+    const driver = ProviderDriverKind.make("codex");
+    const firstId = ProviderInstanceId.make("codex-restart-first");
+    const targetId = ProviderInstanceId.make("codex-restart-target");
+    const RUNNING_MODEL = "running-model";
+    const capabilities: OrchestrationV2ProviderCapabilities = {
+      ...CodexProviderCapabilitiesV2,
+      sessions: {
+        ...CodexProviderCapabilitiesV2.sessions,
+        supportsMultipleProviderThreadsPerSession: false,
+        supportsModelSwitchInSession: false,
+      },
+    };
+    const started: Array<{
+      readonly instanceId: string;
+      readonly runId: string;
+      readonly attemptId: string;
+      readonly text: string;
+    }> = [];
+    const activeRef: {
+      current: {
+        readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
+        readonly providerTurnId: ProviderTurnId;
+        readonly events: Queue.Queue<ProviderAdapter.ProviderAdapterV2Event>;
+      } | null;
+    } = { current: null };
+
+    const makeRestartAdapter = (
+      adapterInstanceId: ProviderInstanceId,
+    ): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+      instanceId: adapterInstanceId,
+      driver,
+      getCapabilities: () => Effect.succeed(capabilities),
+      planSelectionTransition: ({ current, target }) =>
+        Effect.succeed(
+          current.model === target.model
+            ? ({ type: "apply_on_next_turn" } as const)
+            : ({ type: "restart_session" } as const),
+        ),
+      openSession: (sessionInput) =>
+        Effect.gen(function* () {
+          const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+          const now = yield* DateTime.now;
+          const providerSession: OrchestrationV2ProviderSession = {
+            id: sessionInput.providerSessionId,
+            driver,
+            providerInstanceId: adapterInstanceId,
+            status: "ready",
+            cwd: sessionInput.runtimePolicy.cwd ?? "/fallback",
+            model: sessionInput.modelSelection.model,
+            capabilities,
+            createdAt: now,
+            updatedAt: now,
+            lastError: null,
+          };
+          const publishTerminal = (
+            active: {
+              readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
+              readonly providerTurnId: ProviderTurnId;
+            },
+            status: "completed" | "interrupted",
+          ) =>
+            Effect.gen(function* () {
+              const occurredAt = yield* DateTime.now;
+              yield* Queue.offer(events, {
+                type: "provider_turn.updated",
+                driver,
+                providerTurn: {
+                  id: active.providerTurnId,
+                  providerThreadId: active.input.providerThread.id,
+                  nodeId: active.input.rootNodeId,
+                  runAttemptId: active.input.attemptId,
+                  nativeTurnRef: {
+                    driver,
+                    nativeId: `native:${active.providerTurnId}`,
+                    strength: "strong",
+                  },
+                  ordinal: active.input.providerTurnOrdinal,
+                  status,
+                  startedAt: occurredAt,
+                  completedAt: occurredAt,
+                },
+              });
+              yield* Queue.offer(events, {
+                type: "turn.terminal",
+                driver,
+                providerThreadId: active.input.providerThread.id,
+                providerTurnId: active.providerTurnId,
+                runOrdinal: active.input.runOrdinal,
+                status,
+                failure: null,
+                threadDisposition: "reusable",
+              });
+            });
+          return {
+            instanceId: adapterInstanceId,
+            driver,
+            providerSessionId: sessionInput.providerSessionId,
+            providerSession,
+            events: Stream.fromQueue(events),
+            ensureThread: (threadInput) =>
+              Effect.gen(function* () {
+                const createdAt = yield* DateTime.now;
+                return {
+                  id: ProviderThreadId.make(
+                    `provider-thread:${adapterInstanceId}:${threadInput.threadId}`,
+                  ),
+                  driver,
+                  providerInstanceId: adapterInstanceId,
+                  providerSessionId: sessionInput.providerSessionId,
+                  appThreadId: threadInput.threadId,
+                  ownerNodeId: null,
+                  nativeThreadRef: {
+                    driver,
+                    nativeId: `native-thread:${adapterInstanceId}:${threadInput.threadId}`,
+                    strength: "strong",
+                  },
+                  nativeConversationHeadRef: null,
+                  status: "idle",
+                  firstRunOrdinal: null,
+                  lastRunOrdinal: null,
+                  handoffIds: [],
+                  forkedFrom: null,
+                  createdAt,
+                  updatedAt: createdAt,
+                } satisfies OrchestrationV2ProviderThread;
+              }),
+            resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+            startTurn: (input) =>
+              Effect.gen(function* () {
+                started.push({
+                  instanceId: adapterInstanceId,
+                  runId: input.runId,
+                  attemptId: input.attemptId,
+                  text: input.message.text,
+                });
+                const active = {
+                  input,
+                  providerTurnId: ProviderTurnId.make(`provider-turn:${input.attemptId}`),
+                };
+                if (input.modelSelection.model === RUNNING_MODEL) {
+                  const occurredAt = yield* DateTime.now;
+                  activeRef.current = { ...active, events };
+                  yield* Queue.offer(events, {
+                    type: "provider_turn.updated",
+                    driver,
+                    providerTurn: {
+                      id: active.providerTurnId,
+                      providerThreadId: input.providerThread.id,
+                      nodeId: input.rootNodeId,
+                      runAttemptId: input.attemptId,
+                      nativeTurnRef: {
+                        driver,
+                        nativeId: `native:${active.providerTurnId}`,
+                        strength: "strong",
+                      },
+                      ordinal: input.providerTurnOrdinal,
+                      status: "running",
+                      startedAt: occurredAt,
+                      completedAt: null,
+                    },
+                  });
+                  return;
+                }
+                yield* publishTerminal(active, "completed");
+              }),
+            steerTurn: () => Effect.void,
+            interruptTurn: () =>
+              Effect.gen(function* () {
+                const active = activeRef.current;
+                if (active !== null) {
+                  const updatedAt = yield* DateTime.now;
+                  yield* Queue.offer(active.events, {
+                    type: "provider_thread.updated",
+                    driver,
+                    providerThread: { ...active.input.providerThread, status: "idle", updatedAt },
+                  });
+                  yield* publishTerminal(active, "interrupted");
+                  activeRef.current = null;
+                }
+              }),
+            respondToRuntimeRequest: () => Effect.void,
+            readThreadSnapshot: () => Effect.die("unused"),
+            rollbackThread: () => Effect.die("unused"),
+            forkThread: () => Effect.die("unused"),
+          };
+        }),
+    });
+
+    const adapters = [makeRestartAdapter(firstId), makeRestartAdapter(targetId)];
+    const registry = Layer.succeed(ProviderAdapterRegistry.ProviderAdapterRegistryV2, {
+      get: (id: ProviderInstanceId) => Effect.succeed(adapters.find((a) => a.instanceId === id)!),
+      list: () => Effect.succeed([firstId, targetId]),
+      getMetadata: (id: ProviderInstanceId) =>
+        Effect.succeed({
+          driver,
+          continuationKey: `codex:home:/${id}`,
+          enabled: true,
+          capabilities,
+        }),
+    } as never);
+    const layerDatabase = SqlitePersistence.layerMemory;
+    const configLayer = Layer.effect(
+      ServerConfig.ServerConfig,
+      ProviderReplayHarness.makeReplayServerConfig("rotation-restart-separate-home").pipe(
+        Effect.map((config) => ({ ...config, managedDevPc: true })),
+        Effect.orDie,
+      ),
+    ).pipe(Layer.provide(NodeServices.layer));
+    const instructionLayer = TurnInstructions.layer.pipe(
+      Layer.provide(Layer.mergeAll(configLayer, NodeServices.layer, layerDatabase)),
+    );
+    const testLayer = Layer.mergeAll(
+      layerDatabase,
+      configLayer,
+      instructionLayer,
+      ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+      EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+      ProviderReplayHarness.layerWithRegistry(
+        { name: "rotation-restart-separate-home" },
+        registry,
+        { databaseLayer: layerDatabase, runEffectWorker: false },
+      ).pipe(Layer.provide(instructionLayer)),
+    );
+
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const config = yield* ServerConfig.ServerConfig;
+      const sql = yield* SqlClient.SqlClient;
+      const directory = NodePath.join(config.stateDir, "turn-instructions");
+      NodeFS.mkdirSync(directory, { recursive: true });
+
+      const threadId = ThreadId.make("thread:rotation-restart-own-home");
+      const firstSel: ModelSelection = { instanceId: firstId, model: RUNNING_MODEL };
+      const targetSel: ModelSelection = { instanceId: targetId, model: "complete" };
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("restart:create"),
+        threadId,
+        projectId: ProjectId.make("project:restart"),
+        title: "Rotation restart",
+        modelSelection: firstSel,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: config.baseDir,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const threadFile = NodePath.join(
+        directory,
+        TurnInstructions.threadInstructionFileName(threadId),
+      );
+      NodeFS.writeFileSync(
+        threadFile,
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 4,
+          freshContext: { rev: 4 },
+          text: `TASK STATE [rev=4] Keep the original workbook intact. ${"W".repeat(200)}`,
+        }),
+      );
+
+      const dispatchAndAwait = (step: string, sel: ModelSelection, targetRunId?: RunId) =>
+        Effect.gen(function* () {
+          const done = yield* orchestrator.streamDomainEvents.pipe(
+            Stream.filter((event) =>
+              step === "first"
+                ? event.type === "provider-turn.updated" && event.payload.status === "running"
+                : event.type === "run.updated" &&
+                  (event.payload.status === "waiting" || event.payload.status === "completed"),
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped,
+          );
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`restart:${step}`),
+            threadId,
+            messageId: MessageId.make(`restart:${step}`),
+            text: step,
+            attachments: [],
+            modelSelection: sel,
+            dispatchMode:
+              targetRunId === undefined
+                ? { type: "start_immediately" }
+                : { type: "restart_active", targetRunId },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* worker.drain();
+          yield* Fiber.join(done);
+          yield* worker.drain();
+          return yield* orchestrator.getThreadProjection(threadId);
+        });
+
+      const firstProj = yield* dispatchAndAwait("first", firstSel);
+      const runId = firstProj.runs[0]!.id;
+      assert.strictEqual(Boolean(firstProj.runs[0]?.freshContext), true);
+      const snapWhileRunning = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM aldo_run_rotation_instructions WHERE run_id = ${runId}
+      `;
+      assert.strictEqual(snapWhileRunning[0]?.count, 1);
+
+      // Overwrite the thread file with a rev 5 delta while the run is still active, then restart
+      // the SAME run onto a separate-home provider instance.
+      NodeFS.writeFileSync(
+        threadFile,
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 5,
+          text: "TASK STATE [rev=5 delta] Unchanged constraints omitted.",
+        }),
+      );
+      const finalProj = yield* dispatchAndAwait("second", targetSel, runId);
+      assert.strictEqual(finalProj.runs.length, 1);
+      assert.strictEqual(finalProj.runs[0]?.status, "completed");
+      assert.strictEqual(started.length, 2);
+      assert.include(started[0]!.text, "Keep the original workbook intact.");
+      assert.include(started[1]!.text, "Keep the original workbook intact.");
+      assert.notInclude(started[1]!.text, "rev=5 delta");
+
+      // Once the run reaches a terminal state, its per-run rotation snapshot is cleaned up.
+      const snapAfterCompleted = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM aldo_run_rotation_instructions WHERE run_id = ${runId}
+      `;
+      assert.strictEqual(snapAfterCompleted[0]?.count, 0);
+    }).pipe(Effect.provide(testLayer));
   },
 );
