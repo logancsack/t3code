@@ -218,6 +218,7 @@ it.effect("keeps its own ledger, so building it twice changes nothing", () =>
     );
     assert.deepStrictEqual(tables, [
       "aldo_consumed_fresh_context",
+      "aldo_run_rotation_instructions",
       "aldo_schema_migrations",
       "aldo_turn_instructions",
     ]);
@@ -285,5 +286,68 @@ it.effect(
       assert.include(result.suppliedOversized, "TASK STATE omitted");
       assert.include(result.suppliedOversized, "aldo state");
       assert.strictEqual(result.freshNormal, true);
+    }),
+);
+
+it.effect(
+  "delivers the committed full rotation snapshot even if a delta overwrites the file before supply",
+  () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:rotation-snapshot");
+      const rotationRun = RunId.make("run-rotation-rev4");
+      const followRun = RunId.make("run-delta-rev5");
+      const { result } = yield* withService(true, (service, stateDir) =>
+        Effect.gen(function* () {
+          const dir = NodePath.join(stateDir, "turn-instructions");
+          NodeFS.mkdirSync(dir, { recursive: true });
+          const file = NodePath.join(dir, TurnInstructions.threadInstructionFileName(threadId));
+          NodeFS.writeFileSync(
+            file,
+            JSON.stringify({
+              contract: "aldo-task-state",
+              version: 1,
+              rev: 4,
+              text: "TASK STATE [rev=4] Keep the original workbook intact.",
+              freshContext: { rev: 4 },
+            }),
+          );
+          const pending = yield* service.pendingFreshContext({
+            threadId,
+            userText: "Continue",
+          });
+          assert.isNotNull(pending);
+          yield* service.markFreshContextConsumed({
+            threadId,
+            rev: pending!.rev,
+            runId: rotationRun,
+            text: pending!.text,
+          });
+          // Simulate a subsequent delta packet overwriting the shared file before provider turn start.
+          NodeFS.writeFileSync(
+            file,
+            JSON.stringify({
+              contract: "aldo-task-state",
+              version: 1,
+              rev: 5,
+              text: "TASK STATE [rev=5 delta] Step 2 updated.",
+            }),
+          );
+          const rotationSupplied = yield* service.supply({
+            runId: rotationRun,
+            threadId,
+            userText: "Continue",
+          });
+          const followSupplied = yield* service.supply({
+            runId: followRun,
+            threadId,
+            userText: "Next step",
+          });
+          return { rotationSupplied, followSupplied };
+        }),
+      );
+      assert.include(result.rotationSupplied, "Keep the original workbook intact.");
+      assert.notInclude(result.rotationSupplied, "rev=5 delta");
+      assert.include(result.followSupplied, "rev=5 delta");
+      assert.notInclude(result.followSupplied, "Keep the original workbook intact.");
     }),
 );

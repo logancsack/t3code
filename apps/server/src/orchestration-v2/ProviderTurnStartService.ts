@@ -2066,7 +2066,11 @@ export const layer: Layer.Layer<
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
           const prefixed = goalCommand ? userText : withInlineContext(context, requestText);
           const text =
-            managedInstructions === "" ? prefixed : `${prefixed}\n\n${managedInstructions}`;
+            managedInstructions === ""
+              ? prefixed
+              : prefixed === ""
+                ? managedInstructions
+                : `${prefixed}\n\n${managedInstructions}`;
           const operation =
             turnInput.resume && !prompted && session.resumeTurn !== undefined
               ? session.resumeTurn({ ...resumeInput, messageId: resumeMessage.messageId })
@@ -2142,7 +2146,8 @@ export const layer: Layer.Layer<
         retryHandoff.attachments.length === 0 &&
         sideChatHandoff === undefined &&
         restartNote === "" &&
-        !noteContinuation
+        !noteContinuation &&
+        turnInstructions?.enabled !== true
           ? session
           : makeDeliverySession(session, startWithHandoffs);
       return runExecution.startRootRun({

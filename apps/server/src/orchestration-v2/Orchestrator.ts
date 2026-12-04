@@ -267,6 +267,8 @@ const isOrchestratorProjectionError = Schema.is(OrchestratorProjectionError);
 interface PendingFreshContextConsumption {
   readonly threadId: ThreadId;
   readonly rev: number;
+  readonly runId: RunId;
+  readonly text: string;
 }
 const PendingFreshContextConsumptions = Context.Reference<
   Array<PendingFreshContextConsumption> | undefined
@@ -8142,7 +8144,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       };
       if (pendingManagedFresh !== null) {
         const consumptions = yield* PendingFreshContextConsumptions;
-        consumptions?.push({ threadId: command.threadId, rev: pendingManagedFresh.rev });
+        consumptions?.push({
+          threadId: command.threadId,
+          rev: pendingManagedFresh.rev,
+          runId,
+          text: pendingManagedFresh.text,
+        });
       }
       const emitEvent = emit(events, command);
       if (targetProviderThread === undefined) {
@@ -8570,7 +8577,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       };
       if (pendingManagedFresh !== null) {
         const consumptions = yield* PendingFreshContextConsumptions;
-        consumptions?.push({ threadId: command.threadId, rev: pendingManagedFresh.rev });
+        consumptions?.push({
+          threadId: command.threadId,
+          rev: pendingManagedFresh.rev,
+          runId,
+          text: pendingManagedFresh.text,
+        });
       }
       const turnItem: OrchestrationV2TurnItem = {
         createdBy: command.createdBy,

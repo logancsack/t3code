@@ -12,16 +12,20 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as TurnInstructions from "../managedDevPc/TurnInstructions.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -29,43 +33,137 @@ import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
-const adapter = {
-  instanceId,
-  driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
-  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
-  openSession: () => Effect.die("No provider process needed for rotation commit test"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
 
-const layerDatabase = SqlitePersistence.layerMemory;
-const configLayer = Layer.effect(
-  ServerConfig.ServerConfig,
-  ProviderReplayHarness.makeReplayServerConfig("rotation-commit").pipe(
-    Effect.map((config) => ({ ...config, managedDevPc: true })),
-    Effect.orDie,
-  ),
-).pipe(Layer.provide(NodeServices.layer));
+function makeRecordingAdapter(
+  recordedTurns: Array<{
+    readonly threadId: ThreadId;
+    readonly runId: string;
+    readonly text: string;
+  }>,
+  waiters: Map<
+    string,
+    Deferred.Deferred<{
+      readonly threadId: ThreadId;
+      readonly runId: string;
+      readonly text: string;
+    }>
+  >,
+): ProviderAdapter.ProviderAdapterV2["Service"] {
+  const driver = ProviderDriverKind.make("codex");
+  return {
+    instanceId,
+    driver,
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+    openSession: (input) =>
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        return {
+          instanceId,
+          driver,
+          providerSessionId: input.providerSessionId,
+          providerSession: {
+            id: input.providerSessionId,
+            driver,
+            providerInstanceId: instanceId,
+            status: "ready" as const,
+            cwd: "/tmp/rotation-delivery",
+            model: modelSelection.model,
+            capabilities: CodexProviderCapabilitiesV2,
+            createdAt: now,
+            updatedAt: now,
+            lastError: null,
+          },
+          events: Stream.never,
+          ensureThread: ({ threadId, existingProviderThread }) =>
+            Effect.succeed({
+              ...existingProviderThread!,
+              appThreadId: threadId,
+              nativeThreadRef: {
+                driver,
+                nativeId: `native-${threadId}-${existingProviderThread?.id ?? "new"}`,
+                strength: "strong" as const,
+              },
+              status: "idle" as const,
+              updatedAt: now,
+            }),
+          resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+          startTurn: (turn) =>
+            Effect.gen(function* () {
+              const entry = {
+                threadId: turn.threadId,
+                runId: turn.runId,
+                text: turn.message.text,
+              };
+              recordedTurns.push(entry);
+              const waiter = waiters.get(turn.threadId);
+              if (waiter !== undefined) {
+                yield* Deferred.succeed(waiter, entry);
+              }
+            }),
+          steerTurn: () => Effect.void,
+          interruptTurn: () => Effect.void,
+          respondToRuntimeRequest: () => Effect.void,
+          readThreadSnapshot: () => Effect.die("unused"),
+          rollbackThread: () => Effect.die("unused"),
+          forkThread: () => Effect.die("unused"),
+        } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime;
+      }),
+  };
+}
 
-const instructionLayer = TurnInstructions.layer.pipe(
-  Layer.provide(Layer.mergeAll(configLayer, NodeServices.layer, layerDatabase)),
-);
+function makeTestLayer(
+  name: string,
+  recordedTurns: Array<{
+    readonly threadId: ThreadId;
+    readonly runId: string;
+    readonly text: string;
+  }>,
+  waiters: Map<
+    string,
+    Deferred.Deferred<{
+      readonly threadId: ThreadId;
+      readonly runId: string;
+      readonly text: string;
+    }>
+  >,
+) {
+  const layerDatabase = SqlitePersistence.layerMemory;
+  const configLayer = Layer.effect(
+    ServerConfig.ServerConfig,
+    ProviderReplayHarness.makeReplayServerConfig(name).pipe(
+      Effect.map((config) => ({ ...config, managedDevPc: true })),
+      Effect.orDie,
+    ),
+  ).pipe(Layer.provide(NodeServices.layer));
 
-const layerTest = Layer.mergeAll(
-  layerDatabase,
-  configLayer,
-  ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
-  EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
-  ProviderReplayHarness.layerWithRegistry(
-    { name: "rotation-commit" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
-    { databaseLayer: layerDatabase, runEffectWorker: false },
-  ).pipe(Layer.provide(instructionLayer)),
-);
+  const instructionLayer = TurnInstructions.layer.pipe(
+    Layer.provide(Layer.mergeAll(configLayer, NodeServices.layer, layerDatabase)),
+  );
+
+  return Layer.mergeAll(
+    layerDatabase,
+    configLayer,
+    instructionLayer,
+    ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+    EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+    ProviderReplayHarness.layerWithRegistry(
+      { name },
+      ProviderAdapterRegistry.layerFromAdapters([makeRecordingAdapter(recordedTurns, waiters)]),
+      { databaseLayer: layerDatabase, runEffectWorker: false },
+    ).pipe(Layer.provide(instructionLayer)),
+  );
+}
 
 it.effect(
   "preserves pending freshContext rotation across failed command commits and consumes once on commit",
-  () =>
-    Effect.gen(function* () {
+  () => {
+    const recordedTurns: Array<{
+      readonly threadId: ThreadId;
+      readonly runId: string;
+      readonly text: string;
+    }> = [];
+    return Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const sql = yield* SqlClient.SqlClient;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -73,7 +171,7 @@ it.effect(
       const directory = NodePath.join(config.stateDir, "turn-instructions");
       NodeFS.mkdirSync(directory, { recursive: true });
 
-      for (const fault of ["none", "events_write", "consume_write"] as const) {
+      for (const fault of ["none", "events_write", "consume_write", "snapshot_write"] as const) {
         const threadId = ThreadId.make(`thread:rotation-${fault}`);
         yield* orchestrator.dispatch({
           type: "thread.create",
@@ -118,23 +216,30 @@ it.effect(
           const rejected = yield* Effect.exit(send(`rotate-${fault}`, `msg-${fault}-1`));
           assert.ok(Exit.isFailure(rejected));
           yield* sql`DROP TRIGGER sim_event_fail`;
-          const consumed = yield* sql<{ readonly rev: number }>`
-          SELECT rev FROM aldo_consumed_fresh_context WHERE thread_id = ${threadId}
-        `;
-          const proj = yield* projections.getThreadProjection(threadId);
-          assert.strictEqual(consumed.length, 0);
-          assert.strictEqual(proj.runs.length, 0);
         } else if (fault === "consume_write") {
           yield* sql`CREATE TRIGGER sim_consume_fail BEFORE INSERT ON aldo_consumed_fresh_context
           BEGIN SELECT RAISE(ABORT, 'simulated consume write failure'); END`;
           const rejected = yield* Effect.exit(send(`rotate-${fault}`, `msg-${fault}-1`));
           assert.ok(Exit.isFailure(rejected));
           yield* sql`DROP TRIGGER sim_consume_fail`;
+        } else if (fault === "snapshot_write") {
+          yield* sql`CREATE TRIGGER sim_snapshot_fail BEFORE INSERT ON aldo_run_rotation_instructions
+          BEGIN SELECT RAISE(ABORT, 'simulated snapshot write failure'); END`;
+          const rejected = yield* Effect.exit(send(`rotate-${fault}`, `msg-${fault}-1`));
+          assert.ok(Exit.isFailure(rejected));
+          yield* sql`DROP TRIGGER sim_snapshot_fail`;
+        }
+
+        if (fault !== "none") {
           const consumed = yield* sql<{ readonly rev: number }>`
-          SELECT rev FROM aldo_consumed_fresh_context WHERE thread_id = ${threadId}
-        `;
+            SELECT rev FROM aldo_consumed_fresh_context WHERE thread_id = ${threadId}
+          `;
+          const snapshots = yield* sql<{ readonly run_id: string }>`
+            SELECT run_id FROM aldo_run_rotation_instructions WHERE thread_id = ${threadId}
+          `;
           const proj = yield* projections.getThreadProjection(threadId);
           assert.strictEqual(consumed.length, 0);
+          assert.strictEqual(snapshots.length, 0);
           assert.strictEqual(proj.runs.length, 0);
         }
 
@@ -143,8 +248,8 @@ it.effect(
         assert.strictEqual(afterFirst.runs.length, 1);
         assert.strictEqual(Boolean(afterFirst.runs.at(-1)?.freshContext), true);
         const consumedAfterFirst = yield* sql<{ readonly rev: number }>`
-        SELECT rev FROM aldo_consumed_fresh_context WHERE thread_id = ${threadId}
-      `;
+          SELECT rev FROM aldo_consumed_fresh_context WHERE thread_id = ${threadId}
+        `;
         assert.strictEqual(consumedAfterFirst[0]?.rev, 4);
 
         // A second turn against the same rev-4 file must not rotate again.
@@ -153,5 +258,174 @@ it.effect(
         assert.strictEqual(afterSecond.runs.length, 2);
         assert.strictEqual(Boolean(afterSecond.runs.at(-1)?.freshContext), false);
       }
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(makeTestLayer("rotation-commit", recordedTurns, new Map())));
+  },
+);
+
+it.effect(
+  "delivers managed per-thread packets on normal and rotated turns and preserves the committed rotation packet across later delta writes",
+  () => {
+    const recordedTurns: Array<{
+      readonly threadId: ThreadId;
+      readonly runId: string;
+      readonly text: string;
+    }> = [];
+    const waiters = new Map<
+      string,
+      Deferred.Deferred<{
+        readonly threadId: ThreadId;
+        readonly runId: string;
+        readonly text: string;
+      }>
+    >();
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const config = yield* ServerConfig.ServerConfig;
+      const directory = NodePath.join(config.stateDir, "turn-instructions");
+      NodeFS.mkdirSync(directory, { recursive: true });
+
+      const createThread = (threadId: ThreadId, cmd: string) =>
+        orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(cmd),
+          threadId,
+          projectId: ProjectId.make("p"),
+          title: "Managed delivery",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: config.baseDir,
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+      const send = (threadId: ThreadId, cmd: string, msg: string, text = "Continue") =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(cmd),
+          threadId,
+          messageId: MessageId.make(msg),
+          text,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+      const drainAndAwaitTurn = (threadId: ThreadId) =>
+        Effect.gen(function* () {
+          const waiter = yield* Deferred.make<{
+            readonly threadId: ThreadId;
+            readonly runId: string;
+            readonly text: string;
+          }>();
+          waiters.set(threadId, waiter);
+          const drained = yield* worker.drain();
+          const done = yield* Deferred.poll(waiter);
+          if (done._tag === "None") {
+            const proj = yield* projections.getThreadProjection(threadId);
+            const sql = yield* SqlClient.SqlClient;
+            const outboxRows = yield* sql`SELECT * FROM orchestration_v2_effect_outbox`;
+            throw new Error(
+              `startTurn not called (drained=${drained}) for ${threadId}: outbox=${JSON.stringify(outboxRows)} runs=${JSON.stringify(proj.runs)}`,
+            );
+          }
+          return yield* Deferred.await(waiter);
+        });
+
+      // 1. Normal managed turn (no handoffs, no rotation) must deliver the per-thread packet.
+      const normalThread = ThreadId.make("thread:managed-normal");
+      yield* createThread(normalThread, "create-normal");
+      NodeFS.writeFileSync(
+        NodePath.join(directory, TurnInstructions.threadInstructionFileName(normalThread)),
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 2,
+          text: "TASK STATE [rev=2] Keep the original workbook intact.",
+        }),
+      );
+      yield* send(normalThread, "dispatch-normal-1", "msg-normal-1", "Continue");
+      const normalTurn = yield* drainAndAwaitTurn(normalThread);
+      assert.include(normalTurn.text, "Continue");
+      assert.include(normalTurn.text, "Keep the original workbook intact.");
+
+      // 2. Rotated managed turn with rev 4 file unchanged must deliver the full rev 4 packet.
+      const rotatedThread = ThreadId.make("thread:managed-rotated");
+      yield* createThread(rotatedThread, "create-rotated");
+      NodeFS.writeFileSync(
+        NodePath.join(directory, TurnInstructions.threadInstructionFileName(rotatedThread)),
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 4,
+          freshContext: { rev: 4 },
+          text: "TASK STATE [rev=4 full] Keep the original workbook intact.",
+        }),
+      );
+      yield* send(rotatedThread, "dispatch-rot-1", "msg-rot-1", "Continue");
+      const rotatedProj = yield* projections.getThreadProjection(rotatedThread);
+      assert.strictEqual(Boolean(rotatedProj.runs.at(-1)?.freshContext), true);
+      const rotatedTurn = yield* drainAndAwaitTurn(rotatedThread);
+      assert.include(rotatedTurn.text, "Keep the original workbook intact.");
+
+      // 3. Commit-vs-supply interleaving: rev 5 delta overwrites the shared file after rev 4
+      //    rotation commits, BEFORE the effect worker drains. The fresh-context run must still
+      //    deliver the committed rev 4 full packet (not the rev 5 delta).
+      const raceThread = ThreadId.make("thread:managed-race");
+      yield* createThread(raceThread, "create-race");
+      const raceFile = NodePath.join(
+        directory,
+        TurnInstructions.threadInstructionFileName(raceThread),
+      );
+      NodeFS.writeFileSync(
+        raceFile,
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 4,
+          freshContext: { rev: 4 },
+          text: "TASK STATE [rev=4 full] Keep the original workbook intact.",
+        }),
+      );
+      yield* send(raceThread, "dispatch-race-1", "msg-race-1", "Continue");
+      const raceProjAfterCommit = yield* projections.getThreadProjection(raceThread);
+      const raceRun1Id = raceProjAfterCommit.runs.at(-1)!.id;
+      assert.strictEqual(Boolean(raceProjAfterCommit.runs.at(-1)?.freshContext), true);
+
+      // Overwrite the shared file with rev 5 delta before provider turn start executes.
+      NodeFS.writeFileSync(
+        raceFile,
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 5,
+          text: "TASK STATE [rev=5 delta] Unchanged constraints omitted.",
+        }),
+      );
+      const raceTurn1 = yield* drainAndAwaitTurn(raceThread);
+      assert.strictEqual(raceTurn1.runId, raceRun1Id);
+      assert.include(raceTurn1.text, "Keep the original workbook intact.");
+      assert.notInclude(raceTurn1.text, "rev=5 delta");
+
+      // A follow-up non-rotation turn on a second thread receives the rev 5 delta.
+      const deltaThread = ThreadId.make("thread:managed-delta");
+      yield* createThread(deltaThread, "create-delta");
+      NodeFS.writeFileSync(
+        NodePath.join(directory, TurnInstructions.threadInstructionFileName(deltaThread)),
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 5,
+          text: "TASK STATE [rev=5 delta] Unchanged constraints omitted.",
+        }),
+      );
+      yield* send(deltaThread, "dispatch-delta-1", "msg-delta-1", "Next step");
+      const deltaTurn = yield* drainAndAwaitTurn(deltaThread);
+      assert.include(deltaTurn.text, "rev=5 delta");
+    }).pipe(Effect.provide(makeTestLayer("rotation-delivery", recordedTurns, waiters)));
+  },
 );

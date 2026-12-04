@@ -96,6 +96,8 @@ export interface SuppliedTurnInstructions {
 export class TurnInstructions extends Context.Service<
   TurnInstructions,
   {
+    /** True when running inside a managed Aldo workspace (`managedDevPc: true`). */
+    readonly enabled?: boolean;
     /** The text to send with this run's message, or "" for none. Records what it answers. */
     readonly supply: (input: {
       readonly runId: RunId;
@@ -110,11 +112,17 @@ export class TurnInstructions extends Context.Service<
       readonly threadId: ThreadId;
       readonly alreadyFresh?: boolean;
       readonly userText?: string;
-    }) => Effect.Effect<{ readonly rev: number; readonly freshContext: boolean } | null>;
+    }) => Effect.Effect<{
+      readonly rev: number;
+      readonly freshContext: boolean;
+      readonly text: string;
+    } | null>;
     /** Persists a consumed freshContext rotation revision (run inside the command commit transaction). */
     readonly markFreshContextConsumed: (input: {
       readonly threadId: ThreadId;
       readonly rev: number;
+      readonly runId?: RunId;
+      readonly text?: string;
     }) => Effect.Effect<void, SqlError.SqlError>;
     /** Consumes a one-shot freshContext rotation revision from the per-thread instructions file. */
     readonly consumeFreshContext: (input: {
@@ -126,6 +134,7 @@ export class TurnInstructions extends Context.Service<
 >()("t3/managedDevPc/TurnInstructions") {}
 
 const none: TurnInstructions["Service"] = {
+  enabled: false,
   supply: Fn.constant(Effect.succeed("")),
   supplied: Fn.constant(Effect.succeed(new Map())),
   pendingFreshContext: Fn.constant(Effect.succeed(null)),
@@ -177,10 +186,22 @@ export const make = Effect.gen(function* () {
       }
 
       let threadText = "";
-      if (input.threadId) {
+      const usedLen = input.userText.length + (globalText ? 2 + globalText.length : 0);
+      const snapshot = yield* sql<{ readonly text: string }>`
+        SELECT text FROM aldo_run_rotation_instructions WHERE run_id = ${input.runId}
+      `;
+      if (snapshot[0] !== undefined) {
+        if (usedLen + 2 + snapshot[0].text.length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
+          threadText = snapshot[0].text;
+        } else if (
+          usedLen + 2 + OMITTED_TASK_STATE_MARKER.length <=
+          PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+        ) {
+          threadText = OMITTED_TASK_STATE_MARKER;
+        }
+      } else if (input.threadId) {
         const rawThread = yield* readThreadFile(input.threadId);
         if (rawThread !== null) {
-          const usedLen = input.userText.length + (globalText ? 2 + globalText.length : 0);
           const threadInstr = parseThreadTurnInstructions(rawThread, usedLen);
           if (threadInstr !== null) {
             threadText = threadInstr.text;
@@ -216,23 +237,38 @@ export const make = Effect.gen(function* () {
       const usedLen = userLen + (globalInstr ? 2 + globalInstr.text.length : 0);
       const threadInstr = parseThreadTurnInstructions(rawThread, usedLen);
       const rev = threadInstr?.freshContext?.rev;
-      if (rev === undefined || rev < 1) return null;
+      if (threadInstr === null || rev === undefined || rev < 1) return null;
       const existing = yield* sql<{ readonly rev: number }>`
         SELECT rev FROM aldo_consumed_fresh_context WHERE thread_id = ${input.threadId}
       `;
       if ((existing[0]?.rev ?? 0) >= rev) return null;
-      return { rev, freshContext: input.alreadyFresh !== true };
+      return { rev, freshContext: input.alreadyFresh !== true, text: threadInstr.text };
     },
     Effect.orElseSucceed(() => null),
   );
 
   const markFreshContextConsumed = Effect.fn("TurnInstructions.markFreshContextConsumed")(
-    function* (input: { readonly threadId: ThreadId; readonly rev: number }) {
+    function* (input: {
+      readonly threadId: ThreadId;
+      readonly rev: number;
+      readonly runId?: RunId;
+      readonly text?: string;
+    }) {
       yield* sql`
         INSERT INTO aldo_consumed_fresh_context (thread_id, rev)
         VALUES (${input.threadId}, ${input.rev})
         ON CONFLICT (thread_id) DO UPDATE SET rev = MAX(aldo_consumed_fresh_context.rev, excluded.rev)
       `;
+      if (input.runId !== undefined && input.text !== undefined) {
+        yield* sql`
+          INSERT INTO aldo_run_rotation_instructions (run_id, thread_id, rev, text)
+          VALUES (${input.runId}, ${input.threadId}, ${input.rev}, ${input.text})
+          ON CONFLICT (run_id) DO UPDATE SET
+            thread_id = excluded.thread_id,
+            rev = excluded.rev,
+            text = excluded.text
+        `;
+      }
     },
   );
 
@@ -269,6 +305,7 @@ export const make = Effect.gen(function* () {
   );
 
   return TurnInstructions.of({
+    enabled: true,
     supply,
     supplied,
     pendingFreshContext,
