@@ -2036,15 +2036,6 @@ export const layer: Layer.Layer<
             sideChatHandoff === undefined || compact || goalCommand
               ? ""
               : sideChatHandoff.summaryText;
-          // Aldo's per-turn context follows the user's words; a native resume or command sends none.
-          const managedInstructions =
-            turnInstructions === undefined || compact || goalCommand || turnInput.resume
-              ? ""
-              : yield* turnInstructions.supply({
-                  runId: run.id,
-                  threadId: run.threadId,
-                  userText: providerMessage.text,
-                });
           const context = [delivery.context, sideChatContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
@@ -2065,6 +2056,17 @@ export const layer: Layer.Layer<
           const requestText =
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
           const prefixed = goalCommand ? userText : withInlineContext(context, requestText);
+          // Aldo's per-turn context follows the final pre-instruction prompt (including sender note
+          // and inline handoff context) so total provider input never exceeds the provider cap.
+          const managedInstructions =
+            turnInstructions === undefined || compact || goalCommand || turnInput.resume
+              ? ""
+              : yield* turnInstructions.supply({
+                  runId: run.id,
+                  threadId: run.threadId,
+                  userText: providerMessage.text,
+                  budgetBaseLength: prefixed.length,
+                });
           const text =
             managedInstructions === ""
               ? prefixed
@@ -2106,6 +2108,9 @@ export const layer: Layer.Layer<
           yield* Effect.forEach(
             [
               delivery.delivered,
+              ...(turnInstructions?.clearRunSnapshot === undefined
+                ? []
+                : [turnInstructions.clearRunSnapshot(run.id)]),
               ...(sideChatContext === "" || sideChatHandoff === undefined || nativeThreadId == null
                 ? []
                 : [

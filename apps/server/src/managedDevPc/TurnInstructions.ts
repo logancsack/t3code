@@ -55,12 +55,17 @@ export function threadInstructionFileName(threadId: string): string {
     : `${NodeCrypto.createHash("sha256").update(threadId).digest("hex")}.json`;
 }
 
+function joinedLength(baseLength: number, additionLength: number): number {
+  if (additionLength === 0) return baseLength;
+  return baseLength === 0 ? additionLength : baseLength + 2 + additionLength;
+}
+
 /** The file's instructions, or null when it is malformed or would push the turn over its limit. */
 export function parseTurnInstructions(value: string, userTextLength = 0) {
   if (value.length > 16_000) return null;
   const instructions = Option.getOrNull(decode(value));
   return instructions &&
-    userTextLength + 2 + instructions.text.length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+    joinedLength(userTextLength, instructions.text.length) <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS
     ? instructions
     : null;
 }
@@ -70,7 +75,7 @@ function parseThreadTurnInstructions(value: string, existingLength = 0) {
   if (value.length > 28_000) return null;
   const instructions = Option.getOrNull(decodeThread(value));
   return instructions &&
-    existingLength + 2 + instructions.text.length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+    joinedLength(existingLength, instructions.text.length) <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS
     ? instructions
     : null;
 }
@@ -103,6 +108,8 @@ export class TurnInstructions extends Context.Service<
       readonly runId: RunId;
       readonly threadId?: ThreadId | string;
       readonly userText: string;
+      /** Exact length of the final pre-instruction prompt (including sender note & inline context). */
+      readonly budgetBaseLength?: number;
     }) => Effect.Effect<string>;
     readonly supplied: (
       runIds: ReadonlyArray<string>,
@@ -112,6 +119,8 @@ export class TurnInstructions extends Context.Service<
       readonly threadId: ThreadId;
       readonly alreadyFresh?: boolean;
       readonly userText?: string;
+      /** Exact length of the final pre-instruction prompt (including sender note & projected context). */
+      readonly budgetBaseLength?: number;
     }) => Effect.Effect<{
       readonly rev: number;
       readonly freshContext: boolean;
@@ -124,6 +133,8 @@ export class TurnInstructions extends Context.Service<
       readonly runId?: RunId;
       readonly text?: string;
     }) => Effect.Effect<void, SqlError.SqlError>;
+    /** Deletes the per-run rotation snapshot after provider acceptance so rows do not accumulate. */
+    readonly clearRunSnapshot?: (runId: RunId) => Effect.Effect<void>;
     /** Consumes a one-shot freshContext rotation revision from the per-thread instructions file. */
     readonly consumeFreshContext: (input: {
       readonly threadId: ThreadId;
@@ -139,6 +150,7 @@ const none: TurnInstructions["Service"] = {
   supplied: Fn.constant(Effect.succeed(new Map())),
   pendingFreshContext: Fn.constant(Effect.succeed(null)),
   markFreshContextConsumed: Fn.constant(Effect.void),
+  clearRunSnapshot: Fn.constant(Effect.void),
   consumeFreshContext: Fn.constant(Effect.succeed(false)),
 };
 
@@ -163,55 +175,70 @@ export const make = Effect.gen(function* () {
       readonly runId: RunId;
       readonly threadId?: ThreadId | string;
       readonly userText: string;
+      readonly budgetBaseLength?: number;
     }) {
       if (isSlashCommand(input.userText)) return "";
-      let globalText = "";
-      const rawGlobal = yield* fileSystem
-        .readFileString(file)
-        .pipe(Effect.orElseSucceed(() => null));
-      if (rawGlobal !== null) {
-        const instructions = parseTurnInstructions(rawGlobal, input.userText.length);
-        if (instructions !== null) {
-          // Unrecorded global contract would be read back as never sent, so a DB failure sends none.
-          const recorded = yield* sql`
-            INSERT INTO aldo_turn_instructions (run_id, contract, version)
-            VALUES (${input.runId}, ${instructions.contract}, ${instructions.version})
-            ON CONFLICT (run_id) DO UPDATE SET contract = excluded.contract, version = excluded.version
-          `.pipe(
-            Effect.as(true),
-            Effect.orElseSucceed(() => false),
-          );
-          if (recorded) globalText = instructions.text;
-        }
-      }
-
-      let threadText = "";
-      const usedLen = input.userText.length + (globalText ? 2 + globalText.length : 0);
+      const baseLen = Math.max(
+        input.userText.length,
+        input.budgetBaseLength ?? input.userText.length,
+      );
+      // Read the committed per-run rotation snapshot BEFORE writing aldo_turn_instructions so a failed
+      // snapshot lookup can never record a global contract that was not delivered (Opus SF-T3-56a).
       const snapshot = yield* sql<{ readonly text: string }>`
         SELECT text FROM aldo_run_rotation_instructions WHERE run_id = ${input.runId}
       `;
+      const rawGlobal = yield* fileSystem
+        .readFileString(file)
+        .pipe(Effect.orElseSucceed(() => null));
+
+      let globalInstr: ReturnType<typeof parseTurnInstructions> = null;
+      let threadText = "";
+
       if (snapshot[0] !== undefined) {
-        if (usedLen + 2 + snapshot[0].text.length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
+        // Reserve budget for an already-committed rotation snapshot FIRST so installing or updating
+        // the global contract after commit can never displace the committed rotation packet (Astra R56).
+        if (joinedLength(baseLen, snapshot[0].text.length) <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
           threadText = snapshot[0].text;
         } else if (
-          usedLen + 2 + OMITTED_TASK_STATE_MARKER.length <=
+          joinedLength(baseLen, OMITTED_TASK_STATE_MARKER.length) <=
           PROVIDER_SEND_TURN_MAX_INPUT_CHARS
         ) {
           threadText = OMITTED_TASK_STATE_MARKER;
         }
-      } else if (input.threadId) {
-        const rawThread = yield* readThreadFile(input.threadId);
-        if (rawThread !== null) {
-          const threadInstr = parseThreadTurnInstructions(rawThread, usedLen);
-          if (threadInstr !== null) {
-            threadText = threadInstr.text;
-          } else if (
-            isManagedTaskStatePayload(rawThread) &&
-            usedLen + 2 + OMITTED_TASK_STATE_MARKER.length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS
-          ) {
-            threadText = OMITTED_TASK_STATE_MARKER;
+        const afterThreadLen = joinedLength(baseLen, threadText.length);
+        globalInstr = rawGlobal !== null ? parseTurnInstructions(rawGlobal, afterThreadLen) : null;
+      } else {
+        globalInstr = rawGlobal !== null ? parseTurnInstructions(rawGlobal, baseLen) : null;
+        const afterGlobalLen = joinedLength(baseLen, globalInstr?.text.length ?? 0);
+        if (input.threadId) {
+          const rawThread = yield* readThreadFile(input.threadId);
+          if (rawThread !== null) {
+            const threadInstr = parseThreadTurnInstructions(rawThread, afterGlobalLen);
+            if (threadInstr !== null) {
+              threadText = threadInstr.text;
+            } else if (
+              isManagedTaskStatePayload(rawThread) &&
+              joinedLength(afterGlobalLen, OMITTED_TASK_STATE_MARKER.length) <=
+                PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+            ) {
+              threadText = OMITTED_TASK_STATE_MARKER;
+            }
           }
         }
+      }
+
+      let globalText = "";
+      if (globalInstr !== null) {
+        // Unrecorded global contract would be read back as never sent, so a DB failure sends none.
+        const recorded = yield* sql`
+          INSERT INTO aldo_turn_instructions (run_id, contract, version)
+          VALUES (${input.runId}, ${globalInstr.contract}, ${globalInstr.version})
+          ON CONFLICT (run_id) DO UPDATE SET contract = excluded.contract, version = excluded.version
+        `.pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+        if (recorded) globalText = globalInstr.text;
       }
 
       if (globalText && threadText) return `${globalText}\n\n${threadText}`;
@@ -225,16 +252,20 @@ export const make = Effect.gen(function* () {
       readonly threadId: ThreadId;
       readonly alreadyFresh?: boolean;
       readonly userText?: string;
+      readonly budgetBaseLength?: number;
     }) {
       if (input.userText && isSlashCommand(input.userText)) return null;
       const rawThread = yield* readThreadFile(input.threadId);
       if (rawThread === null) return null;
-      const userLen = input.userText?.length ?? 0;
+      const baseLen = Math.max(
+        input.userText?.length ?? 0,
+        input.budgetBaseLength ?? input.userText?.length ?? 0,
+      );
       const rawGlobal = yield* fileSystem
         .readFileString(file)
         .pipe(Effect.orElseSucceed(() => null));
-      const globalInstr = rawGlobal !== null ? parseTurnInstructions(rawGlobal, userLen) : null;
-      const usedLen = userLen + (globalInstr ? 2 + globalInstr.text.length : 0);
+      const globalInstr = rawGlobal !== null ? parseTurnInstructions(rawGlobal, baseLen) : null;
+      const usedLen = joinedLength(baseLen, globalInstr?.text.length ?? 0);
       const threadInstr = parseThreadTurnInstructions(rawThread, usedLen);
       const rev = threadInstr?.freshContext?.rev;
       if (threadInstr === null || rev === undefined || rev < 1) return null;
@@ -261,6 +292,10 @@ export const make = Effect.gen(function* () {
       `;
       if (input.runId !== undefined && input.text !== undefined) {
         yield* sql`
+          DELETE FROM aldo_run_rotation_instructions
+          WHERE thread_id = ${input.threadId} AND rev < ${input.rev}
+        `;
+        yield* sql`
           INSERT INTO aldo_run_rotation_instructions (run_id, thread_id, rev, text)
           VALUES (${input.runId}, ${input.threadId}, ${input.rev}, ${input.text})
           ON CONFLICT (run_id) DO UPDATE SET
@@ -270,6 +305,15 @@ export const make = Effect.gen(function* () {
         `;
       }
     },
+  );
+
+  const clearRunSnapshot = Effect.fn("TurnInstructions.clearRunSnapshot")(
+    function* (runId: RunId) {
+      yield* sql`
+        DELETE FROM aldo_run_rotation_instructions WHERE run_id = ${runId}
+      `;
+    },
+    Effect.orElseSucceed(() => undefined),
   );
 
   const consumeFreshContext = Effect.fn("TurnInstructions.consumeFreshContext")(
@@ -310,6 +354,7 @@ export const make = Effect.gen(function* () {
     supplied,
     pendingFreshContext,
     markFreshContextConsumed,
+    clearRunSnapshot,
     consumeFreshContext,
   });
 });

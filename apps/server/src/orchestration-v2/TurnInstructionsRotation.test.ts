@@ -426,6 +426,97 @@ it.effect(
       yield* send(deltaThread, "dispatch-delta-1", "msg-delta-1", "Next step");
       const deltaTurn = yield* drainAndAwaitTurn(deltaThread);
       assert.include(deltaTurn.text, "rev=5 delta");
+
+      // 4. Post-commit global contract install on a near-limit prompt (118,700 chars) must NOT
+      //    displace the committed rev 4 rotation snapshot or push provider input over 120,000 chars,
+      //    and provider acceptance must prune the snapshot row (Astra R56 + Opus SF-T3-56b).
+      const nearLimitThread = ThreadId.make("thread:managed-near-limit");
+      yield* createThread(nearLimitThread, "create-near-limit");
+      const nearLimitFile = NodePath.join(
+        directory,
+        TurnInstructions.threadInstructionFileName(nearLimitThread),
+      );
+      const nearLimitRotText = `TASK STATE [rev=4] Keep the original workbook intact. ${"W".repeat(520)}`;
+      NodeFS.writeFileSync(
+        nearLimitFile,
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 4,
+          freshContext: { rev: 4 },
+          text: nearLimitRotText,
+        }),
+      );
+      yield* send(
+        nearLimitThread,
+        "dispatch-near-limit-1",
+        "msg-near-limit-1",
+        "x".repeat(118_700),
+      );
+      const nearLimitProj = yield* projections.getThreadProjection(nearLimitThread);
+      const nearLimitRunId = nearLimitProj.runs.at(-1)!.id;
+      assert.strictEqual(Boolean(nearLimitProj.runs.at(-1)?.freshContext), true);
+      // Install global contract AND overwrite thread file with rev 5 delta BEFORE worker drains.
+      NodeFS.writeFileSync(
+        NodePath.join(config.stateDir, "turn-instructions.json"),
+        JSON.stringify({
+          contract: "aldo-result",
+          version: 7,
+          text: `ALDO GLOBAL CONTRACT ${"G".repeat(1_276)}`,
+        }),
+      );
+      NodeFS.writeFileSync(
+        nearLimitFile,
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 5,
+          text: "TASK STATE [rev=5 delta] Unchanged constraints omitted.",
+        }),
+      );
+      const nearLimitTurn = yield* drainAndAwaitTurn(nearLimitThread);
+      assert.strictEqual(nearLimitTurn.runId, nearLimitRunId);
+      assert.include(nearLimitTurn.text, "Keep the original workbook intact.");
+      assert.isAtMost(nearLimitTurn.text.length, 120_000);
+      const sql = yield* SqlClient.SqlClient;
+      const leftoverSnap = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM aldo_run_rotation_instructions WHERE run_id = ${nearLimitRunId}
+      `;
+      assert.strictEqual(leftoverSnap[0]?.count, 0);
+
+      // 5. Agent-sent near-limit turn with sender prefix (119,400 chars + sender note + 582-char
+      //    rotation > 120,000) must include the sender prefix in budget calculation at both dispatch
+      //    and supply so provider input never exceeds 120,000 chars and rev 4 stays unconsumed (Astra R56).
+      NodeFS.rmSync(NodePath.join(config.stateDir, "turn-instructions.json"), { force: true });
+      const agentThread = ThreadId.make("thread:managed-agent-budget");
+      yield* createThread(agentThread, "create-agent-budget");
+      NodeFS.writeFileSync(
+        NodePath.join(directory, TurnInstructions.threadInstructionFileName(agentThread)),
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 4,
+          freshContext: { rev: 4 },
+          text: nearLimitRotText,
+        }),
+      );
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("dispatch-agent-budget-1"),
+        threadId: agentThread,
+        messageId: MessageId.make("msg-agent-budget-1"),
+        text: "a".repeat(119_400),
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: ThreadId.make("thread:sender-agent"),
+      });
+      const agentProj = yield* projections.getThreadProjection(agentThread);
+      assert.strictEqual(Boolean(agentProj.runs.at(-1)?.freshContext), false);
+      const agentTurn = yield* drainAndAwaitTurn(agentThread);
+      assert.isAtMost(agentTurn.text.length, 120_000);
+      assert.include(agentTurn.text, "TASK STATE omitted");
     }).pipe(Effect.provide(makeTestLayer("rotation-delivery", recordedTurns, waiters)));
   },
 );

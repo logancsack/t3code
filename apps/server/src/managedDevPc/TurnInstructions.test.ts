@@ -23,6 +23,7 @@ const withService = <A, E>(
   body: (
     service: TurnInstructions.TurnInstructions["Service"],
     stateDir: string,
+    sql: SqlClient.SqlClient,
   ) => Effect.Effect<A, E, never>,
 ) =>
   Effect.gen(function* () {
@@ -40,7 +41,7 @@ const withService = <A, E>(
       sql<{ readonly name: string }>`
         SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'aldo_%' ORDER BY name
       `.pipe(Effect.map((rows) => rows.map((row) => row.name)));
-    return { result: yield* body(service, config.stateDir), tables: yield* tables() };
+    return { result: yield* body(service, config.stateDir, sql), tables: yield* tables() };
   }).pipe(Effect.provide(base));
 
 it.effect("gives a managed turn the file's text and records which version it was given", () =>
@@ -349,5 +350,97 @@ it.effect(
       assert.notInclude(result.rotationSupplied, "rev=5 delta");
       assert.include(result.followSupplied, "rev=5 delta");
       assert.notInclude(result.followSupplied, "Keep the original workbook intact.");
+    }),
+);
+
+it.effect(
+  "preserves a committed rotation snapshot when a global contract is installed after commit near the input limit, records no global contract on snapshot lookup error, and prunes snapshots",
+  () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:global-displace");
+      const rotRun = RunId.make("run-rot-near-limit");
+      const faultRun = RunId.make("run-snapshot-fault");
+      const { result } = yield* withService(true, (service, stateDir, sql) =>
+        Effect.gen(function* () {
+          NodeFS.rmSync(NodePath.join(stateDir, "turn-instructions.json"), { force: true });
+          const dir = NodePath.join(stateDir, "turn-instructions");
+          NodeFS.mkdirSync(dir, { recursive: true });
+          const threadFile = NodePath.join(
+            dir,
+            TurnInstructions.threadInstructionFileName(threadId),
+          );
+          const rotationText = `TASK STATE [rev=4] Keep the original workbook intact. ${"W".repeat(520)}`;
+          NodeFS.writeFileSync(
+            threadFile,
+            JSON.stringify({
+              contract: "aldo-task-state",
+              version: 1,
+              rev: 4,
+              text: rotationText,
+              freshContext: { rev: 4 },
+            }),
+          );
+          const nearLimitUser = "u".repeat(118_700);
+          const pending = yield* service.pendingFreshContext({
+            threadId,
+            userText: nearLimitUser,
+          });
+          assert.isNotNull(pending);
+          yield* service.markFreshContextConsumed({
+            threadId,
+            rev: pending!.rev,
+            runId: rotRun,
+            text: pending!.text,
+          });
+          // Install a 1,297-char global contract AND overwrite the thread file with a rev 5 delta AFTER commit.
+          const globalText = `ALDO CONTRACT ${"C".repeat(1_283)}`;
+          NodeFS.writeFileSync(
+            NodePath.join(stateDir, "turn-instructions.json"),
+            JSON.stringify({ contract: "aldo-result", version: 7, text: globalText }),
+          );
+          NodeFS.writeFileSync(
+            threadFile,
+            JSON.stringify({
+              contract: "aldo-task-state",
+              version: 1,
+              rev: 5,
+              text: "TASK STATE [rev=5 delta] Unchanged constraints omitted.",
+            }),
+          );
+          const suppliedNearLimit = yield* service.supply({
+            runId: rotRun,
+            threadId,
+            userText: nearLimitUser,
+          });
+          const recordedAfterNearLimit = yield* service.supplied([rotRun]);
+          // Pruning after provider acceptance deletes the run's snapshot row.
+          yield* service.clearRunSnapshot!(rotRun);
+          const remainingSnapshots = yield* sql<{ readonly count: number }>`
+            SELECT COUNT(*) AS count FROM aldo_run_rotation_instructions WHERE run_id = ${rotRun}
+          `;
+          // A failed snapshot SELECT must return "" AND must NOT record the global contract as supplied (Opus SF-T3-56a).
+          yield* sql`DROP TABLE aldo_run_rotation_instructions`;
+          const suppliedOnFault = yield* service.supply({
+            runId: faultRun,
+            threadId,
+            userText: "Short prompt",
+          });
+          const recordedOnFault = yield* service.supplied([faultRun]);
+          return {
+            suppliedNearLimit,
+            nearLimitTotalLen: nearLimitUser.length + 2 + suppliedNearLimit.length,
+            recordedAfterNearLimitSize: recordedAfterNearLimit.size,
+            remainingCount: remainingSnapshots[0]?.count ?? -1,
+            suppliedOnFault,
+            recordedOnFaultSize: recordedOnFault.size,
+          };
+        }),
+      );
+      assert.include(result.suppliedNearLimit, "Keep the original workbook intact.");
+      assert.isAtMost(result.nearLimitTotalLen, 120_000);
+      assert.strictEqual(result.recordedAfterNearLimitSize, 0);
+      assert.strictEqual(result.remainingCount, 0);
+      assert.strictEqual(result.suppliedOnFault, "");
+      assert.strictEqual(result.recordedOnFaultSize, 0);
     }),
 );

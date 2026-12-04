@@ -13,7 +13,8 @@ import {
   runRanAfter,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
-import { threadIssueKeysEqual } from "@t3tools/contracts";
+import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { threadIssueKeysEqual, withMessageSenderNote } from "@t3tools/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
@@ -7496,6 +7497,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             threadId: command.threadId,
             alreadyFresh: command.freshContext === true,
             userText: command.text,
+            budgetBaseLength: withMessageSenderNote(
+              command,
+              projectComposerContextForProvider({
+                text: command.text,
+                records: command.context?.records ?? [],
+              }),
+            ).length,
           })
         : null;
     const managedFreshContext = pendingManagedFresh?.freshContext === true;
