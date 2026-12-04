@@ -574,12 +574,14 @@ export const layer: Layer.Layer<
                   )) ||
                   (source.status === "completed" &&
                     handoff.delivery === undefined &&
-                    // Compaction and /goal turns defer history to the next turn.
-                    projection.messages.some(
-                      (message) =>
-                        message.id === source.userMessageId &&
-                        (isCompactionCommandMessage(message) || parseGoalCommand(message) !== null),
-                    ))),
+                    // Compaction, /goal, and managed input-budget deferrals carry ready history to the next turn.
+                    (turnInstructions?.enabled === true ||
+                      projection.messages.some(
+                        (message) =>
+                          message.id === source.userMessageId &&
+                          (isCompactionCommandMessage(message) ||
+                            parseGoalCommand(message) !== null),
+                      )))),
             )));
       const isSideChatHandoff = (handoff: OrchestrationV2ContextHandoff) =>
         projection.thread.lineage.sideChat === true &&
@@ -729,8 +731,25 @@ export const layer: Layer.Layer<
         providerMessage,
         expandedProviderText,
       ).length;
-      if (expandedPromptLength > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
+      const committedSnapshotLenForValidation =
+        turnInstructions?.snapshotLength === undefined ||
+        isCompactionCommandMessage(providerMessage) ||
+        parseGoalCommand(providerMessage) !== null ||
+        /^\/[^\s/]+(?:\s|$)/.test(providerMessage.text)
+          ? 0
+          : yield* turnInstructions.snapshotLength(run.id);
+      const requiredWithSnapshot =
+        committedSnapshotLenForValidation === 0
+          ? expandedPromptLength
+          : expandedPromptLength === 0
+            ? committedSnapshotLenForValidation
+            : expandedPromptLength + 2 + committedSnapshotLenForValidation;
+      if (
+        expandedPromptLength > PROVIDER_SEND_TURN_MAX_INPUT_CHARS ||
+        requiredWithSnapshot > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+      ) {
         const citationExceeded = expandedProviderText.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS;
+        const senderExceeded = expandedPromptLength > PROVIDER_SEND_TURN_MAX_INPUT_CHARS;
         yield* settleRunBeforeStart({
           run,
           rootNode,
@@ -748,7 +767,9 @@ export const layer: Layer.Layer<
               class: "validation_error",
               message: citationExceeded
                 ? `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after expanding quotes. Shorten it and try again.`
-                : `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after adding sender context. Shorten it and try again.`,
+                : senderExceeded
+                  ? `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after adding sender context. Shorten it and try again.`
+                  : `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after including active task-state instructions. Shorten it and try again.`,
             }),
           },
         });

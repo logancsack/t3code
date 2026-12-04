@@ -6544,6 +6544,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }),
     );
 
+    if (
+      steeringPolicy !== "active_steering" &&
+      turnInstructions?.snapshotLength !== undefined &&
+      !/^\/[^\s/]+(?:\s|$)/.test(input.text)
+    ) {
+      const committedSnapshotLen = yield* turnInstructions.snapshotLength(targetRun.id);
+      if (committedSnapshotLen > 0) {
+        const expandedRestartText = expandAssistantCitationsForProvider(input.text);
+        const baseRestartLen = withMessageSenderNote(
+          input.command.type === "message.dispatch"
+            ? input.command
+            : { createdBy: "user" as const, creationSource: "web" as const },
+          expandedRestartText,
+        ).length;
+        const requiredLen =
+          baseRestartLen === 0 ? committedSnapshotLen : baseRestartLen + 2 + committedSnapshotLen;
+        if (requiredLen > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
+          return yield* new OrchestratorCommandRejectedError({
+            commandId: input.command.commandId,
+            commandType: input.command.type,
+            cause: `Message exceeds ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS.toLocaleString("en-US")} characters after including active task-state instructions. Shorten it and try again.`,
+          });
+        }
+      }
+    }
+
     if (steeringPolicy === "active_steering") {
       const instanceChanged =
         input.projection.thread.providerInstanceId !== input.modelSelection.instanceId;

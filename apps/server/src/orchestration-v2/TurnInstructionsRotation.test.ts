@@ -914,6 +914,29 @@ it.live(
           text: "TASK STATE [rev=5 delta] Unchanged constraints omitted.",
         }),
       );
+      // An oversized mid-turn restart (119,995 user chars + 262-char committed snapshot > 120,000)
+      // must be rejected BEFORE interrupting the running attempt or dropping its snapshot (Astra R58).
+      const oversizedExit = yield* Effect.exit(
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("restart:oversized"),
+          threadId,
+          messageId: MessageId.make("restart:oversized"),
+          text: "r".repeat(119_995),
+          attachments: [],
+          modelSelection: targetSel,
+          dispatchMode: { type: "restart_active", targetRunId: runId },
+          createdBy: "user",
+          creationSource: "web",
+        }),
+      );
+      assert.strictEqual(Exit.isFailure(oversizedExit), true);
+      assert.strictEqual(started.length, 1);
+      const snapAfterRejectedRestart = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM aldo_run_rotation_instructions WHERE run_id = ${runId}
+      `;
+      assert.strictEqual(snapAfterRejectedRestart[0]?.count, 1);
+
       const finalProj = yield* dispatchAndAwait("second", targetSel, runId);
       assert.strictEqual(finalProj.runs.length, 1);
       assert.strictEqual(finalProj.runs[0]?.status, "completed");
@@ -927,6 +950,311 @@ it.live(
         SELECT COUNT(*) AS count FROM aldo_run_rotation_instructions WHERE run_id = ${runId}
       `;
       assert.strictEqual(snapAfterCompleted[0]?.count, 0);
+    }).pipe(Effect.provide(testLayer));
+  },
+);
+
+it.live(
+  "delivers a budget-deferred inline handoff once on the next short turn and persists inline delivery",
+  () => {
+    const driver = ProviderDriverKind.make("codex");
+    const recordedTurns: Array<{
+      readonly threadId: ThreadId;
+      readonly runId: string;
+      readonly text: string;
+    }> = [];
+    const waiters = new Map<
+      string,
+      Deferred.Deferred<{
+        readonly threadId: ThreadId;
+        readonly runId: string;
+        readonly text: string;
+      }>
+    >();
+    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+      instanceId,
+      driver,
+      getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+      planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+      openSession: (input) =>
+        Effect.gen(function* () {
+          const now = yield* DateTime.now;
+          const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+          return {
+            instanceId,
+            driver,
+            providerSessionId: input.providerSessionId,
+            providerSession: {
+              id: input.providerSessionId,
+              driver,
+              providerInstanceId: instanceId,
+              status: "ready" as const,
+              cwd: "/tmp/deferred-handoff",
+              model: modelSelection.model,
+              capabilities: CodexProviderCapabilitiesV2,
+              createdAt: now,
+              updatedAt: now,
+              lastError: null,
+            },
+            events: Stream.fromQueue(events),
+            getModelContextWindow: () => 256_000,
+            ensureThread: ({ threadId, existingProviderThread }) =>
+              Effect.succeed({
+                ...existingProviderThread!,
+                appThreadId: threadId,
+                nativeThreadRef: {
+                  driver,
+                  nativeId: `native-${threadId}-${existingProviderThread?.id ?? "new"}`,
+                  strength: "strong" as const,
+                },
+                status: "idle" as const,
+                updatedAt: now,
+              }),
+            resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+            startTurn: (turn) =>
+              Effect.gen(function* () {
+                const entry = {
+                  threadId: turn.threadId,
+                  runId: turn.runId,
+                  text: turn.message.text,
+                };
+                recordedTurns.push(entry);
+                const occurredAt = yield* DateTime.now;
+                const providerTurnId = ProviderTurnId.make(`provider-turn:${turn.attemptId}`);
+                yield* Queue.offer(events, {
+                  type: "provider_turn.updated",
+                  driver,
+                  providerTurn: {
+                    id: providerTurnId,
+                    providerThreadId: turn.providerThread.id,
+                    nodeId: turn.rootNodeId,
+                    runAttemptId: turn.attemptId,
+                    nativeTurnRef: {
+                      driver,
+                      nativeId: `native:${providerTurnId}`,
+                      strength: "strong",
+                    },
+                    ordinal: turn.providerTurnOrdinal,
+                    status: "completed",
+                    startedAt: occurredAt,
+                    completedAt: occurredAt,
+                  },
+                });
+                yield* Queue.offer(events, {
+                  type: "turn.terminal",
+                  driver,
+                  providerThreadId: turn.providerThread.id,
+                  providerTurnId,
+                  runOrdinal: turn.runOrdinal,
+                  status: "completed",
+                  failure: null,
+                  threadDisposition: "reusable",
+                });
+                const waiter = waiters.get(turn.threadId);
+                if (waiter !== undefined) {
+                  yield* Deferred.succeed(waiter, entry);
+                }
+              }),
+            steerTurn: () => Effect.void,
+            interruptTurn: () => Effect.void,
+            respondToRuntimeRequest: () => Effect.void,
+            readThreadSnapshot: () => Effect.die("unused"),
+            rollbackThread: () => Effect.die("unused"),
+            forkThread: () => Effect.die("unused"),
+          } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime;
+        }),
+    };
+    const registry = Layer.succeed(ProviderAdapterRegistry.ProviderAdapterRegistryV2, {
+      get: () => Effect.succeed(adapter),
+      list: () => Effect.succeed([instanceId]),
+      getMetadata: () =>
+        Effect.succeed({
+          driver,
+          continuationKey: "codex:default",
+          enabled: true,
+          capabilities: CodexProviderCapabilitiesV2,
+        }),
+    } as never);
+    const layerDatabase = SqlitePersistence.layerMemory;
+    const configLayer = Layer.effect(
+      ServerConfig.ServerConfig,
+      ProviderReplayHarness.makeReplayServerConfig("deferred-handoff-followup").pipe(
+        Effect.map((config) => ({ ...config, managedDevPc: true })),
+        Effect.orDie,
+      ),
+    ).pipe(Layer.provide(NodeServices.layer));
+    const instructionLayer = TurnInstructions.layer.pipe(
+      Layer.provide(Layer.mergeAll(configLayer, NodeServices.layer, layerDatabase)),
+    );
+    const testLayer = Layer.mergeAll(
+      layerDatabase,
+      configLayer,
+      instructionLayer,
+      ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+      EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+      ProviderReplayHarness.layerWithRegistry({ name: "deferred-handoff-followup" }, registry, {
+        databaseLayer: layerDatabase,
+        runEffectWorker: false,
+      }).pipe(Layer.provide(instructionLayer)),
+    );
+
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const config = yield* ServerConfig.ServerConfig;
+      const directory = NodePath.join(config.stateDir, "turn-instructions");
+      NodeFS.mkdirSync(directory, { recursive: true });
+
+      const threadId = ThreadId.make("thread:managed-deferred-handoff");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("defer:create"),
+        threadId,
+        projectId: ProjectId.make("project:defer"),
+        title: "Deferred handoff follow-up",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: config.baseDir,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const threadFile = NodePath.join(
+        directory,
+        TurnInstructions.threadInstructionFileName(threadId),
+      );
+      NodeFS.writeFileSync(
+        threadFile,
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 4,
+          freshContext: { rev: 4 },
+          text: `TASK STATE [rev=4] Keep the original workbook intact. ${"W".repeat(520)}`,
+        }),
+      );
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("defer:turn1"),
+        threadId,
+        messageId: MessageId.make("defer:msg1"),
+        text: "u".repeat(118_700),
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const proj1 = yield* projections.getThreadProjection(threadId);
+      const run1 = proj1.runs.at(-1)!;
+      assert.strictEqual(Boolean(run1.freshContext), true);
+      const stamp = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make("event:defer-inline-handoff"),
+        type: "context-handoff.updated",
+        threadId,
+        occurredAt: stamp,
+        payload: {
+          id: ContextHandoffId.make("handoff:defer-inline"),
+          transferId: null,
+          threadId,
+          targetRunId: run1.id,
+          fromProviderThreadIds: [],
+          toProviderThreadId: run1.providerThreadId!,
+          coveredRunOrdinals: { from: 1, to: 1 },
+          strategy: "full_thread_summary",
+          status: "ready",
+          summaryMessageId: null,
+          summaryText: `HANDOFF-CHECK ${"h".repeat(800)}`,
+          createdByProviderInstanceId: instanceId,
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      });
+
+      const runAndComplete = (runIdToWatch: RunId) =>
+        Effect.gen(function* () {
+          const turnWaiter = yield* Deferred.make<{
+            readonly threadId: ThreadId;
+            readonly runId: string;
+            readonly text: string;
+          }>();
+          waiters.set(threadId, turnWaiter);
+          const done = yield* orchestrator.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "run.updated" &&
+                event.payload.id === runIdToWatch &&
+                (event.payload.status === "waiting" || event.payload.status === "completed"),
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped,
+          );
+          yield* worker.drain();
+          const turn = yield* Deferred.await(turnWaiter);
+          yield* Fiber.join(done);
+          yield* worker.drain();
+          return turn;
+        });
+
+      const turn1 = yield* runAndComplete(run1.id);
+      assert.include(turn1.text, "Keep the original workbook intact.");
+      assert.notInclude(turn1.text, "HANDOFF-CHECK");
+      assert.isAtMost(turn1.text.length, 120_000);
+      const afterTurn1 = yield* projections.getThreadProjection(threadId);
+      assert.strictEqual(afterTurn1.runs.at(-1)?.status, "completed");
+      assert.strictEqual(
+        afterTurn1.contextHandoffs.find((h) => h.id === "handoff:defer-inline")?.delivery,
+        undefined,
+      );
+
+      // Next short turn MUST pick up and deliver the budget-deferred inline handoff ONCE.
+      NodeFS.writeFileSync(
+        threadFile,
+        JSON.stringify({
+          contract: "aldo-task-state",
+          version: 1,
+          rev: 5,
+          text: "TASK STATE [rev=5 delta] Unchanged constraints omitted.",
+        }),
+      );
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("defer:turn2"),
+        threadId,
+        messageId: MessageId.make("defer:msg2"),
+        text: "FOLLOWUP-SHORT",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const proj2 = yield* projections.getThreadProjection(threadId);
+      const turn2 = yield* runAndComplete(proj2.runs.at(-1)!.id);
+      assert.include(turn2.text, "HANDOFF-CHECK");
+      const afterTurn2 = yield* projections.getThreadProjection(threadId);
+      assert.strictEqual(
+        afterTurn2.contextHandoffs.find((h) => h.id === "handoff:defer-inline")?.delivery?.status,
+        "inline",
+      );
+
+      // Third turn MUST NOT re-deliver the already-delivered handoff.
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("defer:turn3"),
+        threadId,
+        messageId: MessageId.make("defer:msg3"),
+        text: "FOLLOWUP-THIRD",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const proj3 = yield* projections.getThreadProjection(threadId);
+      const turn3 = yield* runAndComplete(proj3.runs.at(-1)!.id);
+      assert.notInclude(turn3.text, "HANDOFF-CHECK");
     }).pipe(Effect.provide(testLayer));
   },
 );
