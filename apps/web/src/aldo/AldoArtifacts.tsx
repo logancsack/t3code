@@ -63,6 +63,7 @@ import { drawnAsRows } from "./chart.logic";
 import { chatVideoWidth, videoAspectRatio } from "./chatVideo.logic";
 import { aldoShareKind, aldoShareViewable } from "./library.logic";
 import type { AldoMadeKind } from "./made.logic";
+import { useShareStorageName } from "./shareStorage";
 import { openAldoShare } from "./shareViewer";
 import { FOCUS, ICON_BUTTON, SURFACE } from "./surface";
 import { isNumberCell, numericColumns } from "./tableNumbers.logic";
@@ -580,6 +581,11 @@ function Glyph(props: { readonly icon: LucideIcon }) {
 function PageCard(props: { readonly file: AldoFileArtifact }) {
   const { file } = props;
   const { word, Icon } = kindOf(file.contentType);
+  const htmlShareId =
+    file.contentType.split(";")[0]?.trim().toLowerCase() === "text/html"
+      ? shareIdOf(file.url)
+      : null;
+  const storageName = useShareStorageName(htmlShareId);
   return (
     <button
       type="button"
@@ -593,7 +599,9 @@ function PageCard(props: { readonly file: AldoFileArtifact }) {
     >
       <span className="relative block aspect-[16/10] w-full overflow-hidden border-foreground/[0.06] border-b bg-white bg-clip-padding dark:border-white/[0.06] dark:bg-[#09090b]">
         <iframe
+          key={storageName ?? ""}
           src={inlineSrc(file)}
+          {...(storageName ? { name: storageName } : {})}
           title={file.title}
           loading="lazy"
           tabIndex={-1}

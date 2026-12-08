@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import AldoArtifacts from "./AldoArtifacts";
 import type { AldoArtifact, AldoLinkRow } from "./artifacts.logic";
+import { notifyShareStorageChanged, writeShareStorageFromMessage } from "./shareStorage";
 
 const opened = vi.hoisted(() => [] as unknown[]);
 const sent = vi.hoisted(() => [] as string[]);
@@ -635,4 +636,29 @@ it("gives Page embeds a dark-safe canvas, renders clickable table cellLinks, and
       (b) => b.textContent === "Less",
     ),
   ).toBe(true);
+});
+
+it("hydrates PageCard iframe.name from persisted share storage and refreshes when bumped", async () => {
+  const id = "pagepagepagepage5678";
+  window.localStorage.removeItem(`aldo:share-storage:${id}`);
+  await render([PAGE_FILE]);
+  const initialFrame = container.querySelector("iframe")!;
+  expect(initialFrame.getAttribute("name")).toBeNull();
+
+  expect(
+    writeShareStorageFromMessage(id, {
+      type: "aldo:share-storage",
+      state: { "orzo-shopping-checks": '{"a1":true}' },
+    }),
+  ).toBe(true);
+  expect(window.localStorage.getItem(`aldo:share-storage:${id}`)).toBe(
+    '{"orzo-shopping-checks":"{\\"a1\\":true}"}',
+  );
+  await act(async () => notifyShareStorageChanged());
+  const updatedFrame = container.querySelector("iframe")!;
+  expect(updatedFrame).not.toBe(initialFrame);
+  expect(updatedFrame.getAttribute("name")).toBe(
+    'aldo:ls:1:{"orzo-shopping-checks":"{\\"a1\\":true}"}',
+  );
+  window.localStorage.removeItem(`aldo:share-storage:${id}`);
 });
