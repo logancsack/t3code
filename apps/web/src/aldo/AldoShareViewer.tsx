@@ -21,7 +21,7 @@ import {
   PresentationIcon,
   XIcon,
 } from "lucide-react";
-import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { canShowPdfInFrame } from "../components/files/filePreviewMode";
 import { OfficeFilePreview } from "../components/files/OfficeFilePreview";
@@ -37,6 +37,13 @@ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { downloadHref } from "./artifacts.logic";
 import { askAboutFilePrompt, sameOriginShareSrc } from "./csvViewer.logic";
 import { aldoShareUpdated } from "./library.logic";
+import {
+  notifyShareStorageChanged,
+  readShareStorageName,
+  validShareStorageId,
+  viewerPageSrc,
+  writeShareStorageFromMessage,
+} from "./shareStorage";
 import {
   aldoShareChanged,
   closeAldoShare,
@@ -118,14 +125,33 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
   const [pinning, setPinning] = useState(false);
   const [question, setQuestion] = useState("");
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const storageDirtyRef = useRef(false);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const assistantAvailable = useAldoAssistantAvailable();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   // What /s/ serves as a page (Markdown too, as one to read): sandboxed here as well.
   const page = type === "text/html" || type === "image/svg+xml" || type === "text/markdown";
+  const htmlShareId = type === "text/html" ? validShareStorageId(open.id) : null;
+  const [storageName] = useState<string | undefined>(() => readShareStorageName(htmlShareId));
+  const frameSrc = viewerPageSrc(open.url, open.id, type);
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const shareSrc = sameOriginShareSrc(open.url, open.id, origin);
+  useEffect(() => {
+    if (!htmlShareId) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== "null" || event.source !== iframeRef.current?.contentWindow) return;
+      if (writeShareStorageFromMessage(htmlShareId, event.data)) {
+        storageDirtyRef.current = true;
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      if (storageDirtyRef.current) notifyShareStorageChanged();
+    };
+  }, [htmlShareId]);
   const sizeBytes = listed?.bytes ?? open.bytes;
   const updated = listed ? aldoShareUpdated(listed, new Date()) : null;
   const pin = () => {
@@ -287,7 +313,9 @@ function AldoShareViewer(props: { readonly open: AldoOpenShare }) {
             // A PDF doesn't show in a sandboxed frame; it, text and data run nothing.
             // oxlint-disable-next-line react/iframe-missing-sandbox
             <iframe
-              src={open.url}
+              ref={iframeRef}
+              src={frameSrc}
+              {...(storageName ? { name: storageName } : {})}
               title={open.title}
               className={
                 page
