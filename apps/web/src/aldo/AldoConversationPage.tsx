@@ -30,7 +30,6 @@ import { ArrowDownIcon } from "lucide-react";
 
 import { SidebarInset } from "../components/ui/sidebar";
 import { cn } from "~/lib/utils";
-import { AldoActiveTasksStrip } from "./AldoActiveTasksStrip";
 import { AldoAtAGlance, AldoCaption, AldoComposer, AldoConversation } from "./AldoAssistant";
 import { HealthStrip } from "./AldoHomeBoard";
 import { AldoOpenContext } from "./AldoLiveCard";
@@ -457,7 +456,6 @@ export function AldoConversationPage(props: {
                 <div className="absolute end-2 top-1.5 md:hidden">{props.mobileAccount}</div>
               ) : null}
             </header>
-            {!fresh && !loading && home ? <AldoActiveTasksStrip home={home} now={now} /> : null}
             {/* The empty page centers its question and composer, a little above the middle; then it's the conversation over the composer. */}
             {fresh ? <div ref={roomAboveRef} aria-hidden className="min-h-4 flex-[1_1_0]" /> : null}
             <div
