@@ -834,7 +834,7 @@ export function DecisionCard(props: {
       body = (
         <p className="text-sm text-muted-foreground leading-5">
           {summary || "I couldn’t finish this attempt."} Your conversation and files saved so far
-          are still in this thread. Retry asks Aldo to pick up where it stopped.
+          are still in this task. Retry asks Aldo to pick up where it stopped.
         </p>
       );
       actions = (
@@ -983,7 +983,7 @@ function CardFrame(props: {
             <ThreadLink
               target={thread}
               className={cn(ICON_BUTTON, "text-foreground/65 hover:text-foreground")}
-              label="Open the thread"
+              label="Open task"
             >
               <ArrowUpRightIcon className="size-4" strokeWidth={1.75} />
             </ThreadLink>
@@ -1029,7 +1029,7 @@ export function PausedCard(props: {
         </h4>
         <div className="-me-1.5 -mt-1 flex shrink-0 items-center">
           <DismissChatDecision decision={c.chatDecision} title={c.title} />
-          <ThreadLink target={c.thread} className={ICON_BUTTON} label="Open the thread">
+          <ThreadLink target={c.thread} className={ICON_BUTTON} label="Open task">
             <ArrowUpRightIcon className="size-4" strokeWidth={1.75} />
           </ThreadLink>
         </div>

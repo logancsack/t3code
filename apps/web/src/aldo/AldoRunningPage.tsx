@@ -76,7 +76,7 @@ function RunningNow({ org }: { org: AldoOrg }) {
           ))
         ) : (
           <p className="px-3 py-3 text-muted-foreground text-sm sm:px-4">
-            No machines are running in {org.name}’s threads. They sleep when their work is done, so
+            No machines are running in {org.name}’s tasks. They sleep when their work is done, so
             this is often empty.
           </p>
         )}

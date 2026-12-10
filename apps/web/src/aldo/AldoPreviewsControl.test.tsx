@@ -107,7 +107,7 @@ it.each([
     mocks.previews.mockResolvedValue(answer);
     await render();
     expect(preview()).toBeNull();
-    await click("Thread tools");
+    await click("Task tools");
     expect(document.body.textContent).toContain("Computer tools");
     await click("Open agent browser");
     expect(mocks.browser).toHaveBeenCalledOnce();
@@ -200,7 +200,7 @@ it("moves ordinary local/external browsing to tools and preserves direct takeove
   ];
   await render();
   expect(container.textContent).not.toContain("On localhost");
-  await click("Thread tools");
+  await click("Task tools");
   await click("Agent browser · localhost");
   expect(mocks.browser).toHaveBeenCalledOnce();
   mocks.home.conversations = [

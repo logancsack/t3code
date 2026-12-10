@@ -14,6 +14,7 @@ import {
 import { useSettingsScope } from "./SettingsScopeContext";
 import { isAldoCloud } from "../../aldo/api";
 import { ALDO_ARCHIVE_EMPTY } from "../../aldo/AldoEmptyStates";
+import { ALDO_TASK_COPY } from "../../aldo/taskCopy";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { readLocalApi } from "../../localApi";
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
@@ -209,7 +210,10 @@ export function ArchivedThreadsPanel() {
       if (clicked === "unarchive" || clicked === "delete")
         await handleThreadAction(clicked, thread);
     });
-    reportFailure(result, gt("Archived thread action failed"));
+    reportFailure(
+      result,
+      isAldoCloud ? ALDO_TASK_COPY.archivedTaskActionFailed : gt("Archived thread action failed"),
+    );
   };
 
   return (
@@ -228,10 +232,16 @@ export function ArchivedThreadsPanel() {
                   <ArchiveIcon className="size-3.5 text-muted-foreground" />
                 )}
                 {isLoadingArchive
-                  ? gt("Loading archived threads")
+                  ? isAldoCloud
+                    ? ALDO_TASK_COPY.loadingArchivedTasks
+                    : gt("Loading archived threads")
                   : archiveError
-                    ? gt("Could not load archived threads")
-                    : gt("No archived threads")}
+                    ? isAldoCloud
+                      ? ALDO_TASK_COPY.couldNotLoadArchivedTasks
+                      : gt("Could not load archived threads")
+                    : isAldoCloud
+                      ? ALDO_TASK_COPY.noArchivedTasks
+                      : gt("No archived threads")}
               </span>
             }
             description={

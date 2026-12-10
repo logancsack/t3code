@@ -215,7 +215,7 @@ export default function ResultCard(props: {
               <ChevronDownIcon aria-hidden className="size-4 rotate-180" strokeWidth={1.75} />
             </button>
             <span className="-me-1.5">
-              <ThreadLink target={c.thread} className={ICON_BUTTON} label="Open the thread">
+              <ThreadLink target={c.thread} className={ICON_BUTTON} label="Open task">
                 <ArrowUpRightIcon className="size-4" strokeWidth={1.75} />
               </ThreadLink>
             </span>

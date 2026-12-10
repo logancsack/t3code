@@ -22,7 +22,7 @@ export const ALDO_SIMPLE_PLACES: ReadonlyArray<{
   readonly place: AldoSimplePlace;
   readonly label: string;
 }> = [
-  { place: "aldo", label: "Aldo" },
+  { place: "aldo", label: "Chat" },
   { place: "needs", label: "Needs you" },
   { place: "library", label: "Library" },
 ];

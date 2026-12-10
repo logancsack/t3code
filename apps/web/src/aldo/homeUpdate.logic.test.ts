@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { distinctSources, homeUpdateOf, legacyHomeUpdate, safeUpdateUrl } from "./homeUpdate.logic";
+import {
+  distinctSources,
+  homeUpdateOf,
+  legacyHomeUpdate,
+  safeUpdateUrl,
+  sourceTaskLabel,
+} from "./homeUpdate.logic";
 
 const target = { environmentId: "aldo-demo", threadId: "work" };
 const update = {
@@ -104,5 +110,14 @@ describe("distinctSources", () => {
       { url: "https://nodejs.org/en/download", label: "Node downloads" },
     ];
     expect(distinctSources(sources)).toEqual(sources);
+  });
+});
+
+describe("sourceTaskLabel", () => {
+  it("formats task names as From: <Name> task without doubling task", () => {
+    expect(sourceTaskLabel("Panes SEO")).toBe("From: Panes SEO task");
+    expect(sourceTaskLabel("Panes SEO task")).toBe("From: Panes SEO task");
+    expect(sourceTaskLabel("Work update")).toBe("From: Task");
+    expect(sourceTaskLabel("")).toBe("From: Task");
   });
 });

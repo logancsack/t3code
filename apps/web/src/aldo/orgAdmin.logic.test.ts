@@ -353,7 +353,7 @@ describe("their words", () => {
 
   it("says what stopping does before it's done", () => {
     expect(aldoStopSentence(running(), false)).toBe(
-      "Its Agent’s computer and Windows computer go to sleep now, saving 120 credits an hour. Files and memory are kept. dana@linden.com opens the thread to carry on, and gets a note saying you stopped it.",
+      "Its Agent’s computer and Windows computer go to sleep now, saving 120 credits an hour. Files and memory are kept. dana@linden.com opens the task to carry on, and gets a note saying you stopped it.",
     );
     expect(
       aldoStopSentence(
@@ -361,10 +361,10 @@ describe("their words", () => {
         true,
       ),
     ).toBe(
-      "Its GPU computer goes to sleep now, saving 310 credits an hour. Files and memory are kept. Open the thread to carry on.",
+      "Its GPU computer goes to sleep now, saving 310 credits an hour. Files and memory are kept. Open the task to carry on.",
     );
     expect(aldoStopAllSentence([running(), running({ id: "t2", canStop: false })])).toMatch(
-      /^Every machine in 1 thread goes to sleep now, saving 120 credits an hour\..* 1 thread of an owner’s keeps running; only owners stop those\.$/,
+      /^Every machine in 1 task goes to sleep now, saving 120 credits an hour\..* 1 task of an owner’s keeps running; only owners stop those\.$/,
     );
   });
 

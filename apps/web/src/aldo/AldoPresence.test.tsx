@@ -250,7 +250,7 @@ it("clears one dismissed item with its ✕ and Clear all takes the rest, each wi
   expect(document.querySelector('[aria-label="Restore Thread a"]')).not.toBeNull();
   press("Clear all");
   expect(text()).toContain("Cleared 2 things");
-  expect(text()).toContain("Threads are archived, not deleted.");
+  expect(text()).toContain("Tasks are archived, not deleted.");
   // Nothing was sent: it can still be undone, and the empty list stays to say so.
   expect(remove).not.toHaveBeenCalled();
   expect(text()).toContain("Nothing dismissed");

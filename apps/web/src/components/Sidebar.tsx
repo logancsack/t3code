@@ -142,9 +142,12 @@ import { aldoNewThreadPlace, startAldoThread } from "../aldo/newThread";
 import { useAldoSidebarOrder } from "../aldo/sidebarOrder";
 import {
   AldoArchivedThreadsLink,
+  AldoSidebarChatLink,
+  AldoSidebarTasksHeading,
   AldoSidebarThreadsSkeleton,
   useAldoThreadsLoading,
 } from "../aldo/AldoSidebarList";
+import { ALDO_TASK_COPY } from "../aldo/taskCopy";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
@@ -1328,7 +1331,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
-              { id: "new-thread", label: gt("New thread") },
+              { id: "new-thread", label: isAldoCloud ? ALDO_TASK_COPY.newTask : gt("New thread") },
               { id: "copy-path", label: gt("Copy path") },
               ...(canPinProject(group)
                 ? [
@@ -3078,6 +3081,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
+            {isAldoCloud ? <AldoSidebarChatLink /> : null}
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
               projectScope={
@@ -3340,7 +3344,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     ref={searchResultsListRef}
                     id="sidebar-thread-search-results"
                     role="listbox"
-                    aria-label={gt("Thread search results")}
+                    aria-label={
+                      isAldoCloud ? ALDO_TASK_COPY.taskSearchResults : gt("Thread search results")
+                    }
                     className="flex flex-col gap-px"
                   >
                     {threadSearchResults.map((thread, index) => {
@@ -3397,10 +3403,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
               >
                 {threadSearch.isPending
-                  ? gt("Searching thread messages…")
+                  ? isAldoCloud
+                    ? ALDO_TASK_COPY.searchingTaskMessages
+                    : gt("Searching thread messages…")
                   : threadSearch.failed
-                    ? gt("Couldn't search thread messages")
-                    : gt("No threads found")}
+                    ? isAldoCloud
+                      ? ALDO_TASK_COPY.couldNotSearchTaskMessages
+                      : gt("Couldn't search thread messages")
+                    : isAldoCloud
+                      ? ALDO_TASK_COPY.noTasksFound
+                      : gt("No threads found")}
               </p>
             )
           ) : null}
@@ -3437,15 +3449,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     <span>
                       {settledCount > 0
                         ? scopedProjectGroups.length > 1
-                          ? gt("No active threads in these projects")
-                          : gt("No active threads in {project}", {
-                              project: scopedProjectGroups[0]!.displayName,
-                            })
+                          ? isAldoCloud
+                            ? ALDO_TASK_COPY.noActiveTasksInProjects
+                            : gt("No active threads in these projects")
+                          : isAldoCloud
+                            ? ALDO_TASK_COPY.noActiveTasksInProject(
+                                scopedProjectGroups[0]!.displayName,
+                              )
+                            : gt("No active threads in {project}", {
+                                project: scopedProjectGroups[0]!.displayName,
+                              })
                         : scopedProjectGroups.length > 1
-                          ? gt("No threads in these projects yet")
-                          : gt("No threads in {project} yet", {
-                              project: scopedProjectGroups[0]!.displayName,
-                            })}
+                          ? isAldoCloud
+                            ? ALDO_TASK_COPY.noTasksInProjectsYet
+                            : gt("No threads in these projects yet")
+                          : isAldoCloud
+                            ? ALDO_TASK_COPY.noTasksInProjectYet(
+                                scopedProjectGroups[0]!.displayName,
+                              )
+                            : gt("No threads in {project} yet", {
+                                project: scopedProjectGroups[0]!.displayName,
+                              })}
                     </span>
                     <button
                       type="button"
@@ -3455,11 +3479,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       <T>Show all projects</T>
                     </button>
                   </>
+                ) : isAldoCloud ? (
+                  ALDO_TASK_COPY.noTasksYet
                 ) : (
                   <T>No threads yet</T>
                 )}
               </div>
             )
+          ) : null}
+          {isAldoCloud && !isSearchingThreads && !aldoThreadsLoading ? (
+            <AldoSidebarTasksHeading
+              count={
+                pinnedThreads.length +
+                activeThreads.length +
+                workingThreads.length +
+                snoozedThreads.length +
+                settledCount
+              }
+            />
           ) : null}
           {!isSearchingThreads ? (
             <TooltipProvider
@@ -3790,7 +3827,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           {olderSettledShelf.loading
                             ? gt("Loading")
                             : olderSettledShelf.failed
-                              ? gt("Could not load older threads. Retry")
+                              ? isAldoCloud
+                                ? ALDO_TASK_COPY.couldNotLoadOlderTasks
+                                : gt("Could not load older threads. Retry")
                               : gt(
                                   "{count, plural, one {Show {count} more} other {Show {count} more}}",
                                   {

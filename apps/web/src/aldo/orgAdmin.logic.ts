@@ -475,8 +475,8 @@ export function aldoCreditDay(isoDay: string): string {
 /** What admins see, said at the foot of a member's page. */
 export function aldoWhatAdminsSee(email: string, you: boolean): string {
   return you
-    ? "Your admins see what you see here: titles, credits and machines. What’s in your threads stays yours."
-    : `You see titles, credits and machines. What’s in ${email}’s threads stays theirs.`;
+    ? "Your admins see what you see here: titles, credits and machines. What’s in your tasks stays yours."
+    : `You see titles, credits and machines. What’s in ${email}’s tasks stays theirs.`;
 }
 
 /** What stopping a thread's machines does, before it's done. */
@@ -485,8 +485,8 @@ export function aldoStopSentence(thread: AldoRunningThread, yours: boolean): str
   const verb = thread.machines.length === 1 ? "goes" : "go";
   const saving = thread.perHour ? `, saving ${aldoCredits(thread.perHour)} credits an hour` : "";
   const after = yours
-    ? "Open the thread to carry on."
-    : `${thread.member.email} opens the thread to carry on, and gets a note saying you stopped it.`;
+    ? "Open the task to carry on."
+    : `${thread.member.email} opens the task to carry on, and gets a note saying you stopped it.`;
   return `Its ${machines} ${verb} to sleep now${saving}. Files and memory are kept. ${after}`;
 }
 
@@ -496,9 +496,9 @@ export function aldoStopAllSentence(threads: ReadonlyArray<AldoRunningThread>): 
   const perHour = stoppable.reduce((sum, t) => sum + t.perHour, 0);
   const left = threads.length - stoppable.length;
   const owners = left
-    ? ` ${left === 1 ? "1 thread of an owner’s keeps running" : `${left} threads of owners keep running`}; only owners stop those.`
+    ? ` ${left === 1 ? "1 task of an owner’s keeps running" : `${left} tasks of owners keep running`}; only owners stop those.`
     : "";
-  return `Every machine in ${stoppable.length === 1 ? "1 thread" : `${stoppable.length} threads`} goes to sleep now, saving ${aldoCredits(perHour)} credits an hour. Files and memory are kept, and each member gets a note in their thread.${owners}`;
+  return `Every machine in ${stoppable.length === 1 ? "1 task" : `${stoppable.length} tasks`} goes to sleep now, saving ${aldoCredits(perHour)} credits an hour. Files and memory are kept, and each member gets a note in their task.${owners}`;
 }
 
 /**

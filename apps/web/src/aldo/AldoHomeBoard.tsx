@@ -305,7 +305,7 @@ export function UpcomingSection(props: {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                 <span className="font-medium">
-                  {d.held ? "Due, waiting for the thread" : dueIn(d.dueAt, props.now)}
+                  {d.held ? "Due, waiting for the task" : dueIn(d.dueAt, props.now)}
                 </span>
                 <Badge variant="outline" size="sm">
                   {deliveryLabel(d)}

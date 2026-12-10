@@ -152,8 +152,8 @@ export function AldoOrganizationPage() {
           leaving.leaving !== undefined
             ? aldoLeaveLine(org, leaving.leaving)
             : leaving.error
-              ? `Couldn’t check what leaving does to your threads. ${leaving.error}`
-              : "Checking what leaving does to your threads…"
+              ? `Couldn’t check what leaving does to your tasks. ${leaving.error}`
+              : "Checking what leaving does to your tasks…"
         }
         ready={leaving.leaving !== undefined}
         action="Leave"

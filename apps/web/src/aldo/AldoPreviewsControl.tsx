@@ -186,7 +186,7 @@ export function AldoPreviewsControl(props: {
         toastManager.add({
           type: "success",
           title: `Merged ${aldoPullRequestShortRef(pr, pullRequests)}`,
-          description: "CI/deploy results appear here. Failures return to the original thread.",
+          description: "CI/deploy results appear here. Failures return to the original task.",
         }),
       )
       .catch((cause: unknown) =>
@@ -273,7 +273,7 @@ export function AldoPreviewsControl(props: {
     <Menu onOpenChange={(open) => open && refresh()}>
       <MenuTrigger
         ref={toolsTrigger}
-        aria-label="Thread tools"
+        aria-label="Task tools"
         className={`${aldoHeaderControl} size-9 md:size-8`}
       >
         <EllipsisIcon className="size-[18px]" />

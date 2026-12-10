@@ -326,7 +326,7 @@ function NewMenu(props: {
   const trigger = (
     <button
       type="button"
-      aria-label="New thread"
+      aria-label="New task"
       // It opens a menu: open whenever there's somewhere to start, a project included.
       disabled={starting || (!props.general && !props.repositories && !props.projects)}
       className={cn(ICON_BUTTON, "size-9 text-foreground/70")}
@@ -351,7 +351,7 @@ function NewMenu(props: {
       <MenuPopup align="end" className="min-w-52">
         {props.repositories ? (
           <MenuItem onClick={() => openAldoRepositoryPicker("existing")}>
-            <FolderGit2Icon className="size-4" /> Thread in a repository
+            <FolderGit2Icon className="size-4" /> Task in a repository
           </MenuItem>
         ) : null}
         <MenuItem disabled={!props.projects} onClick={() => openAldoRepositoryPicker("new")}>

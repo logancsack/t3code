@@ -293,6 +293,7 @@ import {
 } from "./preparingComposerImages";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { isAldoCloud } from "../../aldo/api";
+import { ALDO_TASK_COPY } from "../../aldo/taskCopy";
 import { AldoAttachMenu } from "../../aldo/AldoAttach";
 import { aldoRoutesModels } from "../../aldo/directory";
 import { startAldoUpload } from "../../aldo/files";
@@ -379,6 +380,8 @@ export interface ChatComposerProps {
   renderLeadingControl?: ((size: "sm" | "xs") => ReactNode) | undefined;
   /** Aldo: what an empty composer says when nothing else needs saying. */
   idlePlaceholder?: string | undefined;
+  /** Aldo: compact placeholder shown on a phone before expanding the composer. */
+  collapsedIdlePlaceholder?: string | undefined;
   pendingUserInputNote?: string | null | undefined;
   supportsQuestionAttachments: boolean;
   maxFileAttachmentBytes: number | null;
@@ -521,6 +524,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     attachmentUploadsDeferred = false,
     renderLeadingControl,
     idlePlaceholder,
+    collapsedIdlePlaceholder,
     pendingUserInputNote,
     supportsQuestionAttachments,
     maxFileAttachmentBytes,
@@ -3640,7 +3644,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   ) : showProviderUnavailable ? (
                     gt("Enable a provider in Settings")
                   ) : (
-                    gt("Ask anything...")
+                    (collapsedIdlePlaceholder ?? idlePlaceholder ?? gt("Ask anything..."))
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
@@ -3827,7 +3831,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                                   "Type your own answer, or leave this blank to use the selected option",
                                 )
                           : projectSelectionRequired
-                            ? gt("Choose a project above to start a thread")
+                            ? isAldoCloud
+                              ? ALDO_TASK_COPY.chooseProjectToStartTask
+                              : gt("Choose a project above to start a thread")
                             : showProviderUnavailable
                               ? gt("Enable a provider in Settings to send a message")
                               : (offeredPromptSuggestion ??

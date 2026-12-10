@@ -125,7 +125,7 @@ export function AldoPresence(props: {
   const dismiss = (ids: ReadonlyArray<string>, what: string) => {
     setNote({
       text: `Dismissed ${what}`,
-      sub: "Still waiting in its thread. Nothing was answered.",
+      sub: "Still waiting in its task. Nothing was answered.",
       undo: () => restore(ids, null),
     });
     dismissNeedsYou(ids).catch(() => setNote({ text: "Couldn't dismiss it" }));
@@ -137,7 +137,7 @@ export function AldoPresence(props: {
   const clear = (ids: ReadonlyArray<string>, what: string) => {
     setNote({
       text: `Cleared ${what}`,
-      sub: "Threads are archived, not deleted.",
+      sub: "Tasks are archived, not deleted.",
       clears: true,
       undo: () => {
         undoClearDismissed();

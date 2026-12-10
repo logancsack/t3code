@@ -33,7 +33,7 @@ import {
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 const AGENT_INBOX_DESCRIPTION =
-  "Your agents’ own email address, shared by all your threads: for signing up for things, getting codes and links, and writing to people for a task. It isn’t your mail.";
+  "Your agents’ own email address, shared by all your tasks: for signing up for things, getting codes and links, and writing to people for a task. It isn’t your mail.";
 
 /** Picking the agents' address: a handle at Aldo's mail domain, checked as it's typed, claimed for good. */
 function ClaimAgentAddress(props: {

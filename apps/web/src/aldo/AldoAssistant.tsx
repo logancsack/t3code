@@ -517,10 +517,10 @@ export function AldoComposer(props: {
             rows={1}
             className="block max-h-[132px] min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-6 outline-none placeholder:text-muted-foreground/75 sm:text-[15px]"
             autoComplete="off"
-            aria-label="Message Aldo"
+            aria-label="Ask or direct Aldo"
             enterKeyHint={coarse ? "enter" : "send"}
             value={text}
-            placeholder={live ? "Or type to Aldo…" : "Message Aldo"}
+            placeholder={live ? "Or type to Aldo…" : "Ask or direct Aldo"}
             onChange={(event) => {
               setText(event.target.value);
               read(event.target.value.length > 0);

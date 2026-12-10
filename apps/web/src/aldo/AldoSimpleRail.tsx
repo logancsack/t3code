@@ -184,7 +184,7 @@ function PhoneSheet() {
       >
         <SheetHeader className="sr-only">
           <SheetTitle>Aldo</SheetTitle>
-          <SheetDescription>Aldo, what needs you, and your Library.</SheetDescription>
+          <SheetDescription>Chat, what needs you, and your Library.</SheetDescription>
         </SheetHeader>
         <nav
           aria-label="Aldo"

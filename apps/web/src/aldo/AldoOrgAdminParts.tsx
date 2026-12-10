@@ -94,7 +94,7 @@ export function RunningRow(props: {
       <RunningDot />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-foreground text-sm [overflow-wrap:anywhere]">
-          {thread.title || "Untitled thread"}
+          {thread.title || "Untitled task"}
         </span>
         <span className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
           {props.whose ? `${whose} · ` : ""}
@@ -152,7 +152,7 @@ export function StopSheet(props: {
       <DialogPopup>
         <DialogHeader>
           <DialogTitle className="pe-8 [overflow-wrap:anywhere]">
-            Stop “{thread.title || "Untitled thread"}”?
+            Stop “{thread.title || "Untitled task"}”?
           </DialogTitle>
           <DialogDescription>{aldoStopSentence(thread, yours)}</DialogDescription>
         </DialogHeader>
@@ -205,9 +205,7 @@ export function StopAllSheet(props: {
           toastManager.add({
             type: "success",
             title:
-              stopped === 1
-                ? "1 thread’s machines stopped"
-                : `${stopped} threads’ machines stopped`,
+              stopped === 1 ? "1 task’s machines stopped" : `${stopped} tasks’ machines stopped`,
           });
           refreshOrgUsage();
           props.onStopped();
@@ -232,7 +230,7 @@ export function StopAllSheet(props: {
         </DialogHeader>
         <DialogPanel>
           <label className="block space-y-1.5">
-            <span className="text-sm">Note for each thread (optional)</span>
+            <span className="text-sm">Note for each task (optional)</span>
             <Textarea
               value={note}
               maxLength={300}
@@ -247,7 +245,7 @@ export function StopAllSheet(props: {
             Cancel
           </DialogClose>
           <Button variant="destructive" disabled={busy || !count} onClick={stop}>
-            Stop {count === 1 ? "1 thread" : `${count} threads`}
+            Stop {count === 1 ? "1 task" : `${count} tasks`}
           </Button>
         </DialogFooter>
       </DialogPopup>

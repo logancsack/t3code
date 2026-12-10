@@ -3,6 +3,8 @@ import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled"
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
+import { isAldoCloud } from "../aldo/api";
+import { ALDO_TASK_COPY } from "../aldo/taskCopy";
 
 export type ThreadActionMenuId =
   | "find"
@@ -150,7 +152,13 @@ export function buildThreadActionMenuItems(
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canFind
-      ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
+      ? [
+          {
+            id: "find" as const,
+            label: isAldoCloud ? ALDO_TASK_COPY.findInTask : resolve(msg("Find in thread")),
+            icon: "text-search",
+          },
+        ]
       : []),
     ...(state.moveProject
       ? [
@@ -165,7 +173,9 @@ export function buildThreadActionMenuItems(
       ? [
           {
             id: "new-thread-on-branch" as const,
-            label: resolve(msg("New thread on {branch}", { branch: state.branch })),
+            label: isAldoCloud
+              ? ALDO_TASK_COPY.newTaskOnBranch(state.branch)
+              : resolve(msg("New thread on {branch}", { branch: state.branch })),
             icon: "message-square-plus",
           },
         ]
@@ -173,8 +183,16 @@ export function buildThreadActionMenuItems(
     ...(state.supports.pinning
       ? [
           state.isPinned
-            ? { id: "unpin" as const, label: resolve(msg("Unpin thread")), icon: "pin-off" }
-            : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
+            ? {
+                id: "unpin" as const,
+                label: isAldoCloud ? ALDO_TASK_COPY.unpinTask : resolve(msg("Unpin thread")),
+                icon: "pin-off",
+              }
+            : {
+                id: "pin" as const,
+                label: isAldoCloud ? ALDO_TASK_COPY.pinTask : resolve(msg("Pin thread")),
+                icon: "pin",
+              },
         ]
       : []),
     ...(state.supports.settlement
@@ -182,16 +200,24 @@ export function buildThreadActionMenuItems(
           state.isSettled
             ? {
                 id: "unsettle" as const,
-                label: resolve(msg("Un-settle thread")),
+                label: isAldoCloud ? ALDO_TASK_COPY.unsettleTask : resolve(msg("Un-settle thread")),
                 icon: "circle-check",
               }
-            : { id: "settle" as const, label: resolve(msg("Settle thread")), icon: "circle-check" },
+            : {
+                id: "settle" as const,
+                label: isAldoCloud ? ALDO_TASK_COPY.settleTask : resolve(msg("Settle thread")),
+                icon: "circle-check",
+              },
         ]
       : []),
     ...(state.supports.snooze
       ? [
           state.isSnoozed
-            ? { id: "unsnooze" as const, label: resolve(msg("Wake thread")), icon: "clock" }
+            ? {
+                id: "unsnooze" as const,
+                label: isAldoCloud ? ALDO_TASK_COPY.wakeTask : resolve(msg("Wake thread")),
+                icon: "clock",
+              }
             : {
                 id: "snooze" as const,
                 label: resolve(msg("Snooze", { $context: "verb, snooze the thread" })),
@@ -214,7 +240,7 @@ export function buildThreadActionMenuItems(
       : []),
     {
       id: "rename",
-      label: resolve(msg("Rename thread")),
+      label: isAldoCloud ? ALDO_TASK_COPY.renameTask : resolve(msg("Rename thread")),
       icon: "pencil",
       disabled: state.canRename === false,
       separatorBefore: true,
@@ -299,16 +325,22 @@ export function buildThreadActionMenuItems(
           : []),
         {
           id: "copy-thread",
-          label: resolve(msg("Thread", { $context: "copy the thread contents" })),
+          label: isAldoCloud
+            ? ALDO_TASK_COPY.task
+            : resolve(msg("Thread", { $context: "copy the thread contents" })),
           icon: "message-square",
         },
-        { id: "copy-thread-id", label: resolve(msg("Thread ID")), icon: "hash" },
+        {
+          id: "copy-thread-id",
+          label: isAldoCloud ? ALDO_TASK_COPY.taskId : resolve(msg("Thread ID")),
+          icon: "hash",
+        },
       ],
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
     {
       id: "archive",
-      label: resolve(msg("Archive thread")),
+      label: isAldoCloud ? ALDO_TASK_COPY.archiveTask : resolve(msg("Archive thread")),
       icon: "archive",
       disabled: state.isRunning,
       separatorBefore: true,

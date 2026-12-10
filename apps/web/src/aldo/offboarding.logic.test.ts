@@ -290,7 +290,7 @@ describe("leaving", () => {
       "Your 1 thread in Linden Partners stays with it: it leaves your account now, and its admins can hand it to a colleague. Your other threads, computers and vault stay yours, and your seat on its plan ends. To come back, you’ll need a new invite.",
     );
     expect(aldoLeaveLine(org(), null)).toBe(
-      "Your threads, computers, vault and plan stay yours. To come back, you’ll need a new invite.",
+      "Your tasks, computers, vault and plan stay yours. To come back, you’ll need a new invite.",
     );
     expect(aldoManagedLeaveLine(org())).toBe(
       "Linden Partners manages your account, so an admin there removes you.",

@@ -39,18 +39,18 @@ export const ALDO_MOMENT_EMAIL_ROWS: ReadonlyArray<{
 }> = [
   {
     kind: "done",
-    title: "When a thread is done",
+    title: "When a task is done",
     description: "What it came to, with links to what it made.",
   },
   {
     kind: "needsYou",
-    title: "When a thread needs you",
+    title: "When a task needs you",
     description:
-      "Its question, with the answers as buttons you check before sending. An approval opens on Home: it’s never made from an email.",
+      "Its question, with the answers as buttons you check before sending. An approval opens in Chat: it’s never made from an email.",
   },
   {
     kind: "failed",
-    title: "When a thread stops",
+    title: "When a task stops",
     description: "Why it stopped, and what to do next.",
   },
 ];

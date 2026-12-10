@@ -125,7 +125,7 @@ export const ALDO_SETTINGS_SEARCH_ITEMS = [
   {
     id: "aldo-context-budget",
     title: "Conversation length",
-    description: "How long a thread runs before Aldo summarizes earlier context",
+    description: "How long a task runs before Aldo summarizes earlier context",
     to: "/settings/agents",
     searchTerms: ["long conversations context budget compact compaction tokens summarize"],
     aldoCloudOnly: true,
@@ -193,7 +193,7 @@ export const ALDO_SETTINGS_SEARCH_ITEMS = [
   {
     id: "aldo-memory",
     title: "Memory",
-    description: "Facts your agents remember about you across threads",
+    description: "Facts your agents remember about you across tasks",
     to: "/settings/memory",
     searchTerms: ["memory remembered facts what agents know about me notes forget about you"],
     aldoCloudOnly: true,
@@ -221,7 +221,7 @@ export const ALDO_SETTINGS_SEARCH_ITEMS = [
   {
     id: "aldo-interests",
     title: "Your work focus",
-    description: "Topics that shape starter ideas on Home",
+    description: "Topics that shape starter ideas in Chat",
     to: "/settings/instructions",
     searchTerms: [
       "interests what you hand aldo welcome starters ideas home work focus business finance documents media research code",
@@ -244,7 +244,7 @@ export const ALDO_SETTINGS_SEARCH_ITEMS = [
   {
     id: "aldo-notifications",
     title: "Push notifications on this device",
-    description: "Browser and phone push alerts when a thread finishes or needs you",
+    description: "Browser and phone push alerts when a task finishes or needs you",
     to: "/settings/notifications",
     searchTerms: ["push alerts notify phone browser finished needs you notifications"],
     aldoCloudOnly: true,
@@ -252,7 +252,7 @@ export const ALDO_SETTINGS_SEARCH_ITEMS = [
   {
     id: "aldo-notification-sound",
     title: "Play a chime",
-    description: "Soft sound in open tabs when a thread finishes or needs you",
+    description: "Soft sound in open tabs when a task finishes or needs you",
     to: "/settings/notifications",
     searchTerms: ["notifications chime sound audio alert ding"],
     aldoCloudOnly: true,
@@ -271,7 +271,7 @@ export const ALDO_SETTINGS_SEARCH_ITEMS = [
     id: "aldo-fallback-emails",
     title: "Fallback emails",
     description:
-      "Emails sent if push alerts are off and a finished thread or approval waits 5 minutes",
+      "Emails sent if push alerts are off and a finished task or approval waits 5 minutes",
     to: "/settings/notifications",
     targetId: "aldo-fallback-emails",
     searchTerms: ["email notifications fallback unseen approvals finished threads"],
@@ -384,7 +384,7 @@ export const ALDO_SETTINGS_SEARCH_ITEMS = [
   {
     id: "aldo-simple-mode",
     title: "View (Simple or Full)",
-    description: "Simple view shows Aldo, Needs you and Library; Full view adds the thread sidebar",
+    description: "Simple view shows Chat, Needs you and Library; Full view adds the task sidebar",
     to: "/settings/general",
     targetId: "aldo-simple-mode",
     searchTerms: [
@@ -413,7 +413,7 @@ export const ALDO_SETTINGS_SEARCH_ITEMS = [
   {
     id: "aldo-preload",
     title: "Keep agents ready",
-    description: "Start or wake an agent’s computer ahead of time so threads open faster",
+    description: "Start or wake an agent’s computer ahead of time so tasks open faster",
     to: "/settings/general",
     searchTerms: ["speed preload have agents ready start computer wake open thread faster waiting"],
     aldoCloudOnly: true,
@@ -467,7 +467,7 @@ export const ALDO_SETTINGS_SEARCH_ITEMS = [
   {
     id: "aldo-environments",
     title: "Ready-to-go environments",
-    description: "Prebuilt dependencies and dev services so coding threads start fast",
+    description: "Prebuilt dependencies and dev services so coding tasks start fast",
     to: "/settings/code",
     searchTerms: [
       "environments ready-to-go setup install build workspace computer prebuilt dependencies",
@@ -527,7 +527,7 @@ export const ALDO_SETTINGS_SEARCH_ITEMS = [
   {
     id: "aldo-running",
     title: "Running now",
-    description: "Every machine running in your organization’s threads",
+    description: "Every machine running in your organization’s tasks",
     to: "/settings/running",
     searchTerms: ["running now active machines computers threads org cost priciest"],
     aldoCloudOnly: true,

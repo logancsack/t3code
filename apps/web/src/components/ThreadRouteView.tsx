@@ -1,4 +1,5 @@
 import { isAldoCloud, isAldoEnvironmentId } from "../aldo/api";
+import { ALDO_TASK_COPY } from "../aldo/taskCopy";
 import {
   aldoEnvironmentMissing,
   subscribeAldoDirectoryRefresh,
@@ -242,7 +243,19 @@ export function ThreadRouteView({
       redirect = <Navigate to="/" replace />;
     }
   } else if (cloudEnvironmentUnavailable) {
-    view = (
+    view = isAldoCloud ? (
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+        <p role="status" className="font-medium text-foreground">
+          {entry?.unsupportedReason ?? ALDO_TASK_COPY.taskNoLongerAvailable}
+        </p>
+        <Link
+          to="/"
+          className="inline-flex min-h-11 items-center rounded-md px-4 text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          {ALDO_TASK_COPY.chat}
+        </Link>
+      </div>
+    ) : (
       <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
         <p role="status" className="font-medium text-foreground">
           {entry?.unsupportedReason ?? <T>Thread no longer available</T>}

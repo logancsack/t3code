@@ -184,7 +184,7 @@ const AUDIENCE: Record<AldoAudience, { icon: LucideIcon; label: string; detail: 
 
 /** Who can open one thing, in a sentence: a file no link was made for stays in the thread. */
 function audienceDetail(audience: AldoAudience | null, url: string | null): string {
-  if (audience === "private" && !url) return "Only you can open it, in this thread.";
+  if (audience === "private" && !url) return "Only you can open it, in this task.";
   return audience ? AUDIENCE[audience].detail : "It’s shared by link.";
 }
 
@@ -346,7 +346,7 @@ function GroupAudience(props: {
   const linked = items.some((item) => item.url !== null);
   const detail = alike
     ? first === "private" && !linked
-      ? "Only you can open them, in this thread."
+      ? "Only you can open them, in this task."
       : first === "public"
         ? "Anyone with their links can open them."
         : first === "private"

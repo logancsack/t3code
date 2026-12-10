@@ -224,7 +224,7 @@ export function describeAldoWakeFailure(message: string): AldoThreadStartView {
     tone: "failed",
     label: "Failed",
     title: "Couldn't wake its cloud agent",
-    body: "This thread's messages are on its computer, which didn't start.",
+    body: "This task's messages are on its computer, which didn't start.",
     reason: aldoStartReason(line.length > 300 ? `${line.slice(0, 299)}…` : line),
     step: null,
   };

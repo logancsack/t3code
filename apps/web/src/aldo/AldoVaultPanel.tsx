@@ -54,7 +54,7 @@ const SHELL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DELIVERY: Record<AldoSecretKind, { label: string; help: string }> = {
   env: {
     label: "Variable",
-    help: "Available in every thread’s shell and running services. Agents can read it directly, so use it for configuration or values an agent needs in full.",
+    help: "Available in every task’s shell and running services. Agents can read it directly, so use it for configuration or values an agent needs in full.",
   },
   request: {
     label: "Injected into requests",
@@ -144,7 +144,7 @@ function ago(iso: string | null): string {
 }
 
 function scopeLabel(scope: string): string {
-  return scope === EVERY_THREAD ? "All threads" : scope;
+  return scope === EVERY_THREAD ? "All tasks" : scope;
 }
 
 function useEnvironments() {
@@ -180,7 +180,7 @@ function ScopeSelect(props: { value: string; onChange: (value: string) => void; 
   ];
   return (
     <Select value={props.value} onValueChange={(value) => props.onChange(String(value))}>
-      <SelectTrigger className="h-8 min-w-40 text-xs" aria-label="Which threads get it">
+      <SelectTrigger className="h-8 min-w-40 text-xs" aria-label="Which tasks get it">
         <SelectValue>{scopeLabel(props.value)}</SelectValue>
       </SelectTrigger>
       <SelectPopup align="start" alignItemWithTrigger={false}>
@@ -512,7 +512,7 @@ export function AldoVaultPanel() {
           secret.kind === "request"
             ? `Saved ${secret.name}. Requests to ${secret.hosts} get it now; agents only see a placeholder.`
             : secret.kind === "file"
-              ? `Saved ${secret.name} to ${secret.path} in running threads.`
+              ? `Saved ${secret.name} to ${secret.path} in running tasks.`
               : `Saved ${secret.name}. New agent commands see it now; restart running previews to pick it up.`,
         );
         setSecret(null);
@@ -688,7 +688,7 @@ export function AldoVaultPanel() {
           <SettingsRow
             key={origin}
             title={origin}
-            description={`Not offered: you chose Never for this site when signing in in a thread’s browser${neverSave.synced ? "" : " (this browser only)"}.`}
+            description={`Not offered: you chose Never for this site when signing in in a task’s browser${neverSave.synced ? "" : " (this browser only)"}.`}
             control={
               <Button
                 type="button"
@@ -700,7 +700,7 @@ export function AldoVaultPanel() {
                     () => offerSavingLoginsFor(origin),
                     () =>
                       setNotice(
-                        `Signing in on ${origin} in a thread’s browser offers to save it again.`,
+                        `Signing in on ${origin} in a task’s browser offers to save it again.`,
                       ),
                   )
                 }

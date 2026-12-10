@@ -168,7 +168,7 @@ it("a turn's own ask is its question, answered with a tap, without extra link or
   );
   expect(el.textContent).not.toMatch(JARGON);
   expect(el.querySelector("input")).toBeNull();
-  expect(el.querySelector('a[aria-label="Open the thread"]')).not.toBeNull();
+  expect(el.querySelector('a[aria-label="Open task"]')).not.toBeNull();
   const primaryChoice = button("Aldo's included model usage");
   expect(primaryChoice.className).toContain("bg-foreground");
   expect(primaryChoice.className).toContain("rounded-xl");
@@ -638,7 +638,7 @@ it.each([
   );
   expect(el.textContent).toContain(`${expected} before this attempt finished.`);
   expect(el.textContent).toContain(
-    "Your conversation and files saved so far are still in this thread.",
+    "Your conversation and files saved so far are still in this task.",
   );
   expect(el.textContent).toContain("Retry asks Aldo to pick up where it stopped.");
   expect(el.textContent).not.toContain("your model went silent");

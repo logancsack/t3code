@@ -1,7 +1,7 @@
 // Aldo's words for empty lists in T3's own panels: what will show there and how it gets there.
 
 /** Settings → Archive, with nothing archived. */
-export const ALDO_ARCHIVE_EMPTY = "Threads you archive show here, ready to bring back.";
+export const ALDO_ARCHIVE_EMPTY = "Tasks you archive show here, ready to bring back.";
 
 /** Over the Files panel's tree while the thread's folder is empty. */
 export function AldoFilesEmpty() {

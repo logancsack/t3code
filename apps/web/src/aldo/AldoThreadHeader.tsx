@@ -58,12 +58,18 @@ function AldoThreadAppBar(props: ThreadProps) {
             render={
               <button
                 type="button"
-                aria-label={`About this thread: ${props.title}`}
+                aria-label={`About this task: ${props.title}`}
                 className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col justify-center rounded-lg px-1.5 text-left outline-none hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               />
             }
           >
-            <h2 className="truncate font-medium text-[15px] leading-5">{props.title}</h2>
+            <div className="flex min-w-0 items-center gap-1 text-[15px] leading-5">
+              <span className="shrink-0 font-normal text-muted-foreground">Chat</span>
+              <span aria-hidden className="shrink-0 text-muted-foreground/60">
+                ›
+              </span>
+              <h2 className="min-w-0 truncate font-medium text-foreground">{props.title}</h2>
+            </div>
             {subtitle ? (
               <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs leading-4">
                 {props.working ? (
@@ -88,7 +94,7 @@ function AldoThreadAppBar(props: ThreadProps) {
                 {props.onActions ? (
                   <button
                     type="button"
-                    aria-label={`Thread actions for ${props.title}`}
+                    aria-label={`Task actions for ${props.title}`}
                     onClick={(event) => {
                       props.onActions?.(event.currentTarget);
                       close();
@@ -96,7 +102,7 @@ function AldoThreadAppBar(props: ThreadProps) {
                     className={`${aldoCardRow} mt-2`}
                   >
                     <EllipsisIcon aria-hidden className="size-4 text-muted-foreground" />
-                    Thread actions
+                    Task actions
                   </button>
                 ) : null}
                 {project ? (
@@ -106,7 +112,7 @@ function AldoThreadAppBar(props: ThreadProps) {
                       current={props.environmentId}
                       currentThread={props.threadId}
                       close={close}
-                      label={`Threads in ${project.name}`}
+                      label={`Tasks in ${project.name}`}
                     />
                   </div>
                 ) : null}

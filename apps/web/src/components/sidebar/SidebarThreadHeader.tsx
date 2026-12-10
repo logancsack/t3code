@@ -9,6 +9,8 @@ import {
 } from "react";
 
 import { cn } from "~/lib/utils";
+import { isAldoCloud } from "../../aldo/api";
+import { ALDO_TASK_COPY } from "../../aldo/taskCopy";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -54,9 +56,13 @@ export function SidebarThreadHeader({
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
   const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
-  const newThreadLabel = newThreadShortcutLabel
-    ? gt("New thread ({shortcut})", { shortcut: newThreadShortcutLabel })
-    : gt("New thread");
+  const newThreadLabel = isAldoCloud
+    ? newThreadShortcutLabel
+      ? ALDO_TASK_COPY.newTaskShortcut(newThreadShortcutLabel)
+      : ALDO_TASK_COPY.newTask
+    : newThreadShortcutLabel
+      ? gt("New thread ({shortcut})", { shortcut: newThreadShortcutLabel })
+      : gt("New thread");
 
   return (
     <div className="flex items-center gap-1">
@@ -69,8 +75,12 @@ export function SidebarThreadHeader({
           value={searchQuery}
           onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
           onKeyDown={onSearchKeyDown}
-          placeholder={gt("Search", { $context: "search field placeholder" })}
-          aria-label={gt("Search threads")}
+          placeholder={
+            isAldoCloud
+              ? ALDO_TASK_COPY.searchTasks
+              : gt("Search", { $context: "search field placeholder" })
+          }
+          aria-label={isAldoCloud ? ALDO_TASK_COPY.searchTasks : gt("Search threads")}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={resultsVisible}
@@ -88,7 +98,7 @@ export function SidebarThreadHeader({
             size="icon-micro"
             variant="ghost-muted"
             className="shrink-0"
-            aria-label={gt("Clear thread search")}
+            aria-label={isAldoCloud ? ALDO_TASK_COPY.clearTaskSearch : gt("Clear thread search")}
             onClick={() => {
               onClearSearch();
               searchInputRef.current?.focus();
@@ -108,17 +118,23 @@ export function SidebarThreadHeader({
           </>
         ) : null}
         <SidebarHeaderIconButton
-          label={gt("New thread")}
+          label={isAldoCloud ? ALDO_TASK_COPY.newTask : gt("New thread")}
           tooltip={
             showNewThreadInProjectHint ? (
               <span className="flex flex-col gap-0.5">
                 <span>{newThreadLabel}</span>
                 <span className="text-muted-foreground">
-                  {newThreadInProjectShortcutLabel
-                    ? gt("New thread in current project: Shift+click ({shortcut})", {
-                        shortcut: newThreadInProjectShortcutLabel,
-                      })
-                    : gt("New thread in current project: Shift+click")}
+                  {isAldoCloud
+                    ? newThreadInProjectShortcutLabel
+                      ? ALDO_TASK_COPY.newTaskInCurrentProjectShortcut(
+                          newThreadInProjectShortcutLabel,
+                        )
+                      : ALDO_TASK_COPY.newTaskInCurrentProject
+                    : newThreadInProjectShortcutLabel
+                      ? gt("New thread in current project: Shift+click ({shortcut})", {
+                          shortcut: newThreadInProjectShortcutLabel,
+                        })
+                      : gt("New thread in current project: Shift+click")}
                 </span>
               </span>
             ) : (

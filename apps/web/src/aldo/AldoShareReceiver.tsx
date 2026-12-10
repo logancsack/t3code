@@ -197,7 +197,7 @@ async function openDraft(current: () => Openers): Promise<DraftId | null> {
     toastManager.add({
       type: "error",
       title: "Couldn't open what you shared",
-      description: "Start a thread in one of your projects, then share it again.",
+      description: "Start a task in one of your projects, then share it again.",
     });
   }
   return draft?.draftId ?? null;

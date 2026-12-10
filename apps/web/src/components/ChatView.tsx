@@ -1,5 +1,7 @@
 import { m } from "../i18n/messages";
 import { isAldoCloud, isAldoEnvironmentId } from "../aldo/api";
+import { AldoTaskExplainer } from "../aldo/AldoTaskExplainer";
+import { ALDO_TASK_COPY } from "../aldo/taskCopy";
 import { aldoRetryAfterReconnect } from "../aldo/retry.logic";
 import { useAldoPreload } from "../aldo/preload";
 import { useAldoFocusReport } from "../aldo/focus";
@@ -1294,7 +1296,9 @@ export default function ChatView(props: ChatViewProps) {
   const aldoThreadLoadingProps = {
     start: aldoThreadStart ?? aldoWakeFailure,
     label: aldoThreadDetailMissing
-      ? gt("Waking the cloud agent to load this thread…")
+      ? isAldoCloud
+        ? ALDO_TASK_COPY.wakingAgentToLoadTask
+        : gt("Waking the cloud agent to load this thread…")
       : gt("Loading messages…"),
     onRetry: aldoThreadStart === null ? aldoWake.retryWake : undefined,
   };
@@ -1876,15 +1880,10 @@ export default function ChatView(props: ChatViewProps) {
   // Aldo: a General thread, or one in a project Aldo keeps, has no branch to show.
   const aldoKeptRepo = useAldoKeptRepo(environmentId);
   const composerStripShowsGit = isGitRepo && !aldoKeptRepo;
-  const aldoComposerPlaceholder = !isAldoCloud
-    ? undefined
-    : aldoKeptRepo
-      ? aldoDraft
-        ? gt("Describe the task: research, an errand, a document…")
-        : gt("Reply, or ask for what's next…")
-      : aldoDraft
-        ? gt("Ask anything, @tag files/folders, $use skills, or / for commands")
-        : undefined;
+  const aldoComposerPlaceholder = isAldoCloud ? ALDO_TASK_COPY.taskPlaceholder : undefined;
+  const aldoCollapsedComposerPlaceholder = isAldoCloud
+    ? ALDO_TASK_COPY.taskPlaceholderCollapsed
+    : undefined;
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const composerMounted = !showProviderSubagentBar;
@@ -3627,6 +3626,10 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
+        {!embedded && isAldoCloud && isAldoEnvironmentId(activeThread.environmentId) ? (
+          <AldoTaskExplainer />
+        ) : null}
+
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
             findOptions={{
@@ -3965,6 +3968,7 @@ export default function ChatView(props: ChatViewProps) {
                                     : undefined
                                 }
                                 idlePlaceholder={aldoComposerPlaceholder}
+                                collapsedIdlePlaceholder={aldoCollapsedComposerPlaceholder}
                                 routeKind={routeKind}
                                 routeThreadRef={routeThreadRef}
                                 draftId={draftId}
@@ -3992,7 +3996,9 @@ export default function ChatView(props: ChatViewProps) {
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
                                   !canOperateThread
-                                    ? gt("This connection cannot change threads.")
+                                    ? isAldoCloud
+                                      ? ALDO_TASK_COPY.cannotChangeTasks
+                                      : gt("This connection cannot change threads.")
                                     : isEnvironmentChanging
                                       ? gt("Preparing machine")
                                       : isRevertingCheckpoint

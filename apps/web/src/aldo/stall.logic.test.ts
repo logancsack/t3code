@@ -130,9 +130,9 @@ describe("the stall's words", () => {
     expect(aldoWorkingWords([ask])).toBe(ALDO_WAITING_WORDS);
   });
 
-  it("asks Aldo about this thread in plain words", () => {
+  it("asks Aldo about this task in plain words", () => {
     expect(aldoStallQuestion(6)).toBe(
-      "This thread has made no progress for 6 minutes. What's it stuck on?",
+      "This task has made no progress for 6 minutes. What's it stuck on?",
     );
   });
 });

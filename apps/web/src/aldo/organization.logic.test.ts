@@ -112,10 +112,10 @@ describe("organizations", () => {
     const free = { ...plan, id: "complimentary", name: "Complimentary", credits: null };
     expect(aldoOrgPlanDetail(free)).toBe("Every seat is unmetered. Renews Nov 5.");
     expect(aldoOrgKeeps(onMax!, "yours")).toBe(
-      "Your threads, computers and vault stay yours, and your seat on its plan ends.",
+      "Your tasks, computers and vault stay yours, and your seat on its plan ends.",
     );
     expect(aldoOrgKeeps(org("member"), "theirs")).toBe(
-      "Their threads, computers, vault and plan stay theirs.",
+      "Their tasks, computers, vault and plan stay theirs.",
     );
   });
 

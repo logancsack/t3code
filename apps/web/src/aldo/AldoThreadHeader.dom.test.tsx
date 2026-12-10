@@ -135,29 +135,30 @@ async function click(label: string) {
   await act(async () => el!.click());
 }
 
-it("a phone's app bar goes back Home, and its title opens the thread's actions and project", async () => {
+it("a phone's app bar goes back to Chat with a Chat › Title breadcrumb and task popover", async () => {
   await render();
   expect(container.querySelector("h2")?.textContent).toBe(title);
+  expect(container.textContent).toContain("Chat›");
   expect(container.textContent).toContain("Aldo · Working");
-  await click("Home");
+  await click("Back to Chat");
   expect(host.close).toHaveBeenCalledOnce();
 
-  await click(`About this thread: ${title}`);
+  await click(`About this task: ${title}`);
   await vi.waitFor(() =>
     expect(document.querySelector('[data-slot="popover-popup"]')?.textContent).toContain(
-      "Threads in Aldo",
+      "Tasks in Aldo",
     ),
   );
   expect(document.querySelector('[data-slot="popover-popup"]')?.textContent).toContain(
     "Another thread",
   );
-  await click(`Thread actions for ${title}`);
+  await click(`Task actions for ${title}`);
   expect(host.actions).toHaveBeenCalledOnce();
 });
 
 it("a phone opens files, terminal and changes from the menu; a desktop keeps the breadcrumbs and its panel toggle", async () => {
   await render();
-  await click("Thread tools");
+  await click("Task tools");
   await click("Files, terminal and changes");
   expect(host.toggle).toHaveBeenCalledOnce();
 
@@ -167,8 +168,8 @@ it("a phone opens files, terminal and changes from the menu; a desktop keeps the
   root = createRoot(container);
   host.phone = false;
   await render();
-  expect(container.querySelector('[aria-label="Thread breadcrumb"]')).not.toBeNull();
-  await click("Thread tools");
+  expect(container.querySelector('[aria-label="Task breadcrumb"]')).not.toBeNull();
+  await click("Task tools");
   await vi.waitFor(() => expect(document.body.textContent).toContain("Open agent browser"));
   expect(document.body.textContent).not.toContain("Files, terminal and changes");
 });
@@ -192,14 +193,14 @@ it.each([
   { phase: "connected", protocol: 1, providerConnected: false, showsAction: false },
   { phase: "connected", protocol: 1, providerConnected: true, showsAction: true },
 ])(
-  "offers the follow-up in Thread tools only for a connected older computer with a model ($phase, protocol $protocol, provider $providerConnected)",
+  "offers the follow-up in Task tools only for a connected older computer with a model ($phase, protocol $protocol, provider $providerConnected)",
   async ({ phase, protocol, providerConnected, showsAction }) => {
     host.connection = { phase, protocol, cachedProtocol: 1 };
     host.providerConnected = providerConnected;
     await render();
     expect(container.textContent).not.toContain("Continue on a new machine");
     expect(container.textContent).not.toContain("Start a follow-up with another model");
-    await click("Thread tools");
+    await click("Task tools");
     await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
     const actions = Array.from(document.querySelectorAll('[role="menuitem"]'));
     const item = actions.find(

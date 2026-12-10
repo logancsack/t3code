@@ -73,7 +73,7 @@ export function RoutinesSection(props: {
   const act = async (routine: AldoRoutine, what: "run" | "pause" | "resume" | "delete") => {
     if (what === "delete") {
       const confirmed = await (requestConfirmDialog(
-        `Remove the routine "${routine.title}"? Its thread stays.`,
+        `Remove the routine "${routine.title}"? Its task stays.`,
         { variant: "destructive" },
       ) ?? Promise.resolve(true));
       if (!confirmed) return;
