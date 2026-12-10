@@ -107,11 +107,11 @@ const ALDO_SETTINGS_PAGES: Readonly<
   "/settings/members": {
     title: "Members",
     intro:
-      "Who’s in your organization and what each person can do. Everyone’s threads, computers and vault stay their own.",
+      "Who’s in your organization and what each person can do. Everyone’s tasks, computers and vault stay their own.",
   },
   "/settings/running": {
     title: "Running now",
-    intro: "Every machine running in your organization’s threads, priciest first.",
+    intro: "Every machine running in your organization’s tasks, priciest first.",
   },
   "/settings/activity": {
     title: "Activity",
@@ -163,8 +163,8 @@ const ALDO_SETTINGS_PAGES: Readonly<
     intro: "The open-source software Aldo is built with, and its licenses.",
   },
   "/settings/archived": {
-    title: "Archived threads",
-    intro: "Threads you archived, with their files. Restore one to put it back in your list.",
+    title: "Archived tasks",
+    intro: "Tasks you archived, with their files. Restore one to put it back in your list.",
   },
   "/settings/projects": {
     title: "Projects",
@@ -414,12 +414,9 @@ const ALDO_MOVED_SETTINGS_ROWS: ReadonlyMap<
 >([
   [
     "project-defaults",
-    { to: "/settings/agents", description: "Default model and permissions for new threads" },
+    { to: "/settings/agents", description: "Default model and permissions for new tasks" },
   ],
-  [
-    "default-model",
-    { to: "/settings/agents", description: "Which AI model new threads start with" },
-  ],
+  ["default-model", { to: "/settings/agents", description: "Which AI model new tasks start with" }],
   [
     "providers",
     {
@@ -462,15 +459,15 @@ const ALDO_MOVED_SETTINGS_ROWS: ReadonlyMap<
     "delete-confirmation",
     {
       to: "/settings/general",
-      title: "Confirm before deleting a thread",
-      description: "Ask before permanently deleting a thread",
+      title: "Confirm before deleting a task",
+      description: "Ask before permanently deleting a task",
     },
   ],
   [
     "screen-reader-announcements",
     {
       to: "/settings/general",
-      description: "Read thread updates and activity aloud for screen readers",
+      description: "Read task updates and activity aloud for screen readers",
     },
   ],
   [

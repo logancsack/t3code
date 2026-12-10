@@ -93,15 +93,15 @@ async function click(label: string) {
   expect(button).toBeTruthy();
   await act(async () => button.click());
 }
-it("Home uses Back's close handler and projectless threads have no project crumb", async () => {
+it("Chat uses Back's close handler and projectless tasks have no project crumb", async () => {
   await render(false);
-  await click("Home");
+  await click("Chat");
   expect(host.close).toHaveBeenCalledOnce();
-  expect(document.querySelector('[aria-label$="show project threads"]')).toBeNull();
+  expect(document.querySelector('[aria-label$="show project tasks"]')).toBeNull();
 });
-it("tapping the icon reveals the clean name and matching threads, with only the exact thread current", async () => {
+it("tapping the icon reveals the clean name and matching tasks, with only the exact task current", async () => {
   await render();
-  await click("Aldo: show project threads");
+  await click("Aldo: show project tasks");
   await vi.waitFor(() =>
     expect(document.querySelector('[data-slot="popover-popup"]')).not.toBeNull(),
   );
@@ -114,7 +114,7 @@ it("tapping the icon reveals the clean name and matching threads, with only the 
 });
 it("tapping a long title reveals every word", async () => {
   await render();
-  await click(`Read full thread title: ${title}`);
+  await click(`Read full task title: ${title}`);
   await vi.waitFor(() =>
     expect(document.querySelector('[data-slot="popover-popup"]')?.textContent).toBe(title),
   );

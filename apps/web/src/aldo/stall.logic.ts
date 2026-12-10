@@ -19,7 +19,7 @@ export const ALDO_NUDGE = "Where are you? Carry on, or tell me what's stuck.";
 
 /** What Ask Aldo starts the summon bar with. */
 export function aldoStallQuestion(minutes: number): string {
-  return `This thread has made no progress for ${minutes} minutes. What's it stuck on?`;
+  return `This task has made no progress for ${minutes} minutes. What's it stuck on?`;
 }
 
 const NEVER = Number.NEGATIVE_INFINITY;

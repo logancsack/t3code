@@ -242,7 +242,7 @@ export function AldoGeneralPage() {
         <SettingsRow
           {...searchableSetting("aldo-simple-mode")}
           title="Layout"
-          description="Simple shows Aldo, Needs you and Library. Full adds the thread sidebar."
+          description="Simple shows Chat, Needs you and Library. Full adds the task sidebar."
           control={
             <ToggleGroup
               aria-label="View"
@@ -405,7 +405,7 @@ export function AldoGeneralPage() {
       <SettingsSection title="Behavior" icon={<SlidersHorizontalIcon className="size-4" />}>
         <SettingsRow
           {...searchableSetting("aldo-preload")}
-          description="Start a thread’s computer when you open it so replies begin without waiting."
+          description="Start a task’s computer when you open it so replies begin without waiting."
           inline
           control={
             <Switch
@@ -440,7 +440,7 @@ export function AldoGeneralPage() {
         <SettingsSection title="Confirmations and accessibility" hideTitle>
           <SettingsRow
             {...searchableSetting("delete-confirmation")}
-            description="Ask before deleting a thread and its history."
+            description="Ask before deleting a task and its history."
             inline
             resetAction={
               settings.confirmThreadDelete !== DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete ? (
@@ -460,13 +460,13 @@ export function AldoGeneralPage() {
                 onCheckedChange={(checked) =>
                   updateSettings({ confirmThreadDelete: Boolean(checked) })
                 }
-                aria-label="Confirm before deleting a thread"
+                aria-label="Confirm before deleting a task"
               />
             }
           />
           <SettingsRow
             {...searchableSetting("screen-reader-announcements")}
-            description="What a screen reader hears while a thread runs."
+            description="What a screen reader hears while a task runs."
             resetAction={
               settings.screenReaderAnnouncements !==
               DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements ? (
@@ -511,7 +511,7 @@ export function AldoGeneralPage() {
           {!isMobile ? (
             <SettingsRow
               {...searchableSetting("screen-reader-window-title")}
-              description="Start the window title with the thread’s status so screen readers read it first."
+              description="Start the window title with the task’s status so screen readers read it first."
               inline
               resetAction={
                 settings.screenReaderWindowTitle !==

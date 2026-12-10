@@ -179,8 +179,8 @@ export function SummonBar() {
                 askedAt !== null
                   ? "Ask a follow-up…"
                   : onScreen
-                    ? "Ask Aldo about this thread, or anything…"
-                    : "Ask Aldo, or jump to a thread…"
+                    ? "Ask Aldo about this task, or anything…"
+                    : "Ask Aldo, or jump to a task…"
               }
               className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
               onChange={(event) => setQuery(event.target.value)}

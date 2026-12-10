@@ -6,6 +6,8 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
+import { isAldoCloud } from "../../aldo/api";
+import { ALDO_TASK_COPY } from "../../aldo/taskCopy";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
@@ -119,7 +121,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
                 data-sidebar-action-for={rowId}
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={gt("New thread in {project}", { project: group.displayName })}
+                aria-label={
+                  isAldoCloud
+                    ? ALDO_TASK_COPY.newTaskIn(group.displayName)
+                    : gt("New thread in {project}", { project: group.displayName })
+                }
                 onClick={() => props.onNewThread(group)}
               />
             }
@@ -127,9 +133,13 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             <SquarePenIcon aria-hidden />
           </TooltipTrigger>
           <TooltipPopup>
-            <T>
-              New thread in <Var>{group.displayName}</Var>
-            </T>
+            {isAldoCloud ? (
+              ALDO_TASK_COPY.newTaskIn(group.displayName)
+            ) : (
+              <T>
+                New thread in <Var>{group.displayName}</Var>
+              </T>
+            )}
           </TooltipPopup>
         </Tooltip>
       </span>

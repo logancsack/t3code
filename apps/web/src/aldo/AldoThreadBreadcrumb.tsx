@@ -5,8 +5,8 @@ import {
   ChevronRightIcon,
   EllipsisIcon,
   FolderIcon,
-  HomeIcon,
 } from "lucide-react";
+import { AldoMark } from "./AldoMark";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useState, type ReactNode } from "react";
 import {
@@ -49,7 +49,7 @@ export function AldoHomeButton({ back = false }: { readonly back?: boolean }) {
   return (
     <button
       type="button"
-      aria-label="Home"
+      aria-label={back ? "Back to Chat" : "Chat"}
       onClick={() => {
         if (aldoLayersActive()) closeAldoThread();
         else void navigate({ to: "/" });
@@ -59,7 +59,10 @@ export function AldoHomeButton({ back = false }: { readonly back?: boolean }) {
       {back ? (
         <ArrowLeftIcon aria-hidden className="size-5" />
       ) : (
-        <HomeIcon aria-hidden className="size-[18px]" />
+        <>
+          <AldoMark className="h-3 w-auto shrink-0" />
+          <span className="text-sm font-medium">Chat</span>
+        </>
       )}
     </button>
   );
@@ -80,7 +83,7 @@ export function ProjectThreads({
   current,
   currentThread,
   close,
-  label = "Threads in this project",
+  label = "Tasks in this project",
 }: {
   readonly primary: string;
   readonly current: string;
@@ -95,17 +98,17 @@ export function ProjectThreads({
       <p className="mt-2 px-2 text-muted-foreground text-xs">{label}</p>
       {error || supported === false ? (
         <div className="mt-3 space-y-2 px-2 text-sm">
-          <p>Couldn’t load this project’s threads.</p>
+          <p>Couldn’t load this project’s tasks.</p>
           <Button size="sm" variant="outline" onClick={() => void refreshAldoHome()}>
             Try again
           </Button>
         </div>
       ) : !home ? (
         <p role="status" className="px-2 py-4 text-muted-foreground text-sm">
-          Loading threads…
+          Loading tasks…
         </p>
       ) : threads.length === 0 ? (
-        <p className="px-2 py-4 text-muted-foreground text-sm">No threads to show yet.</p>
+        <p className="px-2 py-4 text-muted-foreground text-sm">No tasks to show yet.</p>
       ) : null}
       <ul className="mt-1 max-h-80 overflow-y-auto">
         {threads.map((thread) => {
@@ -123,10 +126,8 @@ export function ProjectThreads({
                 aria-current={here ? "page" : undefined}
                 className="flex min-h-12 flex-col justify-center rounded-md px-2 py-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-accent md:min-h-9"
               >
-                <span className="wrap-break-word">{thread.title || "Untitled thread"}</span>
-                {here ? (
-                  <span className="text-muted-foreground text-xs">Current thread</span>
-                ) : null}
+                <span className="wrap-break-word">{thread.title || "Untitled task"}</span>
+                {here ? <span className="text-muted-foreground text-xs">Current task</span> : null}
               </Link>
             </li>
           );
@@ -167,7 +168,7 @@ export function AldoThreadBreadcrumb({
     </WorkspaceBreadcrumbSeparator>
   );
   return (
-    <WorkspaceBreadcrumb ariaLabel="Thread breadcrumb" className="min-w-0 flex-1 [&>ol]:gap-1">
+    <WorkspaceBreadcrumb ariaLabel="Task breadcrumb" className="min-w-0 flex-1 [&>ol]:gap-1">
       <WorkspaceBreadcrumbItem>
         <AldoHomeButton />
       </WorkspaceBreadcrumbItem>
@@ -180,7 +181,7 @@ export function AldoThreadBreadcrumb({
                 render={
                   <button
                     type="button"
-                    aria-label={`${project.name}: show project threads`}
+                    aria-label={`${project.name}: show project tasks`}
                     className={`${crumbButton} max-w-44`}
                   />
                 }
@@ -213,7 +214,7 @@ export function AldoThreadBreadcrumb({
               render={
                 <button
                   type="button"
-                  aria-label={`Read full thread title: ${title}`}
+                  aria-label={`Read full task title: ${title}`}
                   className="flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left outline-none hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                 />
               }
@@ -231,7 +232,7 @@ export function AldoThreadBreadcrumb({
               {onActions ? (
                 <button
                   type="button"
-                  aria-label={`Thread actions for ${title}`}
+                  aria-label={`Task actions for ${title}`}
                   onClick={(event) => {
                     onActions(event.currentTarget);
                     setTitleOpen(false);
@@ -239,7 +240,7 @@ export function AldoThreadBreadcrumb({
                   className={`${aldoCardRow} mt-2`}
                 >
                   <EllipsisIcon aria-hidden className="size-4" />
-                  Thread actions
+                  Task actions
                 </button>
               ) : null}
             </PopoverPopup>

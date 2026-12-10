@@ -47,7 +47,9 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import { isAldoCloud } from "../aldo/api";
 import { displayedThreadBranch } from "../aldo/directory";
+import { ALDO_TASK_COPY } from "../aldo/taskCopy";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
@@ -114,7 +116,11 @@ export function useThreadActionMenu(input: {
     onError: (error) => failureToast(m(msg("Failed to copy branch")), error),
   });
   const { copyToClipboard: copyThreadIdToClipboard } = useCopyToClipboard<{ threadId: ThreadId }>({
-    onError: (error) => failureToast(m(msg("Failed to copy thread ID")), error),
+    onError: (error) =>
+      failureToast(
+        isAldoCloud ? ALDO_TASK_COPY.failedToCopyTaskId : m(msg("Failed to copy thread ID")),
+        error,
+      ),
   });
 
   const openMenu = (position: { x: number; y: number }) => {
@@ -125,8 +131,14 @@ export function useThreadActionMenu(input: {
       const thread = readThreadShell(threadRef);
       if (!thread) {
         failureToast(
-          m(msg("Thread actions unavailable")),
-          new Error(m(msg("This thread has not loaded yet."))),
+          isAldoCloud
+            ? ALDO_TASK_COPY.taskActionsUnavailable
+            : m(msg("Thread actions unavailable")),
+          new Error(
+            isAldoCloud
+              ? ALDO_TASK_COPY.taskNotLoadedYet
+              : m(msg("This thread has not loaded yet.")),
+          ),
         );
         return;
       }
@@ -168,8 +180,12 @@ export function useThreadActionMenu(input: {
         !readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)
       ) {
         failureToast(
-          m(msg("Thread action unavailable")),
-          new Error(m(msg("This connection cannot change threads."))),
+          isAldoCloud ? ALDO_TASK_COPY.taskActionUnavailable : m(msg("Thread action unavailable")),
+          new Error(
+            isAldoCloud
+              ? ALDO_TASK_COPY.cannotChangeTasks
+              : m(msg("This connection cannot change threads.")),
+          ),
         );
         return;
       }
@@ -186,7 +202,10 @@ export function useThreadActionMenu(input: {
         if (!preset) return;
         const result = await snoozeThread(threadRef, preset.snoozedUntil);
         if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-          failureToast(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result));
+          failureToast(
+            isAldoCloud ? ALDO_TASK_COPY.failedToSnoozeTask : m(msg("Failed to snooze thread")),
+            squashAtomCommandFailure(result),
+          );
         }
         return;
       }
@@ -231,27 +250,43 @@ export function useThreadActionMenu(input: {
             }),
           );
           if (result._tag === "Failure") {
-            failureToast(m(msg("Could not create thread")), squashAtomCommandFailure(result));
+            failureToast(
+              isAldoCloud ? ALDO_TASK_COPY.couldNotCreateTask : m(msg("Could not create thread")),
+              squashAtomCommandFailure(result),
+            );
           }
           return;
         }
         case "settle":
-          await reportFailure(m(msg("Failed to settle thread")), () => settleThread(threadRef));
+          await reportFailure(
+            isAldoCloud ? ALDO_TASK_COPY.failedToSettleTask : m(msg("Failed to settle thread")),
+            () => settleThread(threadRef),
+          );
           return;
         case "unsettle":
-          await reportFailure(m(msg("Failed to un-settle thread")), () =>
-            unsettleThread(threadRef),
+          await reportFailure(
+            isAldoCloud
+              ? ALDO_TASK_COPY.failedToUnsettleTask
+              : m(msg("Failed to un-settle thread")),
+            () => unsettleThread(threadRef),
           );
           return;
         case "unsnooze":
-          await reportFailure(m(msg("Failed to wake thread")), () => unsnoozeThread(threadRef));
+          await reportFailure(
+            isAldoCloud ? ALDO_TASK_COPY.failedToWakeTask : m(msg("Failed to wake thread")),
+            () => unsnoozeThread(threadRef),
+          );
           return;
         case "pin":
-          await reportFailure(m(msg("Failed to pin thread")), () => pinThread(threadRef));
+          await reportFailure(
+            isAldoCloud ? ALDO_TASK_COPY.failedToPinTask : m(msg("Failed to pin thread")),
+            () => pinThread(threadRef),
+          );
           return;
         case "unpin": {
-          await reportFailure(m(msg("Failed to unpin thread")), () =>
-            confirmAndUnpinThread(threadRef),
+          await reportFailure(
+            isAldoCloud ? ALDO_TASK_COPY.failedToUnpinTask : m(msg("Failed to unpin thread")),
+            () => confirmAndUnpinThread(threadRef),
           );
           return;
         }
@@ -291,7 +326,9 @@ export function useThreadActionMenu(input: {
             });
           } else if (!isAtomCommandInterrupted(result)) {
             failureToast(
-              m(msg("Could not turn thread into a project")),
+              isAldoCloud
+                ? ALDO_TASK_COPY.couldNotTurnTaskIntoProject
+                : m(msg("Could not turn thread into a project")),
               squashAtomCommandFailure(result),
             );
           }
@@ -304,7 +341,9 @@ export function useThreadActionMenu(input: {
               stackedThreadToast({
                 type: "error",
                 title: m(msg("Path unavailable")),
-                description: m(msg("This thread does not have a workspace path to copy.")),
+                description: isAldoCloud
+                  ? ALDO_TASK_COPY.taskHasNoWorkspacePath
+                  : m(msg("This thread does not have a workspace path to copy.")),
               }),
             );
             return;
@@ -328,7 +367,11 @@ export function useThreadActionMenu(input: {
         case "archive": {
           if (confirmThreadArchive) {
             const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(m(msg('Archive thread "{title}"?', { title: thread.title }))),
+              api.dialogs.confirm(
+                isAldoCloud
+                  ? ALDO_TASK_COPY.archiveTaskConfirm(thread.title)
+                  : m(msg('Archive thread "{title}"?', { title: thread.title })),
+              ),
             );
             if (confirmed._tag === "Failure" || !confirmed.value) return;
           }
@@ -341,8 +384,12 @@ export function useThreadActionMenu(input: {
           if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
             failureToast(
               didArchive
-                ? m(msg("Thread archived, but navigation failed"))
-                : m(msg("Failed to archive thread")),
+                ? isAldoCloud
+                  ? ALDO_TASK_COPY.taskArchivedNavigationFailed
+                  : m(msg("Thread archived, but navigation failed"))
+                : isAldoCloud
+                  ? ALDO_TASK_COPY.failedToArchiveTask
+                  : m(msg("Failed to archive thread")),
               squashAtomCommandFailure(result),
             );
           }
@@ -353,8 +400,12 @@ export function useThreadActionMenu(input: {
             const confirmed = await settlePromise(() =>
               api.dialogs.confirm(
                 [
-                  m(msg('Delete thread "{title}"?', { title: thread.title })),
-                  m(msg("This permanently clears conversation history for this thread.")),
+                  isAldoCloud
+                    ? ALDO_TASK_COPY.deleteTaskConfirm(thread.title)
+                    : m(msg('Delete thread "{title}"?', { title: thread.title })),
+                  isAldoCloud
+                    ? ALDO_TASK_COPY.deleteTaskWarning
+                    : m(msg("This permanently clears conversation history for this thread.")),
                 ].join("\n"),
                 { variant: "destructive" },
               ),
@@ -368,7 +419,10 @@ export function useThreadActionMenu(input: {
             // A missing thread means cleanup failed after deletion; deleteThread already toasted that failure.
             readThreadShell(threadRef) !== null
           ) {
-            failureToast(m(msg("Failed to delete thread")), squashAtomCommandFailure(deleted));
+            failureToast(
+              isAldoCloud ? ALDO_TASK_COPY.failedToDeleteTask : m(msg("Failed to delete thread")),
+              squashAtomCommandFailure(deleted),
+            );
           }
           return;
         }

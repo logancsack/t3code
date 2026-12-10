@@ -1132,8 +1132,8 @@ it("keeps needs-you update evidence under the question instead of duplicating it
   expect(card.textContent).not.toContain("I need your answer.");
   expect(card.querySelector("details")).toBeNull();
   expect(card.textContent).not.toContain("Saved the source notes.");
-  expect(card.textContent).not.toContain("Open the thread");
-  expect(card.querySelector('a[aria-label="Open the thread"]')).not.toBeNull();
+  expect(card.textContent).not.toContain("Open task");
+  expect(card.querySelector('a[aria-label="Open task"]')).not.toBeNull();
 });
 
 it("keeps a legacy failure as a single Retry card without Details clutter", async () => {

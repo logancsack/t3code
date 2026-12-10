@@ -52,7 +52,7 @@ export function AldoActivityDialog(props: {
         if (current)
           setError(
             cause instanceof AldoApiError && cause.status === 404
-              ? "Saved activity isn’t available for this thread yet. Your work can continue."
+              ? "Saved activity isn’t available for this task yet. Your work can continue."
               : "Couldn’t load activity. Try again.",
           );
       })

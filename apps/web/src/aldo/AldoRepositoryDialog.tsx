@@ -115,17 +115,17 @@ function slugify(text: string): string {
 
 /** With Aldo's own projects, which aren't repositories on a git host. */
 const PROJECT_DESCRIPTIONS: Partial<Record<Mode, string>> = {
-  new: "A repository on your git host for code, or an Aldo project for work that isn't code (a business, a reporting process, a trip): Aldo keeps its files, notes and history, shared by every thread in it. Aldo creates it, and an agent works in it on a computer of its own.",
+  new: "A repository on your git host for code, or an Aldo project for work that isn't code (a business, a reporting process, a trip): Aldo keeps its files, notes and history, shared by every task in it. Aldo creates it, and an agent works in it on a computer of its own.",
   existing:
-    "Pick one or more repositories or projects. The thread's agent gets a computer of its own, with each repository cloned on a new branch (and a project on main, which every thread in it shares).",
+    "Pick one or more repositories or projects. The task's agent gets a computer of its own, with each repository cloned on a new branch (and a project on main, which every task in it shares).",
 };
 
 const DESCRIPTIONS: Record<Mode, string> = {
   new: "Aldo creates the repository, and an agent works in it on a computer of its own. Tell it what to build.",
   existing:
-    "Pick one or more repositories. The thread's agent gets a computer of its own, with each one cloned on a new branch.",
+    "Pick one or more repositories. The task's agent gets a computer of its own, with each one cloned on a new branch.",
   general:
-    "For work that isn't code: research, errands, email, documents, anything on the web. The thread's agent gets its own computer, with a browser and the accounts you connected, and the thread shows under General.",
+    "For work that isn't code: research, errands, email, documents, anything on the web. The task's agent gets its own computer, with a browser and the accounts you connected, and the task shows under General.",
 };
 
 function StartPicker(props: {
@@ -161,7 +161,7 @@ function StartPicker(props: {
   return (
     <DialogPopup className="flex max-h-[min(760px,calc(100dvh-2rem))] w-[min(680px,calc(100vw-2rem))] flex-col">
       <DialogHeader>
-        <DialogTitle>{shownMode === "new" ? "New project" : "Start a thread"}</DialogTitle>
+        <DialogTitle>{shownMode === "new" ? "New project" : "Start a task"}</DialogTitle>
         <DialogDescription>
           {(projects ? PROJECT_DESCRIPTIONS[shownMode] : undefined) ?? DESCRIPTIONS[shownMode]}
         </DialogDescription>
@@ -393,7 +393,7 @@ function NewProjectForm(props: {
               {account ? ` (${account})` : ""}
             </>
           ) : inAldo ? (
-            "Every thread in the project shares its files, notes and history."
+            "Every task in the project shares its files, notes and history."
           ) : (
             "Becomes the repository name."
           )}
@@ -423,7 +423,7 @@ function NewProjectForm(props: {
         <Textarea
           placeholder={
             inAldo
-              ? "What is it for, and how should the work be done? It goes in the project's shared notes, which every thread in it reads."
+              ? "What is it for, and how should the work be done? It goes in the project's shared notes, which every task in it reads."
               : "What is it? It goes on the repository and in its README."
           }
           className="min-h-16"
@@ -455,8 +455,8 @@ function NewProjectForm(props: {
           </Select>
           <span className="text-muted-foreground text-xs">
             {partOf === NO_PROJECT
-              ? "For an app of one of your Aldo projects (a business): its threads know the project, and the project's threads can read its code."
-              : "Its threads know the project and read it for context, and the project's threads can read its code, without either one's files in the other."}
+              ? "For an app of one of your Aldo projects (a business): its tasks know the project, and the project's tasks can read its code."
+              : "Its tasks know the project and read it for context, and the project's tasks can read its code, without either one's files in the other."}
           </span>
         </label>
       ) : null}

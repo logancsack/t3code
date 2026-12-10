@@ -14,8 +14,8 @@ export interface AldoPullRequestShown {
 
 /** The checkout menu's one item in Aldo, in place of T3's worktree and "In this repository". */
 export const ALDO_PULL_REQUEST_CHECKOUT = {
-  label: "Open PR thread",
-  detail: "Continue in the thread that owns this change.",
+  label: "Open PR task",
+  detail: "Continue in the task that owns this change.",
 } as const;
 
 /**
@@ -51,7 +51,7 @@ export function aldoPullRequestThreadOpened(
   headBranch: string,
 ): { readonly title: string; readonly description: string } {
   return {
-    title: "Opened a thread on the pull request's branch",
+    title: "Opened a task on the pull request's branch",
     description: hasTask
       ? "The task is in the composer — read it over, then send."
       : `Its computer checks out \`${headBranch}\` as it starts.`,

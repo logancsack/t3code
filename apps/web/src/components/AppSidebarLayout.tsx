@@ -13,6 +13,7 @@ import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { AldoProfileButton } from "../aldo/AldoAccountMenu";
 import { AldoSimpleRail, useAldoSimpleRail } from "../aldo/AldoSimpleRail";
 import { isAldoCloud } from "../aldo/api";
+import { ALDO_TASK_COPY } from "../aldo/taskCopy";
 import { isThreadPath } from "../aldo/layers";
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -448,7 +449,11 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
-  const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
+  const sidebarArea = workspaceAreaProps(
+    "sidebar",
+    0,
+    isAldoCloud ? ALDO_TASK_COPY.tasks : gt("Threads"),
+  );
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -508,7 +513,7 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label={gt("Threads")}
+              aria-label={isAldoCloud ? ALDO_TASK_COPY.tasks : gt("Threads")}
               resizable={{
                 maxWidth: sidebarMaximumWidth,
                 minWidth: sidebarMinimumWidth,

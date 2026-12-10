@@ -178,10 +178,10 @@ function MemberMonth({ org, memberId }: { org: AldoOrg; memberId: string }) {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection title={`Threads in ${org.name}`}>
+      <SettingsSection title={`Tasks in ${org.name}`}>
         {page.threads.length ? null : (
           <p className="px-3 py-3 text-muted-foreground text-sm sm:px-4">
-            No threads in {org.name} this month.
+            No tasks in {org.name} this month.
           </p>
         )}
         {page.threads.map((t) => (
@@ -196,7 +196,7 @@ function MemberMonth({ org, memberId }: { org: AldoOrg; memberId: string }) {
                 )
               ) : undefined
             }
-            title={t.title || "Untitled thread"}
+            title={t.title || "Untitled task"}
             description={aldoThreadLine(t)}
             value={`${aldoCredits(t.credits)} credits`}
             onOpen={() => setSheet({ kind: "thread", thread: t })}
@@ -218,7 +218,7 @@ function MemberMonth({ org, memberId }: { org: AldoOrg; memberId: string }) {
         ) : null}
         {page.other ? (
           <OpenRow
-            title="Home and builds"
+            title="Chat and builds"
             value={`${aldoCredits(page.other)} credits`}
             onOpen={null}
           />
@@ -366,7 +366,7 @@ function ThreadSheet({ thread, onClose }: { thread: AldoOrgThread; onClose: () =
       <DialogPopup>
         <DialogHeader>
           <DialogTitle className="pe-8 [overflow-wrap:anywhere]">
-            {thread.title || "Untitled thread"}
+            {thread.title || "Untitled task"}
           </DialogTitle>
           <DialogDescription>
             {aldoThreadLine(thread)} · {aldoCredits(data?.credits ?? thread.credits)} credits this
@@ -387,7 +387,7 @@ function ThreadSheet({ thread, onClose }: { thread: AldoOrgThread; onClose: () =
           ) : null}
           {data === null ? (
             <p className="text-muted-foreground text-sm">
-              This thread isn’t in the organization anymore.
+              This task isn’t in the organization anymore.
             </p>
           ) : null}
           {data && !days.length ? (
@@ -414,7 +414,7 @@ function ThreadSheet({ thread, onClose }: { thread: AldoOrgThread; onClose: () =
             </ul>
           ) : null}
           <p className="text-muted-foreground text-xs">
-            Credits are counted by day in UTC. What’s in the thread stays its member’s.
+            Credits are counted by day in UTC. What’s in the task stays its member’s.
           </p>
         </DialogPanel>
         <DialogFooter>
@@ -583,7 +583,7 @@ function PauseSheet(props: {
           </DialogTitle>
           <DialogDescription>
             {paused
-              ? "Their threads, routines and Home can start again, and they’re told you resumed it."
+              ? "Their tasks, routines and Chat can start again, and they’re told you resumed it."
               : aldoPauseSentence(page, props.org.name)}
           </DialogDescription>
         </DialogHeader>

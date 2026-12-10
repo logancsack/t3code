@@ -53,9 +53,9 @@ export interface AldoPlaceChoice {
 }
 
 const TITLES: Record<AldoPlacePickerMode, string> = {
-  draft: "Where this thread works",
-  move: "Move this thread to",
-  start: "Start a thread in",
+  draft: "Where this task works",
+  move: "Move this task to",
+  start: "Start a task in",
 };
 
 /** Repositories found by a search, beyond the user's projects. */

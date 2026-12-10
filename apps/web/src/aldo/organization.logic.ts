@@ -272,8 +272,8 @@ export function aldoOrgPlanDetail(plan: AldoOrgPlan): string {
 export function aldoOrgKeeps(org: AldoOrg, whose: "yours" | "theirs"): string {
   const owner = whose === "yours" ? "Your" : "Their";
   return org.plan
-    ? `${owner} threads, computers and vault stay ${whose}, and ${whose === "yours" ? "your" : "their"} seat on its plan ends.`
-    : `${owner} threads, computers, vault and plan stay ${whose}.`;
+    ? `${owner} tasks, computers and vault stay ${whose}, and ${whose === "yours" ? "your" : "their"} seat on its plan ends.`
+    : `${owner} tasks, computers, vault and plan stay ${whose}.`;
 }
 
 /** Seats free for invites. */

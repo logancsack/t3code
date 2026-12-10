@@ -59,7 +59,7 @@ function SubagentRow(props: {
       description={
         models.length > 0
           ? agent.description
-          : `${agent.description} Its models show here once one of your threads has started.`
+          : `${agent.description} Its models show here once one of your tasks has started.`
       }
       control={
         <>
@@ -75,7 +75,7 @@ function SubagentRow(props: {
               className="h-8 min-w-44 text-xs"
               aria-label={`${agent.title}’s helpers’ model`}
             >
-              <SelectValue>{model ? model.name : "Same as the thread"}</SelectValue>
+              <SelectValue>{model ? model.name : "Same as the task"}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               <SelectItem value={SAME_AS_MAIN}>Same as the thread</SelectItem>

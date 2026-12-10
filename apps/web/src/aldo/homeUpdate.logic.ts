@@ -191,6 +191,13 @@ export function legacyHomeUpdate(text: string): AldoHomeUpdate | null {
   };
 }
 
+/** Label a relayed update card with its source task ("From: Panes SEO task"). */
+export function sourceTaskLabel(rawTitle: string): string {
+  const clean = rawTitle.trim();
+  if (!clean || clean === "Work update") return "From: Task";
+  return /\btask$/i.test(clean) ? `From: ${clean}` : `From: ${clean} task`;
+}
+
 /** A result card that can carry Home's live or release progress. Existing asks have their own cards. */
 export function progressUpdate(
   message: Pick<AldoAssistantMessage, "text" | "update" | "call" | "source">,

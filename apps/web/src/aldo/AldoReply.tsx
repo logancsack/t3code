@@ -83,6 +83,7 @@ export function AldoReply(props: {
           <AldoUpdateCard
             update={update}
             at={props.at}
+            liveState={about?.state}
             title={update.title === "Work update" ? about?.title : update.title || about?.title}
           />
         )

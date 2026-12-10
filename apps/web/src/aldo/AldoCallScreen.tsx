@@ -586,7 +586,7 @@ function WalkCard(props: {
             className="inline-flex items-center gap-1 hover:text-foreground"
             onClick={props.onOpen}
           >
-            Open the thread
+            Open task
             <ArrowUpRightIcon className="size-3.5" />
           </button>
         ) : null}

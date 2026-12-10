@@ -56,7 +56,7 @@ import {
 } from "./momentEmails.logic";
 
 const DESCRIPTION =
-  "Get a notification on this device when a thread finishes or needs you, even with Aldo closed.";
+  "Get a notification on this device when a task finishes or needs you, even with Aldo closed.";
 
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
@@ -98,7 +98,7 @@ function AldoNotificationSettings() {
   const soundRow = (
     <SettingsRow
       {...searchableSetting("aldo-notification-sound")}
-      description="A soft chime while Aldo is open on this device, except for the thread you’re looking at."
+      description="A soft chime while Aldo is open on this device, except for the task you’re looking at."
       inline
       control={
         <Switch
@@ -108,7 +108,7 @@ function AldoNotificationSettings() {
             // Turning it on plays it once, so the user knows the sound.
             if (checked) playAldoChime();
           }}
-          aria-label="Play a chime when a thread finishes or needs you"
+          aria-label="Play a chime when a task finishes or needs you"
         />
       }
     />
@@ -236,7 +236,7 @@ function QuietHoursSection() {
     <SettingsSection title="Quiet hours" icon={<ClockIcon className="size-4" />}>
       <SettingsRow
         {...searchableSetting("aldo-quiet-hours")}
-        description="Hold heads-ups, finished threads and routine updates until quiet hours end. Questions, approvals and sign-ins still come through."
+        description="Hold heads-ups, finished tasks and routine updates until quiet hours end. Questions, approvals and sign-ins still come through."
         inline
         control={
           <Switch

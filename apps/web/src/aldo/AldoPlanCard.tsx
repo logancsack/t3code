@@ -370,7 +370,7 @@ export function AldoPlanCard(props: {
               <ThreadLink
                 target={plan.thread}
                 className={cn(SECONDARY, "h-10 px-4 pointer-coarse:h-11")}
-                label={`Open ${plan.title ?? "the thread"}`}
+                label={`Open ${plan.title ?? "task"}`}
               >
                 Open
                 <ArrowUpRightIcon aria-hidden className="size-4" strokeWidth={1.75} />

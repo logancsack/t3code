@@ -15,7 +15,7 @@ export const ALDO_ACCOUNT_SPECS: Record<AldoAccountKind, AccountSpec> = {
   github: {
     kind: "github",
     title: "GitHub",
-    description: "Lets threads clone your repositories, push branches, and open pull requests.",
+    description: "Lets tasks clone your repositories, push branches, and open pull requests.",
     serviceName: "GitHub",
     method: {
       method: "account",

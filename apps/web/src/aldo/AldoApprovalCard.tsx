@@ -136,7 +136,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
                 </Badge>
                 {a.thread && !props.inThread ? (
                   <ThreadLink target={a.thread} className="min-w-0 truncate hover:text-foreground">
-                    {a.kind === "start" ? "Started" : "From"} {a.threadTitle ?? "its thread"}
+                    {a.kind === "start" ? "Started" : "From"} {a.threadTitle ?? "its task"}
                   </ThreadLink>
                 ) : a.kind === "start" && !a.thread ? (
                   <span>From Aldo</span>

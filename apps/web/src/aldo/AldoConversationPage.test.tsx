@@ -54,6 +54,7 @@ vi.mock("./AldoAssistant", () => ({
 }));
 vi.mock("./AldoHomeBoard", () => ({ HealthStrip: () => <div>Setup failed to build</div> }));
 vi.mock("./AldoLiveCard", () => ({ AldoOpenContext: createContext(null) }));
+vi.mock("./AldoActiveTasksStrip", () => ({ AldoActiveTasksStrip: () => null }));
 vi.mock("./AldoPresence", () => ({ AldoPresence: () => <div>Work status</div> }));
 vi.mock("./AldoUpNext", () => ({ AldoUpNext: () => <div>Working thread</div> }));
 vi.mock("./arrive", () => ({

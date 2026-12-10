@@ -171,8 +171,8 @@ export function AldoHandoverPage({ handoverId }: { handoverId: string }) {
             </div>
             <p className="text-muted-foreground text-xs">
               {view.continued
-                ? "You carried it on in a thread of your own, with its files and conversation."
-                : "Carrying it on starts a thread of your own, in General, with its files and conversation for its agent to read first."}
+                ? "You carried it on in a task of your own, with its files and conversation."
+                : "Carrying it on starts a task of your own, in General, with its files and conversation for its agent to read first."}
             </p>
           </div>
           {aldoHandoverCode(view) ? (
@@ -273,7 +273,7 @@ export function AldoHandoverPage({ handoverId }: { handoverId: string }) {
             open={deleting}
             onOpenChange={setDeleting}
             title="Delete this copy?"
-            description={`Its conversation and files are gone for good.${view.continued ? " Your thread that carries it on stays." : ""}`}
+            description={`Its conversation and files are gone for good.${view.continued ? " Your task that carries it on stays." : ""}`}
             action="Delete copy"
             onConfirm={async () => {
               await aldoOffboarding.delete(view.id);
@@ -493,7 +493,7 @@ function CarryOnSheet(props: {
               Cancel
             </DialogClose>
             <Button type="submit" disabled={busy}>
-              {busy ? "Starting…" : "Start thread"}
+              {busy ? "Starting…" : "Start task"}
             </Button>
           </DialogFooter>
         </form>

@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { isAldoCloud } from "../aldo/api";
+import { ALDO_TASK_COPY } from "../aldo/taskCopy";
 import { openAldoRepositoryPicker } from "../aldo/AldoRepositoryPicker";
 import { useAldoDeveloperTools } from "../aldo/developerTools";
 import { useAldoStartWithoutProject } from "../aldo/newThread";
@@ -1385,7 +1386,9 @@ function OpenCommandPaletteDialog(props: {
         kind: "action",
         value: "action:new-thread",
         searchTerms: ["new thread", "chat", "create", "draft"],
-        title: (
+        title: isAldoCloud ? (
+          ALDO_TASK_COPY.newTaskIn(activeProjectTitle)
+        ) : (
           <T>
             New thread in{" "}
             <span className="font-semibold">
@@ -1393,7 +1396,9 @@ function OpenCommandPaletteDialog(props: {
             </span>
           </T>
         ),
-        searchTitle: gt("New thread in {project}", { project: activeProjectTitle }),
+        searchTitle: isAldoCloud
+          ? ALDO_TASK_COPY.newTaskIn(activeProjectTitle)
+          : gt("New thread in {project}", { project: activeProjectTitle }),
         icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
         shortcutCommand: "chat.newLocal",
         run: async () => {
@@ -1411,7 +1416,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "submenu",
       value: "action:new-thread-in",
       searchTerms: ["new thread", "project", "pick", "choose", "select"],
-      title: gt("New thread in..."),
+      title: isAldoCloud ? ALDO_TASK_COPY.newTaskEllipsis : gt("New thread in..."),
       icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
       addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
       groups: [{ value: NEW_THREAD_IN_GROUP, label: gt("Projects"), items: projectThreadItems }],
@@ -1423,7 +1428,9 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:new-thread-without-project",
       searchTerms: ["new thread", "no project", "without project", "none", "chat"],
-      title: gt("New thread without a project"),
+      title: isAldoCloud
+        ? ALDO_TASK_COPY.newTaskWithoutProject
+        : gt("New thread without a project"),
       icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.newWithoutProject",
       run: startWithoutProject,
@@ -1446,7 +1453,7 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "find-current-thread",
-      title: gt("Find in current thread"),
+      title: isAldoCloud ? ALDO_TASK_COPY.findInCurrentTask : gt("Find in current thread"),
       searchTerms: ["find", "search", "messages", "plans"],
       icon: <TextSearchIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.find",

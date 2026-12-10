@@ -45,14 +45,14 @@ export async function openAldoPullRequestThread(
   if (!aldoReusesPullRequestThreads()) {
     toastManager.add({
       type: "error",
-      title: "Aldo can't open a thread on a pull request yet",
+      title: "Aldo can't open a task on a pull request yet",
       description: "Reload in a few minutes, once Aldo has updated.",
     });
     return;
   }
   const toastId = toastManager.add({
     type: "loading",
-    title: "Opening the pull request's thread...",
+    title: "Opening the pull request's task...",
   });
   try {
     const result = await api<{ owner: { environmentId: string; threadId: string | null } | null }>(
@@ -64,7 +64,7 @@ export async function openAldoPullRequestThread(
     if (owner) {
       if (!owner.threadId)
         throw new Error(
-          "The original conversation is unavailable. Restore it in its original thread.",
+          "The original conversation is unavailable. Restore it in its original task.",
         );
       const target = {
         environmentId: EnvironmentId.make(owner.environmentId),
@@ -74,7 +74,7 @@ export async function openAldoPullRequestThread(
       await reuse(target);
       toastManager.update(toastId, {
         type: "success",
-        title: "Opened the original thread",
+        title: "Opened the original task",
         description: land
           ? "The task is in the composer — read it over, then send."
           : "All work on this change stays here.",
@@ -83,12 +83,12 @@ export async function openAldoPullRequestThread(
     }
     if (pullRequest.state !== "open")
       throw new Error(
-        `This pull request is ${pullRequest.state} and has no original thread to continue.`,
+        `This pull request is ${pullRequest.state} and has no original task to continue.`,
       );
   } catch (error) {
     toastManager.update(toastId, {
       type: "error",
-      title: "Could not open the PR thread",
+      title: "Could not open the PR task",
       description: error instanceof Error ? error.message : "Try again.",
     });
     return;
@@ -109,7 +109,7 @@ export async function openAldoPullRequestThread(
     void discardAldoSandbox(projectRef.environmentId).catch(() => undefined);
     toastManager.update(toastId, {
       type: "error",
-      title: "Could not open the thread",
+      title: "Could not open the task",
       description: "Try again from the pull request.",
     });
     return;

@@ -88,7 +88,7 @@ function EventLine(props: {
   const { event } = props;
   switch (event.kind) {
     case "thread":
-      return <AldoThreadCard target={event.conversation.thread} label="Thread" fallback={null} />;
+      return <AldoThreadCard target={event.conversation.thread} label="Task" fallback={null} />;
     case "plan":
       return <AldoPlanCard plan={event.plan} still={event.plan.status === "started"} />;
     case "payment":

@@ -214,7 +214,7 @@ export function AldoSimpleNeedsYou(props: {
         </Section>
       ) : null}
       {list && home && list.conversations.length > 0 ? (
-        <Section title="Threads" count={list.conversations.length}>
+        <Section title="Tasks" count={list.conversations.length}>
           <div className="flex flex-col gap-3">
             {list.conversations.flatMap<ReactNode>((c) => {
               const computerReqs = computerByConversation.get(c.ref) ?? [];

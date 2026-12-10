@@ -136,7 +136,7 @@ it("artifact and thread cards open without closing, muting or restarting the con
   expect(useAldoCallView.getState().minimized).toBe(false);
   await act(async () =>
     container
-      .querySelector<HTMLButtonElement>('[aria-label="Open thread: Enterprise Readiness"]')!
+      .querySelector<HTMLButtonElement>('[aria-label="Open task: Enterprise Readiness"]')!
       .click(),
   );
   expect(navigate).toHaveBeenCalledWith(target);

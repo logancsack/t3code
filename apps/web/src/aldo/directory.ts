@@ -1046,7 +1046,7 @@ export async function removeAldoProjectSandbox(environmentId: string): Promise<v
 
 /** How removing a project in Aldo reads in a confirmation. */
 export const ALDO_PROJECT_REMOVAL_NOTE =
-  "This also deletes the computers of the project's threads, including any changes they haven't pushed.";
+  "This also deletes the computers of the project's tasks, including any changes they haven't pushed.";
 
 /**
  * Puts back a machine started or woken ahead of use once the user has left

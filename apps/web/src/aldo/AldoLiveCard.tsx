@@ -449,11 +449,11 @@ export function AldoThreadCard(props: {
                 data-aldo-open-thread=""
                 onClick={(event) => open(c.thread, event.currentTarget)}
               >
-                Open the thread
+                Open task
               </button>
             ) : (
               <ThreadLink target={c.thread} className={cn(SECONDARY, "w-full")}>
-                Open the thread
+                Open task
               </ThreadLink>
             )
           ) : null}

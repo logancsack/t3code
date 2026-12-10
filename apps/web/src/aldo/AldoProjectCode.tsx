@@ -138,7 +138,7 @@ function ProjectCode(props: {
         <SettingsRow
           key={ref}
           title={<span className="font-mono">{ref}</span>}
-          description="Its threads know this project and read it when the work needs it."
+          description="Its tasks know this project and read it when the work needs it."
           control={
             <Button
               size="sm"
@@ -157,7 +157,7 @@ function ProjectCode(props: {
         description={
           <>
             {code.length === 0
-              ? `Where ${project.title}'s code is (an app, a site). Its threads know this project, and threads here can read the code, without either one's files in the other.`
+              ? `Where ${project.title}'s code is (an app, a site). Its tasks know this project, and tasks here can read the code, without either one's files in the other.`
               : "Another repository with this project's code."}
             {listErrors.map((error) => (
               <span key={error} className="mt-1 block text-destructive-foreground">
@@ -239,7 +239,7 @@ function PartOf(props: {
     <SettingsSection title="Aldo project">
       <SettingsRow
         title="Code of"
-        description="The Aldo project this repository is the code of (a business, a product). Its threads know the project and read it for context, without its files coming into the repository."
+        description="The Aldo project this repository is the code of (a business, a product). Its tasks know the project and read it for context, without its files coming into the repository."
         control={
           <Select
             value={current?.ref ?? NONE}

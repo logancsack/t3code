@@ -179,7 +179,7 @@ function ComputersSection(props: {
           title="Windows computers"
           description={
             usage.metered
-              ? `${formatCredits(windows.creditsPerHour)} credits/hour while running (${formatCents(Math.round(windows.extraHourlyUsd * 100))}/hour within your extra usage cap). Up to ${windows.concurrentLimit} at once; each thread starts fresh and is deleted after use.`
+              ? `${formatCredits(windows.creditsPerHour)} credits/hour while running (${formatCents(Math.round(windows.extraHourlyUsd * 100))}/hour within your extra usage cap). Up to ${windows.concurrentLimit} at once; each task starts fresh and is deleted after use.`
               : `Up to ${windows.concurrentLimit} at once. Your complimentary account isn’t billed.`
           }
           status={
@@ -343,7 +343,7 @@ export function AldoAccountPage() {
         <SettingsSection title="This device" icon={<LogOutIcon className="size-4" />}>
           <SettingsRow
             {...searchableSetting("aldo-sign-out")}
-            description="Signs you out of Aldo in this browser. Your threads keep running."
+            description="Signs you out of Aldo in this browser. Your tasks keep running."
             inline
             control={
               <Button

@@ -255,7 +255,7 @@ function LatestTurns(props: { readonly conversation: AldoHomeConversation }) {
   return (
     <div className="flex flex-col gap-3">
       <h3 className="font-medium text-[12px] text-muted-foreground leading-[18px]">
-        Latest in the thread
+        Latest in this task
       </h3>
       {copy === undefined && !error ? (
         <TurnsSkeleton />
@@ -263,7 +263,7 @@ function LatestTurns(props: { readonly conversation: AldoHomeConversation }) {
         <p className="text-destructive-foreground text-xs">{error}</p>
       ) : messages.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          {c.summary ?? "Aldo has no copy of its turns yet. Open the thread to see it all."}
+          {c.summary ?? "Aldo has no copy of its turns yet. Open the task to see it all."}
         </p>
       ) : (
         messages.map((m) => {

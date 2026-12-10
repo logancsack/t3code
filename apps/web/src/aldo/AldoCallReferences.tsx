@@ -55,7 +55,7 @@ export function AldoCallReferences() {
               ? "Open file"
               : `Open ${r.artifact.kind}`
             : r.kind === "thread"
-              ? "Open thread"
+              ? "Open task"
               : "Open pull request";
         const Icon =
           r.kind === "thread"
