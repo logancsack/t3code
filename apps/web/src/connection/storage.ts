@@ -1335,12 +1335,20 @@ function rememberServerConfig(raw: string, environmentId: EnvironmentId, config:
   }
 }
 
+function withoutTemplateStall(config: ServerConfig): ServerConfig {
+  if (config.lastEventLoopStall === undefined) return config;
+  const { lastEventLoopStall: _stall, ...rest } = config;
+  return rest;
+}
+
 function loadAldoTemplate(database: DatabaseHandle): Promise<void> {
   aldoTemplateRead ??= Effect.runPromise(
     readDatabaseValue(database, SERVER_CONFIG_STORE_NAME, ALDO_TEMPLATE_KEY).pipe(
       Effect.flatMap((raw) =>
         typeof raw === "string"
-          ? decodeStoredServerConfig(raw).pipe(Effect.map((stored) => Option.some(stored.config)))
+          ? decodeStoredServerConfig(raw).pipe(
+              Effect.map((stored) => Option.some(withoutTemplateStall(stored.config))),
+            )
           : Effect.succeedNone,
       ),
     ),
@@ -1532,7 +1540,10 @@ export function seedMissingServerConfigs(
   return withOwnDatabase((database) =>
     Effect.gen(function* () {
       const none = { written: [], kept: [] };
-      const config = yield* decodeServerConfig(template).pipe(Effect.option);
+      const config = yield* decodeServerConfig(template).pipe(
+        Effect.map(withoutTemplateStall),
+        Effect.option,
+      );
       if (Option.isNone(config)) return none;
       const encoded = yield* encodeServerConfig(config.value).pipe(Effect.option);
       if (Option.isNone(encoded)) return none;

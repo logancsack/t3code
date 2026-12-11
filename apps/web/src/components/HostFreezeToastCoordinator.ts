@@ -1,8 +1,9 @@
 import { hostFreezeNotice } from "@t3tools/client-runtime/connection";
 import { m } from "../i18n/messages";
 
+import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { environmentSummaries } from "../state/presentation";
+import { environmentPresentations, environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
 import { toastManager } from "./ui/toast";
 
@@ -12,7 +13,12 @@ export function startHostFreezeToasts(): () => void {
   return appAtomRegistry.subscribe(
     environmentServerConfigsAtom,
     (configs) => {
+      const dormant = appAtomRegistry.get(environmentCatalog.dormantEnvironmentIdsAtom);
+      const presentations = appAtomRegistry.get(environmentPresentations.presentationsAtom);
       for (const [environmentId, config] of configs) {
+        // Sleeping/cached environments cannot report live stalls; ignore template or stale copies.
+        if (dormant.has(environmentId)) continue;
+        if (presentations.get(environmentId)?.connection.phase !== "connected") continue;
         const stall = config.lastEventLoopStall;
         if (stall === undefined) continue;
         const key = `${environmentId}:${stall.detectedAt}`;

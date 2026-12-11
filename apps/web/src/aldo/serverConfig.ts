@@ -97,6 +97,18 @@ let captured: ServerConfig | null = null;
 const REPORT_DEBOUNCE_MS = 1_500;
 let pendingCaptureTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** Strip single-host transient fields before saving or broadcasting the shared Aldo template. */
+function withoutEphemeralHostFields(config: EncodedConfig): EncodedConfig {
+  const {
+    environmentThemes: _themes,
+    usageLimitSources: _sources,
+    lastEventLoopStall: _stall,
+    serverTime: _serverTime,
+    ...rest
+  } = config;
+  return rest as EncodedConfig;
+}
+
 function captureNow(): void {
   if (pendingCaptureTimer !== null) {
     clearTimeout(pendingCaptureTimer);
@@ -105,7 +117,9 @@ function captureNow(): void {
   const config = connectedConfig();
   if (!config || config === captured) return;
   captured = config;
-  const encoded = encodeServerConfig(config) as unknown as EncodedConfig;
+  const encoded = withoutEphemeralHostFields(
+    encodeServerConfig(config) as unknown as EncodedConfig,
+  );
   latest = {
     ...encoded,
     providers: mergeProviderSnapshots(
@@ -247,7 +261,7 @@ export async function aldoServerConfigTemplate(): Promise<EncodedConfig | null> 
         message: "Not signed in. Connect it in Settings → Models.",
       };
     });
-  const value = { ...base, providers, settings };
+  const value = withoutEphemeralHostFields({ ...base, providers, settings });
   cachedTemplateResult = { base, accounts, kept, value };
   return value;
 }
