@@ -20,6 +20,7 @@ export const environmentPresentations = createEnvironmentPresentationAtoms({
 export const environmentSummaries = createEnvironmentSummaryAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   presentationAtom: environmentPresentations.presentationAtom,
+  presentationsAtom: environmentPresentations.presentationsAtom,
 });
 
 const EMPTY_ENVIRONMENT_PRESENTATION_ATOM = Atom.make<EnvironmentPresentation | null>(null).pipe(

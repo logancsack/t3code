@@ -9,7 +9,11 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../connection/model.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  DORMANT_CONNECTION_STATE,
+  type SupervisorConnectionState,
+} from "../connection/model.ts";
 import {
   connectionCatalogDisplayUrl,
   presentConnectionState,
@@ -123,10 +127,62 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     }).pipe(Atom.withLabel(`environment-presentation:${environmentId}`)),
   );
 
+  const DORMANT_CONNECTION_PRESENTATION = presentConnectionState(DORMANT_CONNECTION_STATE);
+
+  function dormantPresentation(
+    entry: EnvironmentCatalogState["entries"] extends ReadonlyMap<EnvironmentId, infer E>
+      ? E
+      : never,
+    config: ServerConfig | null,
+    previous: EnvironmentPresentation | null,
+  ): EnvironmentPresentation {
+    const connection: EnvironmentConnectionPresentation =
+      entry.unsupportedReason !== undefined
+        ? { phase: "unsupported", error: entry.unsupportedReason, traceId: null }
+        : DORMANT_CONNECTION_PRESENTATION;
+    const next = {
+      entry,
+      connection:
+        previous !== null && sameConnection(previous.connection, connection)
+          ? previous.connection
+          : connection,
+      serverConfig: withoutProviders(config, previous?.serverConfig ?? null),
+      refusedRouteIds:
+        previous !== null &&
+        sameRouteIds(previous.refusedRouteIds, DORMANT_CONNECTION_STATE.refusedRouteIds)
+          ? previous.refusedRouteIds
+          : DORMANT_CONNECTION_STATE.refusedRouteIds,
+    } satisfies EnvironmentPresentation;
+    return previous !== null &&
+      previous.entry === next.entry &&
+      previous.connection === next.connection &&
+      previous.serverConfig === next.serverConfig &&
+      previous.refusedRouteIds === next.refusedRouteIds
+      ? previous
+      : next;
+  }
+
   let previous: ReadonlyMap<EnvironmentId, EnvironmentPresentation> = new Map();
   const presentationsAtom = Atom.make((get) => {
+    const catalog = get(input.catalogValueAtom);
+    const dormant = catalog.dormantEnvironmentIds;
+    const cachedConfigs =
+      input.cachedServerConfigsAtom && dormant !== undefined && dormant.size > 0
+        ? get(input.cachedServerConfigsAtom)
+        : null;
     const next = new Map<EnvironmentId, EnvironmentPresentation>();
-    for (const environmentId of get(input.catalogValueAtom).entries.keys()) {
+    for (const [environmentId, entry] of catalog.entries) {
+      if (dormant?.has(environmentId)) {
+        next.set(
+          environmentId,
+          dormantPresentation(
+            entry,
+            cachedConfigs?.get(environmentId) ?? null,
+            previous.get(environmentId) ?? null,
+          ),
+        );
+        continue;
+      }
       const presentation = get(presentationAtom(environmentId));
       if (presentation !== null) {
         next.set(environmentId, presentation);
@@ -142,9 +198,11 @@ export function createEnvironmentPresentationAtoms<E>(input: {
   // Enabled environments only, like the full server-configs map, but without providers, so
   // capability checks on every sidebar row and markdown link skip provider status pushes.
   const serverConfigsAtom = Atom.make((get) => {
+    const catalog = get(input.catalogValueAtom);
+    const presentations = get(presentationsAtom);
     const next = new Map<EnvironmentId, EnvironmentServerConfig>();
-    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      const serverConfig = get(presentationAtom(environmentId))?.serverConfig;
+    for (const environmentId of enabledEnvironmentIds(catalog)) {
+      const serverConfig = presentations.get(environmentId)?.serverConfig;
       if (serverConfig != null) {
         next.set(environmentId, serverConfig);
       }
@@ -156,9 +214,18 @@ export function createEnvironmentPresentationAtoms<E>(input: {
   }).pipe(Atom.withLabel("environment-server-configs-without-providers"));
 
   const providersByEnvironmentAtom = Atom.make((get) => {
+    const catalog = get(input.catalogValueAtom);
+    const dormant = catalog.dormantEnvironmentIds;
+    const cachedConfigs =
+      input.cachedServerConfigsAtom && dormant !== undefined && dormant.size > 0
+        ? get(input.cachedServerConfigsAtom)
+        : null;
     const next = new Map<EnvironmentId, ReadonlyArray<ServerProvider>>();
-    for (const environmentId of get(input.catalogValueAtom).entries.keys()) {
-      const providers = get(input.serverConfigValueAtom(environmentId))?.providers;
+    for (const environmentId of catalog.entries.keys()) {
+      const providers =
+        cachedConfigs !== null && dormant?.has(environmentId)
+          ? cachedConfigs.get(environmentId)?.providers
+          : get(input.serverConfigValueAtom(environmentId))?.providers;
       if (providers !== undefined) {
         next.set(environmentId, providers);
       }
@@ -176,11 +243,21 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     const previous = Option.getOrNull(
       get.self<ReadonlyMap<EnvironmentId, EnvironmentPresentationWithProviders>>(),
     );
+    const catalog = get(input.catalogValueAtom);
+    const presentations = get(presentationsAtom);
+    const dormant = catalog.dormantEnvironmentIds;
+    const cachedConfigs =
+      input.cachedServerConfigsAtom && dormant !== undefined && dormant.size > 0
+        ? get(input.cachedServerConfigsAtom)
+        : null;
     const next = new Map<EnvironmentId, EnvironmentPresentationWithProviders>();
-    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      const presentation = get(presentationAtom(environmentId));
-      if (presentation === null) continue;
-      const serverConfig = get(input.serverConfigValueAtom(environmentId));
+    for (const environmentId of enabledEnvironmentIds(catalog)) {
+      const presentation = presentations.get(environmentId);
+      if (presentation === undefined) continue;
+      const serverConfig =
+        cachedConfigs !== null && dormant?.has(environmentId)
+          ? (cachedConfigs.get(environmentId) ?? null)
+          : get(input.serverConfigValueAtom(environmentId));
       const prior = previous?.get(environmentId);
       next.set(
         environmentId,
@@ -242,6 +319,7 @@ export function createEnvironmentSummaryAtoms(input: {
   readonly presentationAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<EnvironmentPresentation | null>;
+  readonly presentationsAtom?: Atom.Atom<ReadonlyMap<EnvironmentId, EnvironmentPresentation>>;
 }) {
   const environmentIdsAtom = Atom.make((get) => {
     const next = [...get(input.catalogValueAtom).entries.keys()];
@@ -292,12 +370,34 @@ export function createEnvironmentSummaryAtoms(input: {
     }),
   );
   const environmentsAtom = Atom.make((get) => {
-    const next: Array<EnvironmentConnectionSummary> = [];
-    for (const environmentId of get(input.catalogValueAtom).entries.keys()) {
-      const environment = get(environmentAtom(environmentId));
-      if (environment !== null) next.push(environment);
-    }
     const previous = Option.getOrNull(get.self<ReadonlyArray<EnvironmentConnectionSummary>>());
+    const next: Array<EnvironmentConnectionSummary> = [];
+    if (input.presentationsAtom !== undefined) {
+      const prevById =
+        previous === null ? null : new Map(previous.map((item) => [item.environmentId, item]));
+      for (const [environmentId, presentation] of get(input.presentationsAtom)) {
+        const projected = projectEnvironmentConnectionSummary(environmentId, presentation);
+        const prior = prevById?.get(environmentId);
+        next.push(
+          prior !== undefined &&
+            prior.environmentId === projected.environmentId &&
+            prior.environmentLabel === projected.environmentLabel &&
+            prior.displayUrl === projected.displayUrl &&
+            prior.isRelayManaged === projected.isRelayManaged &&
+            prior.isEnabled === projected.isEnabled &&
+            prior.connectionState === projected.connectionState &&
+            prior.connectionError === projected.connectionError &&
+            prior.connectionErrorTraceId === projected.connectionErrorTraceId
+            ? prior
+            : projected,
+        );
+      }
+    } else {
+      for (const environmentId of get(input.catalogValueAtom).entries.keys()) {
+        const environment = get(environmentAtom(environmentId));
+        if (environment !== null) next.push(environment);
+      }
+    }
     return previous !== null &&
       previous.length === next.length &&
       next.every((value, index) => value === previous[index])
@@ -305,8 +405,10 @@ export function createEnvironmentSummaryAtoms(input: {
       : next;
   }).pipe(Atom.withLabel("environment-connection-summaries"));
   const connectedEnvironmentIdsAtom = Atom.make((get) => {
+    const catalog = get(input.catalogValueAtom);
+    const dormant = catalog.dormantEnvironmentIds;
     const next = get(environmentIdsAtom).filter(
-      (id) => get(environmentAtom(id))?.connectionState === "connected",
+      (id) => !dormant?.has(id) && get(environmentAtom(id))?.connectionState === "connected",
     );
     const previous = Option.getOrNull(get.self<ReadonlyArray<EnvironmentId>>());
     return previous !== null &&
@@ -316,13 +418,16 @@ export function createEnvironmentSummaryAtoms(input: {
       : next;
   });
   const machineByIdAtom = Atom.make((get) => {
+    const presentations = input.presentationsAtom ? get(input.presentationsAtom) : null;
     const next = new Map(
       get(environmentIdsAtom).map(
         (environmentId) =>
           [
             environmentId,
             resolveEnvironmentMachineKind(
-              get(input.presentationAtom(environmentId))?.serverConfig ?? null,
+              (presentations
+                ? presentations.get(environmentId)?.serverConfig
+                : get(input.presentationAtom(environmentId))?.serverConfig) ?? null,
             ),
           ] as const,
       ),
@@ -332,19 +437,31 @@ export function createEnvironmentSummaryAtoms(input: {
     );
     return previous !== null && mapsEqual(previous, next) ? previous : next;
   });
-  const pullRequestsSupportedAtom = Atom.make((get) =>
-    get(environmentIdsAtom).some(
+  const pullRequestsSupportedAtom = Atom.make((get) => {
+    if (input.presentationsAtom) {
+      for (const presentation of get(input.presentationsAtom).values()) {
+        if (presentation.serverConfig !== null) return true;
+      }
+      return false;
+    }
+    return get(environmentIdsAtom).some(
       (environmentId) =>
         (get(input.presentationAtom(environmentId))?.serverConfig ?? null) !== null,
-    ),
-  );
-  const issuesSupportedAtom = Atom.make((get) =>
-    get(environmentIdsAtom).some(
+    );
+  });
+  const issuesSupportedAtom = Atom.make((get) => {
+    if (input.presentationsAtom) {
+      for (const presentation of get(input.presentationsAtom).values()) {
+        if (presentation.serverConfig?.environment.capabilities.issues === true) return true;
+      }
+      return false;
+    }
+    return get(environmentIdsAtom).some(
       (environmentId) =>
         get(input.presentationAtom(environmentId))?.serverConfig?.environment.capabilities
           .issues === true,
-    ),
-  );
+    );
+  });
   return {
     environmentIdsAtom,
     connectedEnvironmentIdsAtom,

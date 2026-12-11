@@ -93,12 +93,33 @@ function connectedConfig(): ServerConfig | null {
 
 /** The config last captured: every machine's config change calls capture, and most leave it as it was. */
 let captured: ServerConfig | null = null;
+/** Coalesces rapid provider-probe updates from a waking machine into one encode + POST /api/models. */
+const REPORT_DEBOUNCE_MS = 1_500;
+let pendingCaptureTimer: ReturnType<typeof setTimeout> | null = null;
 
-function capture(): void {
+/** Strip single-host transient fields before saving or broadcasting the shared Aldo template. */
+function withoutEphemeralHostFields(config: EncodedConfig): EncodedConfig {
+  const {
+    environmentThemes: _themes,
+    usageLimitSources: _sources,
+    lastEventLoopStall: _stall,
+    serverTime: _serverTime,
+    ...rest
+  } = config;
+  return rest as EncodedConfig;
+}
+
+function captureNow(): void {
+  if (pendingCaptureTimer !== null) {
+    clearTimeout(pendingCaptureTimer);
+    pendingCaptureTimer = null;
+  }
   const config = connectedConfig();
   if (!config || config === captured) return;
   captured = config;
-  const encoded = encodeServerConfig(config) as unknown as EncodedConfig;
+  const encoded = withoutEphemeralHostFields(
+    encodeServerConfig(config) as unknown as EncodedConfig,
+  );
   latest = {
     ...encoded,
     providers: mergeProviderSnapshots(
@@ -113,20 +134,27 @@ function capture(): void {
   if (providers === reportedProviders) return;
   reportedProviders = providers;
   void reportAldoServerConfig(encoded).catch(() => {
-    reportedProviders = null;
+    if (reportedProviders === providers) reportedProviders = null;
     captured = null;
   });
+}
+
+function scheduleCapture(): void {
+  const config = connectedConfig();
+  if (!config || config === captured) return;
+  if (pendingCaptureTimer !== null) clearTimeout(pendingCaptureTimer);
+  pendingCaptureTimer = setTimeout(captureNow, REPORT_DEBOUNCE_MS);
 }
 
 /** Starts following cloud agents' configs. */
 export function installAldoServerConfigCapture(): void {
   if (!isAldoCloud) return;
-  appAtomRegistry.subscribe(environmentServerConfigsAtom, capture);
-  window.setInterval(capture, 60_000);
+  appAtomRegistry.subscribe(environmentServerConfigsAtom, scheduleCapture);
+  window.setInterval(scheduleCapture, 60_000);
 }
 
 async function template(): Promise<EncodedConfig | null> {
-  capture();
+  captureNow();
   if (!fetchedFromAldo || Date.now() - fetchedAt > 60_000) {
     // Count from the request, so concurrent callers share it and failures retry after a minute.
     fetchedAt = Date.now();
@@ -168,6 +196,13 @@ export function onAldoServerConfigChange(listener: () => void): () => void {
  * environment id (aldoServerConfigOf). None before any cloud agent has ever
  * reported one.
  */
+let cachedTemplateResult: {
+  readonly base: EncodedConfig;
+  readonly accounts: unknown;
+  readonly kept: unknown;
+  readonly value: EncodedConfig;
+} | null = null;
+
 export async function aldoServerConfigTemplate(): Promise<EncodedConfig | null> {
   const base = await template();
   if (!base) return null;
@@ -175,6 +210,14 @@ export async function aldoServerConfigTemplate(): Promise<EncodedConfig | null> 
     settingsAccounts.load().catch(() => null),
     loadAldoMachineSettings(),
   ]);
+  if (
+    cachedTemplateResult !== null &&
+    cachedTemplateResult.base === base &&
+    cachedTemplateResult.accounts === accounts &&
+    cachedTemplateResult.kept === kept
+  ) {
+    return cachedTemplateResult.value;
+  }
   const settings = { ...(base.settings as Record<string, unknown> | undefined), ...kept };
   const providers = base.providers
     .filter((provider) => {
@@ -218,7 +261,9 @@ export async function aldoServerConfigTemplate(): Promise<EncodedConfig | null> 
         message: "Not signed in. Connect it in Settings → Models.",
       };
     });
-  return { ...base, providers, settings };
+  const value = withoutEphemeralHostFields({ ...base, providers, settings });
+  cachedTemplateResult = { base, accounts, kept, value };
+  return value;
 }
 
 /** A machine's copy of the template (aldoServerConfigTemplate). */

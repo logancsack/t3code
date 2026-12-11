@@ -130,3 +130,33 @@ it.each(["headers", "body"])("bounds a cold catalog request with stalled %s", as
   await vi.advanceTimersByTimeAsync(10_000);
   await expect(opening).resolves.toBeNull();
 });
+
+it("strips single-host transient fields like lastEventLoopStall from the shared template", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
+      Response.json({
+        config: {
+          ...initial,
+          lastEventLoopStall: {
+            detectedAt: "2026-12-11T21:40:24.038Z",
+            durationMs: 5052,
+            loadAverage: 0.7,
+            cpuCount: 8,
+          },
+          serverTime: "2026-12-11T21:40:25.000Z",
+          environmentThemes: [{ id: "dark" }],
+          usageLimitSources: { codex: { ok: true } },
+        },
+      }),
+    ),
+  );
+  const { aldoServerConfigTemplate } = await import("./serverConfig");
+  const template = await aldoServerConfigTemplate();
+  expect(template).not.toBeNull();
+  expect(template?.lastEventLoopStall).toBeUndefined();
+  expect(template?.serverTime).toBeUndefined();
+  expect(template?.environmentThemes).toBeUndefined();
+  expect(template?.usageLimitSources).toBeUndefined();
+  expect(template?.providers).toEqual(initial.providers);
+});

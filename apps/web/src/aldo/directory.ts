@@ -100,6 +100,7 @@ export interface AldoMachinePressure {
 // Directory of sandboxes
 
 let knownEnvironments: ReadonlyArray<AldoEnvironment> | null = null;
+let knownListingJson: string | null = null;
 
 /** What this Aldo can do that an older one couldn't, as its directory says (none before the first listing). */
 let aldoFeatures: {
@@ -489,10 +490,11 @@ function takeListing(
   // A listing that started before a deletion finished can still include its machine.
   const listed = environments.filter((environment) => !hiddenByDeletion(environment.environmentId));
   const listing = JSON.stringify([listed, nextFeatures]);
-  const changed = JSON.stringify([knownEnvironments, aldoFeatures]) !== listing;
+  const changed = knownListingJson !== listing;
   aldoFeatures = nextFeatures;
   if (changed) {
     knownEnvironments = listed;
+    knownListingJson = listing;
     if (!kept) keepListing(listing, who);
     for (const listener of directoryListeners) listener();
   }
@@ -1019,6 +1021,7 @@ export async function deleteAldoMachineWithThread(environmentId: string): Promis
   listingFrom = Date.now();
   if (knownEnvironments?.some((entry) => entry.environmentId === environmentId)) {
     knownEnvironments = knownEnvironments.filter((entry) => entry.environmentId !== environmentId);
+    knownListingJson = null;
     for (const listener of directoryListeners) listener();
   }
   emitRequested = true;
@@ -1122,6 +1125,7 @@ export function releaseAldoEnvironment(environmentId: string, environment?: Aldo
     listingFrom = Date.now();
     if (!knownEnvironments.some((entry) => entry.environmentId === environmentId)) {
       knownEnvironments = [environment, ...knownEnvironments];
+      knownListingJson = null;
       for (const listener of directoryListeners) listener();
     }
     emitRequested = true;

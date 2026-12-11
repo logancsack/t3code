@@ -169,6 +169,12 @@ function keepModelsChecked(): void {
  * before, so none checks what another is checking.
  */
 let seeding: Promise<void> = Promise.resolve();
+let lastTemplateInputs: {
+  readonly config: unknown;
+  readonly providers: unknown;
+  readonly settings: unknown;
+  readonly key: string;
+} | null = null;
 
 function seedModels(environments: ReadonlyArray<AldoEnvironment>): Promise<void> {
   seeding = seeding.then(() => seedModelsNow(environments).catch(() => undefined));
@@ -182,19 +188,30 @@ async function seedModelsNow(environments: ReadonlyArray<AldoEnvironment>): Prom
   const config = await aldoServerConfigTemplate();
   if (!config) return;
   const settings = getAldoMachineSettings() ?? {};
-  // Catalogs and availability invalidate sleeping copies; usage/CLI telemetry does not.
-  const providers = config.providers.map((provider) => ({
-    instanceId: provider.instanceId,
-    driver: provider.driver,
-    displayName: provider.displayName,
-    models: provider.models,
-    enabled: provider.enabled,
-    installed: provider.installed,
-    status: provider.status,
-    auth: provider.auth,
-    availability: provider.availability,
-  }));
-  const template = `v3 ${JSON.stringify([providers, settings])}`;
+  let template: string;
+  if (
+    lastTemplateInputs !== null &&
+    lastTemplateInputs.config === config &&
+    lastTemplateInputs.providers === config.providers &&
+    lastTemplateInputs.settings === settings
+  ) {
+    template = lastTemplateInputs.key;
+  } else {
+    // Catalogs and availability invalidate sleeping copies; usage/CLI telemetry does not.
+    const providers = config.providers.map((provider) => ({
+      instanceId: provider.instanceId,
+      driver: provider.driver,
+      displayName: provider.displayName,
+      models: provider.models,
+      enabled: provider.enabled,
+      installed: provider.installed,
+      status: provider.status,
+      auth: provider.auth,
+      availability: provider.availability,
+    }));
+    template = `v3 ${JSON.stringify([providers, settings])}`;
+    lastTemplateInputs = { config, providers: config.providers, settings, key: template };
+  }
   const ids = environments
     .map((environment) => environment.environmentId as EnvironmentId)
     .filter(
