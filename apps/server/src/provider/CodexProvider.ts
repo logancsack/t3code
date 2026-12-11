@@ -177,6 +177,7 @@ const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
   xhigh: "Extra High",
   max: "Max",
   ultra: "Ultra",
+  persistent: "Persistent",
 };
 
 const DEFAULT_SERVICE_TIER_ID = "default";
@@ -359,6 +360,16 @@ function parseCodexModelListResponse(
 export function applyPreferredCodexDefaultModel(
   models: ReadonlyArray<ServerProviderModel>,
 ): ReadonlyArray<ServerProviderModel> {
+  const currentDefault = models.find((model) => !model.isCustom && model.isDefault);
+  // Keep Codex's own default when it already selects a newer GPT-6+ frontier model.
+  if (
+    currentDefault &&
+    /^gpt-(?:[6-9]|\d{2,})(?:[.-]|$)/i.test(codexModelFamily(currentDefault.slug)) &&
+    !codexModelFamily(currentDefault.slug).endsWith("-luna") &&
+    !PREFERRED_DEFAULT_CODEX_MODELS.includes(codexModelFamily(currentDefault.slug))
+  ) {
+    return models;
+  }
   const preferredSlug = PREFERRED_DEFAULT_CODEX_MODELS.flatMap((slug) =>
     models.filter((model) => !model.isCustom && codexModelFamily(model.slug) === slug),
   )[0]?.slug;
