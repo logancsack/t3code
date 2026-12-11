@@ -308,6 +308,48 @@ it("ignores custom models that shadow a preferred slug", () => {
   assert.deepStrictEqual(models.find((model) => model.isDefault)?.slug, "gpt-5.4");
 });
 
+it("keeps newer GPT-6+ defaults reported by Codex and formats persistent reasoning effort", () => {
+  const models = applyPreferredCodexDefaultModel([
+    {
+      slug: "gpt-6.3-astra",
+      name: "GPT-6.3-Astra",
+      isCustom: false,
+      isDefault: true,
+      capabilities: null,
+    },
+    { slug: "gpt-6-astra", name: "GPT-6-Astra", isCustom: false, capabilities: null },
+  ]);
+  assert.deepStrictEqual(
+    models.filter((model) => model.isDefault).map((model) => model.slug),
+    ["gpt-6.3-astra"],
+  );
+
+  const caps = mapCodexModelCapabilities({
+    id: "gpt-6.3-astra",
+    model: "gpt-6.3-astra",
+    displayName: "GPT-6.3-Astra",
+    description: "",
+    hidden: false,
+    isDefault: true,
+    defaultReasoningEffort: "medium",
+    supportedReasoningEfforts: [
+      { reasoningEffort: "low", description: "" },
+      { reasoningEffort: "medium", description: "" },
+      { reasoningEffort: "persistent", description: "" },
+    ],
+  });
+  const reasoning = caps.optionDescriptors?.find((d) => d.id === "reasoningEffort");
+  assert.ok(reasoning && reasoning.type === "select");
+  assert.deepStrictEqual(
+    reasoning.options.map((o) => [o.id, o.label]),
+    [
+      ["low", "Low"],
+      ["medium", "Medium"],
+      ["persistent", "Persistent"],
+    ],
+  );
+});
+
 it("reports native quota only for an OpenAI login on a native route", () => {
   const chatgpt = { type: "chatgpt", email: "a@example.com", planType: "pro" } as const;
   const hub = {
