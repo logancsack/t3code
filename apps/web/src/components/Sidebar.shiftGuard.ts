@@ -22,6 +22,8 @@ function editsText(event: KeyboardEvent) {
 
 function readTops(list: HTMLElement) {
   const tops = new Map<HTMLElement, number>();
+  // A hidden or detached list has no painted rows; skip forcing synchronous layout.
+  if (!list.isConnected || list.children.length === 0 || list.offsetParent === null) return tops;
   for (const child of list.children) {
     if (child instanceof HTMLElement) tops.set(child, child.offsetTop);
   }

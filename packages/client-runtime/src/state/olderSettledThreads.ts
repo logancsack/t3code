@@ -6,6 +6,7 @@ import {
   type OrchestrationV2OlderSettledCursor,
   type OrchestrationV2OlderSettledThreadsPage,
   type OrchestrationV2SearchThreadsInput,
+  type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
   type ProjectId,
@@ -227,6 +228,12 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
   shellStateAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentShellState, E>>,
+  options?: {
+    readonly dormantEnvironmentIdsAtom?: Atom.Atom<ReadonlySet<EnvironmentId>>;
+    readonly cachedSnapshotsAtom?: Atom.Atom<
+      ReadonlyMap<EnvironmentId, OrchestrationV2ShellSnapshot>
+    >;
+  },
 ) {
   const shellStateValue = (state: AsyncResult.AsyncResult<EnvironmentShellState, E>) =>
     AsyncResult.getOrElse(state, () => null);
@@ -426,15 +433,51 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
   const shelfAtom = Atom.family((key: string) => {
     const entries = JSON.parse(key) as ReadonlyArray<readonly [string, string]>;
     let previous: ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment> = new Map();
+    const cachedDormantCuts = new Map<
+      EnvironmentId,
+      { readonly cut: OrchestrationV2ShellSnapshot["olderSettled"]; readonly older: OlderSettled }
+    >();
     return Atom.make((get): ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment> => {
+      const dormant = options?.dormantEnvironmentIdsAtom
+        ? get(options.dormantEnvironmentIdsAtom)
+        : null;
+      const cachedSnapshots =
+        options?.cachedSnapshotsAtom && dormant !== null && dormant.size > 0
+          ? get(options.cachedSnapshotsAtom)
+          : null;
       const shelf = new Map<EnvironmentId, OlderSettledShelfEnvironment>();
       let changed = previous.size !== entries.length;
-      for (const [environmentId, pagesKey] of entries) {
-        const older = get(olderSettledAtom(environmentId as EnvironmentId));
-        const pages = get(pagesAtom(pagesKey));
-        const prior = previous.get(environmentId as EnvironmentId);
+      for (const [rawEnvironmentId, pagesKey] of entries) {
+        const environmentId = rawEnvironmentId as EnvironmentId;
+        let older: OlderSettled | null;
+        let pages: OlderSettledPages;
+        if (dormant?.has(environmentId)) {
+          // Dormant shells are cached (generation 0): no RPC pages and no per-environment atoms.
+          pages = NO_PAGES;
+          const cut = cachedSnapshots?.get(environmentId)?.olderSettled;
+          if (cut === undefined) {
+            cachedDormantCuts.delete(environmentId);
+            older = null;
+          } else {
+            const memo = cachedDormantCuts.get(environmentId);
+            if (memo?.cut === cut) {
+              older = memo.older;
+            } else {
+              older = {
+                before: cut.before,
+                beforeMs: DateTime.toEpochMillis(DateTime.makeUnsafe(cut.before)),
+                counts: countsOf(cut),
+              };
+              cachedDormantCuts.set(environmentId, { cut, older });
+            }
+          }
+        } else {
+          older = get(olderSettledAtom(environmentId));
+          pages = get(pagesAtom(pagesKey));
+        }
+        const prior = previous.get(environmentId);
         changed ||= prior?.older !== older || prior.pages !== pages;
-        shelf.set(environmentId as EnvironmentId, { older, pages });
+        shelf.set(environmentId, { older, pages });
       }
       if (changed) previous = shelf;
       return previous;

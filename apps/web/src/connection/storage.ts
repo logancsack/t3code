@@ -459,6 +459,56 @@ interface QueuedRead {
 
 const queuedReads = new Map<IDBDatabase, Map<string, Array<QueuedRead>>>();
 
+const QUEUED_READ_SLICE_MIN = 16;
+const QUEUED_READ_SLICE_MS = 8;
+
+function scheduleMacrotask(run: () => void): void {
+  if (typeof MessageChannel !== "undefined") {
+    const { port1, port2 } = new MessageChannel();
+    port1.addEventListener(
+      "message",
+      () => {
+        port1.close();
+        run();
+      },
+      { once: true },
+    );
+    port1.start();
+    port2.postMessage(null);
+    return;
+  }
+  setTimeout(run, 0);
+}
+
+function resumeQueuedReadsInSlices(
+  reads: ReadonlyArray<QueuedRead>,
+  requests: ReadonlyArray<IDBRequest<unknown>>,
+): void {
+  if (reads.length <= QUEUED_READ_SLICE_MIN) {
+    Atom.batch(() => {
+      for (const [index, read] of reads.entries()) {
+        read.resume(Effect.succeed(requests[index]!.result));
+      }
+    });
+    return;
+  }
+  let offset = 0;
+  const pump = () => {
+    const deadline = performance.now() + QUEUED_READ_SLICE_MS;
+    Atom.batch(() => {
+      while (offset < reads.length) {
+        const read = reads[offset]!;
+        const result = requests[offset]!.result;
+        offset += 1;
+        read.resume(Effect.succeed(result));
+        if (offset < reads.length && performance.now() >= deadline) break;
+      }
+    });
+    if (offset < reads.length) scheduleMacrotask(pump);
+  };
+  pump();
+}
+
 function runQueuedReads(database: IDBDatabase): void {
   const stores = queuedReads.get(database);
   queuedReads.delete(database);
@@ -471,11 +521,7 @@ function runQueuedReads(database: IDBDatabase): void {
       const store = transaction.objectStore(storeName);
       const requests = reads.map((read) => store.get(read.key));
       transaction.addEventListener("complete", () => {
-        Atom.batch(() => {
-          for (const [index, read] of reads.entries()) {
-            read.resume(Effect.succeed(requests[index]!.result));
-          }
-        });
+        resumeQueuedReadsInSlices(reads, requests);
       });
       transaction.addEventListener("abort", () =>
         fail(transaction.error ?? m(msg("Unknown IndexedDB read error"))),
@@ -937,9 +983,9 @@ export const layer = Layer.effectContext(
         return Effect.suspend(() => {
           const read = shellsRead.get(environmentId);
           shellsRead.delete(environmentId);
-          return read === undefined
-            ? readDatabaseValue(database, SHELL_STORE_NAME, environmentId)
-            : Effect.succeed<unknown>(read);
+          if (read === undefined)
+            return readDatabaseValue(database, SHELL_STORE_NAME, environmentId);
+          return yieldIfShellDecodeOverBudget().pipe(Effect.as<unknown>(read));
         }).pipe(
           Effect.tap(() => Effect.promise(() => projectFaviconCache.hydrate())),
           Effect.flatMap((raw) => {
@@ -1239,6 +1285,24 @@ export const layer = Layer.effectContext(
 
 // Aldo: shells read while its directory registers machines, taken by each machine's first load.
 const shellsRead = new Map<EnvironmentId, string>();
+let lastShellDecodeYieldAt = 0;
+
+function yieldIfShellDecodeOverBudget(): Effect.Effect<void> {
+  if (!isAldoCloud || typeof performance === "undefined") return Effect.void;
+  const now = performance.now();
+  if (lastShellDecodeYieldAt === 0) {
+    lastShellDecodeYieldAt = now;
+    return Effect.void;
+  }
+  if (now - lastShellDecodeYieldAt < QUEUED_READ_SLICE_MS) return Effect.void;
+  return yieldToBrowserTask.pipe(
+    Effect.tap(() =>
+      Effect.sync(() => {
+        lastShellDecodeYieldAt = performance.now();
+      }),
+    ),
+  );
+}
 // Aldo: a sleeping machine's config is a renamed copy of one template, so decode it once.
 const decodedServerConfigs = new Map<string, ServerConfig>();
 const DECODED_SERVER_CONFIGS = 8;

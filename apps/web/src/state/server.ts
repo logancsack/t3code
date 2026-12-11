@@ -163,14 +163,17 @@ export function createShortcutKeybindingsAtom(input: {
 }
 
 // Settings' presentations import this module; mirror their catalog order and
-// connection presentation here to avoid a cycle.
+// connection presentation here to avoid a cycle. Only active environments can be
+// connected for global shortcut keybindings, so skip dormant fleet entries.
 const environmentConnectionsAtom = Atom.make((get) => {
   const environments = new Map<
     EnvironmentId,
     Pick<EnvironmentPresentation, "connection" | "serverConfig">
   >();
   const catalog = get(environmentCatalog.catalogValueAtom);
+  const dormant = catalog.dormantEnvironmentIds;
   for (const [environmentId, entry] of catalog.entries) {
+    if (dormant?.has(environmentId)) continue;
     const state = AsyncResult.getOrElse(
       get(environmentCatalog.stateAtom(environmentId)),
       () => AVAILABLE_CONNECTION_STATE,
@@ -180,9 +183,7 @@ const environmentConnectionsAtom = Atom.make((get) => {
         entry.unsupportedReason === undefined
           ? presentConnectionState(state)
           : { phase: "unsupported", error: entry.unsupportedReason, traceId: null },
-      serverConfig: catalog.dormantEnvironmentIds?.has(environmentId)
-        ? (get(cachedEnvironmentServerConfigsAtom).get(environmentId) ?? null)
-        : get(serverEnvironment.configValueAtom(environmentId)),
+      serverConfig: get(serverEnvironment.configValueAtom(environmentId)),
     });
   }
   return environments;

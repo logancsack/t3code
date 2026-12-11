@@ -28,6 +28,10 @@ export const threadFamilies = createThreadFamilyAtoms(
 export const olderSettledThreads = createOlderSettledThreadAtoms(
   connectionAtomRuntime,
   environmentShell.stateAtom,
+  {
+    dormantEnvironmentIdsAtom: environmentCatalog.dormantEnvironmentIdsAtom,
+    cachedSnapshotsAtom: cachedEnvironmentSnapshotsAtom,
+  },
 );
 export const threadEnvironment = createThreadEnvironmentAtoms(
   connectionAtomRuntime,

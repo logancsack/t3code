@@ -3,6 +3,7 @@ import { parseScopedProjectKey, scopedProjectKey } from "@t3tools/client-runtime
 import type { EnvironmentId, ProjectCloneSnapshot, ScopedProjectRef } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { environmentCatalog } from "../connection/catalog";
 import { environmentServerConfigsAtom } from "./server";
 import { sourceControlEnvironment } from "./sourceControl";
 
@@ -13,7 +14,12 @@ const EMPTY_CLONE_ATOM = Atom.make<ProjectCloneSnapshot | null>(null).pipe(
 
 export const environmentProjectClonesAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): ReadonlyArray<ProjectCloneSnapshot> => {
-    if (!get(environmentServerConfigsAtom).has(environmentId)) return EMPTY_CLONES;
+    if (
+      get(environmentCatalog.dormantEnvironmentIdsAtom).has(environmentId) ||
+      !get(environmentServerConfigsAtom).has(environmentId)
+    ) {
+      return EMPTY_CLONES;
+    }
     const result = get(sourceControlEnvironment.projectClones({ environmentId, input: {} }));
     return AsyncResult.getOrElse(result, () => EMPTY_CLONES);
   }).pipe(Atom.withLabel(`web-project-clones:${environmentId}`)),

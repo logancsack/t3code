@@ -33,12 +33,14 @@ import { stackedThreadToast } from "./ui/toastHelpers";
 
 export function ProjectCloneToastCoordinator() {
   const { environments } = useEnvironments();
-  return environments.map((environment) => (
-    <EnvironmentCloneToasts
-      key={environment.environmentId}
-      environmentId={environment.environmentId}
-    />
-  ));
+  return environments.map((environment) =>
+    environment.connection.phase === "connected" ? (
+      <EnvironmentCloneToasts
+        key={environment.environmentId}
+        environmentId={environment.environmentId}
+      />
+    ) : null,
+  );
 }
 
 interface TrackedToast {
