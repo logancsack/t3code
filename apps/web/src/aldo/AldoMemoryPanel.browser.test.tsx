@@ -254,6 +254,7 @@ it("edits retired notes, restores them and confirms permanent forgetting", async
   const row = screen.getByRole("listitem").filter({ hasText: "Aldo brand overview" });
   await row.getByRole("button", { name: "Forget", exact: true }).click();
   await expect.element(page.getByRole("alertdialog")).toBeVisible();
+  await expect.element(page.getByText(/any earlier versions saved with it/)).toBeVisible();
   expect(fixture.writes.some((write) => write.method === "DELETE")).toBe(false);
   await page.getByRole("button", { name: "Forget permanently" }).click();
   await expect

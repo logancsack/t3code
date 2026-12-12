@@ -161,7 +161,8 @@ function ItemActions({
           <AlertDialogHeader>
             <AlertDialogTitle>Forget “{title}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes it from memory. You cannot undo this.
+              This permanently removes this item and any earlier versions saved with it. You cannot
+              undo this.
             </AlertDialogDescription>
             {error ? (
               <p role="alert" className="text-sm text-destructive-foreground">
