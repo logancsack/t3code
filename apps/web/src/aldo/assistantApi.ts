@@ -675,6 +675,11 @@ export interface AldoMemoryItem {
   /** Who wrote it last: aldo (in conversation), consolidation (after one), or user. */
   readonly source: string;
   readonly updatedAt: string;
+  readonly scope?: string;
+  readonly pinned?: boolean;
+  readonly temporary?: boolean;
+  readonly archivedAt?: string | null;
+  readonly reason?: string | null;
 }
 
 export type AldoLessonKind = "worked" | "failed" | "pitfall" | "setting" | "cost";
@@ -695,9 +700,43 @@ export interface AldoTaskLesson {
   readonly lastUsedAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly archivedAt?: string | null;
+  readonly reason?: string | null;
+}
+
+export interface AldoMemoryQuery {
+  readonly view: "active" | "archived";
+  readonly q: string;
+  readonly offset: number;
+  readonly taskType?: string | null;
+}
+
+export interface AldoMemoryPage<T> {
+  readonly items: T[];
+  /** Missing on servers that predate paginated memory. */
+  readonly more?: boolean;
+  readonly nextOffset?: number;
+}
+
+function memoryQuery(query: AldoMemoryQuery): string {
+  const params = new URLSearchParams({
+    view: query.view,
+    q: query.q,
+    offset: String(query.offset),
+  });
+  if (query.taskType) params.set("taskType", query.taskType);
+  return `?${params}`;
 }
 
 export const aldoMemory = {
+  page: async (query: AldoMemoryQuery) => {
+    const result = await api<AldoMemoryPage<AldoMemoryItem>>(
+      `/api/assistant/memory${memoryQuery(query)}`,
+    );
+    if (!Array.isArray(result.items))
+      throw new AldoApiError(404, "This Aldo server doesn't have memory yet.");
+    return result;
+  },
   list: async () => {
     const { items } = await api<{ items?: AldoMemoryItem[] }>("/api/assistant/memory");
     // An older Aldo answers with the web client's page: it has no memory.
@@ -712,11 +751,18 @@ export const aldoMemory = {
         body: JSON.stringify({ kind: "profile", body }),
       })
     ).items,
-  saveNote: async (title: string, body: string) =>
+  saveNote: async (title: string, body: string, edit?: { id: string; updatedAt: string }) =>
     (
       await api<{ items: AldoMemoryItem[] }>("/api/assistant/memory", {
         method: "POST",
-        body: JSON.stringify({ kind: "note", title, body }),
+        body: JSON.stringify({ kind: "note", title, body, ...edit }),
+      })
+    ).items,
+  archive: async (id: string, action: "archive" | "restore", updatedAt: string) =>
+    (
+      await api<{ items: AldoMemoryItem[] }>("/api/assistant/memory", {
+        method: "POST",
+        body: JSON.stringify({ id, action, updatedAt }),
       })
     ).items,
   forget: async (id: string) =>
@@ -728,6 +774,28 @@ export const aldoMemory = {
 };
 
 export const aldoLessons = {
+  page: async (query: AldoMemoryQuery) => {
+    const result = await api<AldoMemoryPage<AldoTaskLesson>>(
+      `/api/assistant/lessons${memoryQuery(query)}`,
+    );
+    if (!Array.isArray(result.items))
+      throw new AldoApiError(404, "This Aldo server doesn't have task lessons yet.");
+    return result;
+  },
+  save: async (id: string, title: string, lesson: string, updatedAt: string) =>
+    (
+      await api<{ items: AldoTaskLesson[] }>("/api/assistant/lessons", {
+        method: "POST",
+        body: JSON.stringify({ id, title, lesson, updatedAt }),
+      })
+    ).items,
+  archive: async (id: string, action: "archive" | "restore", updatedAt: string) =>
+    (
+      await api<{ items: AldoTaskLesson[] }>("/api/assistant/lessons", {
+        method: "POST",
+        body: JSON.stringify({ id, action, updatedAt }),
+      })
+    ).items,
   list: async () => {
     const { items } = await api<{ items?: AldoTaskLesson[] }>("/api/assistant/lessons");
     // An older Aldo answers with the web client's page: it has no lessons endpoint yet.
