@@ -7,10 +7,10 @@ import { Quoted } from "./AldoQuoted";
 import {
   currentDecisionReport,
   legacyHomeUpdate,
-  technicalUpdateLink,
+  updateLinkRows,
   type AldoHomeUpdate,
 } from "./homeUpdate.logic";
-import { artifactShows, linkRows, withoutShownLinks, type AldoArtifact } from "./artifacts.logic";
+import { withoutShownLinks, type AldoArtifact } from "./artifacts.logic";
 import { linkRuns, type AldoOpenTarget } from "./assistant.logic";
 import { useAldoAssistant } from "./assistantSession";
 import { sameTarget } from "./home.logic";
@@ -36,30 +36,8 @@ export function AldoReply(props: {
   const about = useAldoHomeFeed((s) =>
     target ? s.home?.conversations.find((c) => sameTarget(c.thread, target)) : undefined,
   );
-  const kept = withoutShownLinks(update?.summary ?? props.text, artifacts);
-  const { text } = update ? linkRows(kept) : { text: kept };
-  const links = update?.thread
-    ? update.links
-        .filter((l) => !technicalUpdateLink(l.url) && !artifactShows(l.url, artifacts))
-        .map((l) => {
-          const isInternalShare =
-            l.url.startsWith("/s/") || /^https?:\/\/[^/]*aldo\.computer\/s\//i.test(l.url);
-          const isLivePreview =
-            /^\/p\/[a-z0-9]+\//i.test(l.url) ||
-            /^https?:\/\/[^/]*aldo\.computer\/p\/[a-z0-9]+\//i.test(l.url);
-          return {
-            url: l.url,
-            title: l.label,
-            type: isLivePreview
-              ? "Preview"
-              : isInternalShare
-                ? ""
-                : l.url.startsWith("/")
-                  ? ""
-                  : new URL(l.url).host.replace(/^www\./, ""),
-          };
-        })
-    : [];
+  const text = withoutShownLinks(props.text, artifacts);
+  const links = update ? updateLinkRows(update, artifacts) : [];
   // Home owns outstanding questions and their answer receipts. A task summary must not repeat them,
   // or revive an old “Needs you” label after the work has moved on.
   const failureId = useAldoAssistant((s) => {

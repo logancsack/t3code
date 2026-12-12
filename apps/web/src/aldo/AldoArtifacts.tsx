@@ -10,20 +10,25 @@
 // Loaded once a message has one (AldoAssistant.tsx), off the first screen.
 
 import {
+  ArrowUpRightIcon,
   AudioLinesIcon,
   CalendarIcon,
   ChartLineIcon,
   CheckIcon,
+  CreditCardIcon,
   DownloadIcon,
   FileArchiveIcon,
   FileIcon,
   FileSpreadsheetIcon,
   FileTextIcon,
   FileXIcon,
+  GithubIcon,
   GlobeIcon,
   ImageIcon,
   LinkIcon,
   LoaderCircleIcon,
+  MailIcon,
+  MessageSquareIcon,
   Maximize2Icon,
   PresentationIcon,
   TableIcon,
@@ -53,6 +58,7 @@ import {
   type AldoChoiceOption,
   type AldoChoicesArtifact,
   type AldoFileArtifact,
+  type AldoLinkKind,
   type AldoLinkRow,
   type AldoTableArtifact,
   type AldoTableCellLink,
@@ -140,6 +146,7 @@ export default function AldoArtifacts(props: {
   const links = props.links ?? [];
   // Keep pull requests, live previews (/p/... or /preview/...), and internal shares in deliverable rows; show web citations as compact source chips.
   const isDeliverableLink = (link: AldoLinkRow) =>
+    link.kind !== undefined ||
     link.type === "Pull request" ||
     link.type === "Preview" ||
     link.type === "" ||
@@ -650,6 +657,15 @@ function RowBody(props: {
   );
 }
 
+const LINK_ICON: Record<AldoLinkKind, LucideIcon> = {
+  thread: MessageSquareIcon,
+  github: GithubIcon,
+  web: GlobeIcon,
+  email: MailIcon,
+  file: FileIcon,
+  payment: CreditCardIcon,
+};
+
 /**
  * The rest of what a reply has, and the links a thread's result lists, in one
  * list: live preview links first, then files in order, then pull requests and other links.
@@ -663,21 +679,53 @@ function Rows(props: {
     link.type === "Preview" || /\/preview\/|\/p\/[a-z0-9]+\//i.test(link.url);
   const previewLinks = props.links.filter(isPreview);
   const otherLinks = props.links.filter((link) => !isPreview(link));
-  const renderLink = (link: AldoLinkRow) => (
-    <li key={link.url} className={edge}>
-      <a href={link.url} target="_blank" rel="noopener noreferrer" className={ROW}>
-        <RowBody
-          icon={
-            <Glyph icon={link.type === "Pull request" ? PullRequestGlyph.pullRequest : LinkIcon} />
-          }
-          title={cleanArtifactTitle(link.title)}
-          word={link.type}
-        />
-      </a>
-    </li>
-  );
+  const renderLink = (link: AldoLinkRow) => {
+    const Icon = link.kind && LINK_ICON[link.kind];
+    return (
+      <li key={link.url} className={edge}>
+        <a
+          href={link.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(
+            ROW,
+            Icon &&
+              "min-h-11 gap-2.5 py-1.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          )}
+        >
+          {Icon ? (
+            <>
+              <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="wrap-anywhere text-[14px] leading-[18px] font-medium">
+                  {link.title}
+                </span>
+                <span className="truncate text-[12px] leading-4 text-muted-foreground">
+                  {link.type}
+                </span>
+              </span>
+              <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            </>
+          ) : (
+            <RowBody
+              icon={
+                <Glyph
+                  icon={link.type === "Pull request" ? PullRequestGlyph.pullRequest : LinkIcon}
+                />
+              }
+              title={cleanArtifactTitle(link.title)}
+              word={link.type}
+            />
+          )}
+        </a>
+      </li>
+    );
+  };
   return (
-    <ul className={cn(SURFACE, "flex w-full min-w-0 max-w-full flex-col overflow-hidden")}>
+    <ul
+      aria-label={props.links.some((link) => link.kind) ? "Links" : undefined}
+      className={cn(SURFACE, "flex w-full min-w-0 max-w-full flex-col overflow-hidden")}
+    >
       {previewLinks.map(renderLink)}
       {props.items.map((item, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- A message's artifacts never change once it's said.

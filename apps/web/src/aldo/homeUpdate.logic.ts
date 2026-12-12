@@ -1,8 +1,21 @@
 import type { AldoConversationEntry } from "./assistantSession";
 import type { AldoHomeConversation } from "./homeApi";
 import { closingThread } from "./assistant.logic";
-import { linkRows } from "./artifacts.logic";
+import {
+  artifactShows,
+  linkRows,
+  type AldoArtifact,
+  type AldoLinkKind,
+  type AldoLinkRow,
+} from "./artifacts.logic";
 import type { AldoAssistantMessage, AldoOpenTarget } from "./assistant.logic";
+
+interface AldoUpdateLink {
+  readonly label: string;
+  readonly url: string;
+  readonly kind?: AldoLinkKind;
+  readonly site?: string;
+}
 
 /** Immutable presentation of one outcome; never authorizes a task action. */
 export interface AldoHomeUpdate {
@@ -21,11 +34,11 @@ export interface AldoHomeUpdate {
   readonly checked: ReadonlyArray<string>;
   readonly notChecked: ReadonlyArray<string>;
   readonly notes?: ReadonlyArray<string>;
-  readonly links: ReadonlyArray<{ readonly label: string; readonly url: string }>;
+  readonly links: ReadonlyArray<AldoUpdateLink>;
   /** The agent's own final answer (Markdown), when it says more than the summary. */
   readonly answer?: string;
   /** Every link the answer gave, when there are more than `links`. */
-  readonly sources?: ReadonlyArray<{ readonly label: string; readonly url: string }>;
+  readonly sources?: ReadonlyArray<AldoUpdateLink>;
   /** It failed after making what's linked: that's what it made before, not the result. */
   readonly partial?: boolean;
   readonly next?: {
@@ -129,7 +142,7 @@ export function homeUpdateOf(value: unknown): AldoHomeUpdate | null {
     checked: value.checked,
     notChecked: value.notChecked,
     ...(value.notes ? { notes: value.notes as string[] } : {}),
-    links: value.links as { label: string; url: string }[],
+    links: value.links as AldoUpdateLink[],
     // Optional and newer than the rest: one that doesn't fit is left out, not the whole update.
     ...(typeof value.answer === "string" &&
     value.answer.trim() &&
@@ -139,7 +152,7 @@ export function homeUpdateOf(value: unknown): AldoHomeUpdate | null {
     ...(Array.isArray(value.sources) &&
     value.sources.length <= MAX_SOURCES &&
     value.sources.every((l) => record(l) && typeof l.label === "string" && safeUpdateUrl(l.url))
-      ? { sources: value.sources as { label: string; url: string }[] }
+      ? { sources: value.sources as AldoUpdateLink[] }
       : {}),
     ...(value.partial === true ? { partial: true } : {}),
     ...(next ? { next } : {}),
@@ -187,8 +200,57 @@ export function legacyHomeUpdate(text: string): AldoHomeUpdate | null {
     checked: checks ? [checks.trim()] : [],
     notChecked: notChecked ? [notChecked.trim()] : [],
     ...(internal ? { notes: [summary] } : {}),
-    links: links.map((l) => ({ label: l.title, url: l.url })),
+    links: links
+      .filter((l) => !technicalUpdateLink(l.url))
+      .map((l) => ({ label: l.title, url: l.url })),
   };
+}
+
+const linkKinds = new Set<AldoLinkKind>(["thread", "github", "web", "email", "file", "payment"]);
+
+/** Uses the server's display metadata, with a fallback for older Home history. */
+export function updateLinkRows(
+  update: AldoHomeUpdate,
+  artifacts: ReadonlyArray<AldoArtifact>,
+): AldoLinkRow[] {
+  const seen = new Set<string>();
+  return update.links.flatMap((link) => {
+    if (!safeUpdateUrl(link.url) || seen.has(link.url) || artifactShows(link.url, artifacts))
+      return [];
+    seen.add(link.url);
+
+    const url = new URL(link.url, "https://aldo.computer");
+    const host = url.hostname.replace(/^www\./, "");
+    const isAldo = host === "aldo.computer";
+    const kind =
+      link.kind && linkKinds.has(link.kind)
+        ? link.kind
+        : isAldo && /^\/aldo-[^/]+\/[^/]+/.test(url.pathname)
+          ? "thread"
+          : host === "github.com"
+            ? "github"
+            : isAldo && url.pathname.startsWith("/s/")
+              ? "file"
+              : "web";
+    const site =
+      typeof link.site === "string" && link.site.trim()
+        ? link.site
+        : isAldo
+          ? "Aldo"
+          : host === "github.com"
+            ? "GitHub"
+            : host;
+    const label = link.label.trim();
+    const title =
+      label && !/^(?:see the work|open|link)$/i.test(label) && !/^(?:https?:\/\/|\/)/i.test(label)
+        ? label
+        : kind === "thread"
+          ? update.title && update.title !== "Work update"
+            ? `${update.title} — thread`
+            : "Aldo thread"
+          : site;
+    return [{ url: link.url, title, type: site, kind }];
+  });
 }
 
 /** Label a relayed update card with its source task ("From: Panes SEO task"). */
@@ -208,7 +270,7 @@ export function progressUpdate(
 }
 
 /** Source-code review links are evidence; documents and other deliverables stay visible. */
-export const technicalUpdateLink = (url: string) =>
+const technicalUpdateLink = (url: string) =>
   /\/(?:pull|pull-requests|merge_requests)\/\d+|\/_git\/.+\/pullrequest\//i.test(url);
 
 /** Old thread notes are evidence, never a voice example for Home. */

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { distinctSources, homeUpdateOf, legacyHomeUpdate, safeUpdateUrl } from "./homeUpdate.logic";
+import {
+  distinctSources,
+  homeUpdateOf,
+  legacyHomeUpdate,
+  safeUpdateUrl,
+  updateLinkRows,
+} from "./homeUpdate.logic";
 
 const target = { environmentId: "aldo-demo", threadId: "work" };
 const update = {
@@ -67,6 +73,38 @@ describe("Home update compatibility", () => {
     }
     for (const url of ["/admin/reliability", "https://aldo.computer/s/result"])
       expect(safeUpdateUrl(url)).toBe(true);
+  });
+  it("renders recorded display data and keeps a readable fallback for older links", () => {
+    const parsed = homeUpdateOf({
+      ...update,
+      thread: null,
+      links: [
+        {
+          label: "Stripe payment, $25",
+          url: "https://dashboard.stripe.com/payments/example",
+          kind: "payment",
+          site: "Stripe",
+        },
+        { label: "See the work", url: "/aldo-demo/work" },
+        { label: "See the work", url: "/aldo-demo/work" },
+        { label: "See the work", url: "https://www.example.com/path/42" },
+      ],
+    })!;
+    expect(updateLinkRows(parsed, [])).toEqual([
+      {
+        title: "Stripe payment, $25",
+        url: "https://dashboard.stripe.com/payments/example",
+        kind: "payment",
+        type: "Stripe",
+      },
+      { title: "Agent practices — thread", url: "/aldo-demo/work", kind: "thread", type: "Aldo" },
+      {
+        title: "example.com",
+        url: "https://www.example.com/path/42",
+        kind: "web",
+        type: "example.com",
+      },
+    ]);
   });
   it("keeps the original legacy report when its summary needs a plain fallback", () => {
     const original =

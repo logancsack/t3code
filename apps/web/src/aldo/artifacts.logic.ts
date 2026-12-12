@@ -423,10 +423,13 @@ export function withoutShownLinks(text: string, artifacts: ReadonlyArray<AldoArt
 }
 
 /** A link a thread's result lists, as a row under it: what it is, and in a word what kind. */
+export type AldoLinkKind = "thread" | "github" | "web" | "email" | "file" | "payment";
+
 export interface AldoLinkRow {
   readonly url: string;
   readonly title: string;
   readonly type: string;
+  readonly kind?: AldoLinkKind;
 }
 
 function linkRow(label: string, url: URL): AldoLinkRow {
