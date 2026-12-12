@@ -644,3 +644,120 @@ it.each([
   expect(el.textContent).not.toContain("your model went silent");
   expect(button("Retry")).toBeDefined();
 });
+
+it("renders a plan-approval question with its plain decision context and per-option meaning, while keeping short asks short", async () => {
+  const base = decisions.find((d) => d.kind === "question")!;
+  if (base.kind !== "question") throw new Error("Question fixture missing");
+  const memoryPending: Extract<AldoHomePending, { kind: "question" }> = {
+    kind: "question",
+    requestId: "ask:memory-1",
+    questions: [
+      {
+        id: "ask",
+        header: "",
+        question: "Approve the memory redesign for Aldo's web app and backend?",
+        context:
+          "Proposed: give each subject one current record; remove the 300-note cap while ranking what agents read; auto-archive unused temporary notes after 30 days; add search and editing in Settings. Optional cleanup archives the October irrigation controller question and combines two identical notes about plan approvals syncing to Aldo chat. Archived notes stay restorable. Nothing is built until you answer.",
+        options: [
+          {
+            label: "Build with the two reversible cleanup steps (Recommended)",
+            description:
+              "Builds the redesign and runs both reversible cleanups: archive the October irrigation controller question and combine the two identical plan-approval notes.",
+          },
+          {
+            label: "Build without the two cleanup steps",
+            description: "Builds the redesign and leaves your other existing notes untouched.",
+          },
+          {
+            label: "Revise the plan before building",
+            description: "Pauses before building so you can change the plan first.",
+          },
+        ],
+        multiSelect: false,
+      },
+    ],
+  };
+  const memoryDecision = {
+    ...base,
+    key: "question:memory:ask:memory-1",
+    conversation: {
+      ...base.conversation,
+      title: "Redesign Aldo's memory so it never fills up",
+      pending: memoryPending,
+    },
+    pending: memoryPending,
+  };
+  await act(async () =>
+    root.render(
+      <DecisionCard
+        key={memoryDecision.key}
+        decision={memoryDecision}
+        now={Date.now()}
+        pick={null}
+        open
+        onOpen={() => {}}
+      />,
+    ),
+  );
+  expect(el.querySelector("h4")?.textContent).toBe(
+    "Approve the memory redesign for Aldo's web app and backend?",
+  );
+  expect(el.textContent).toContain("give each subject one current record");
+  expect(el.textContent).toContain("October irrigation controller question");
+  expect(el.textContent).toContain("Nothing is built until you answer.");
+  expect(button("Build with the two reversible cleanup steps").textContent).toContain(
+    "Builds the redesign and runs both reversible cleanups",
+  );
+  expect(button("Build without the two cleanup steps").textContent).toContain(
+    "leaves your other existing notes untouched",
+  );
+  expect(button("Revise the plan before building").textContent).toContain(
+    "Pauses before building so you can change the plan first",
+  );
+  await act(async () => button("Build with the two reversible cleanup steps").click());
+  expect(sent()).toEqual({
+    action: "answer",
+    t3ThreadId: base.conversation.thread.threadId,
+    requestId: "ask:memory-1",
+    questionIds: ["ask"],
+    answers: { ask: "Build with the two reversible cleanup steps (Recommended)" },
+  });
+
+  // Short self-contained asks have no extra context paragraph.
+  const shortPending: Extract<AldoHomePending, { kind: "question" }> = {
+    kind: "question",
+    requestId: "ask:short-1",
+    questions: [
+      {
+        id: "ask",
+        header: "",
+        question: "Which colour: blue or green?",
+        options: [
+          { label: "Blue (Recommended)", description: "" },
+          { label: "Green", description: "" },
+        ],
+        multiSelect: false,
+      },
+    ],
+  };
+  const shortDecision = {
+    ...base,
+    key: "question:short:ask:short-1",
+    conversation: { ...base.conversation, pending: shortPending },
+    pending: shortPending,
+  };
+  await act(async () =>
+    root.render(
+      <DecisionCard
+        key={shortDecision.key}
+        decision={shortDecision}
+        now={Date.now()}
+        pick={null}
+        open
+        onOpen={() => {}}
+      />,
+    ),
+  );
+  expect(el.querySelector("h4")?.textContent).toBe("Which colour: blue or green?");
+  expect(el.querySelectorAll("p")).toHaveLength(0);
+});
