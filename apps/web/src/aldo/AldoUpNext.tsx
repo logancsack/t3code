@@ -591,14 +591,24 @@ export function DecisionCard(props: {
             ...q.options.filter((o) => o.label !== props.pick!.label),
           ]
         : q.options;
-      if (pick && props.pick!.reason)
+      const context = q.context?.trim();
+      if (context || (pick && props.pick!.reason))
         body = (
-          <p className="text-[14px] leading-5">
-            <span className="font-medium">Aldo would pick “{props.pick!.label}”.</span>{" "}
-            <span className="text-muted-foreground dark:text-foreground/70">
-              {props.pick!.reason}
-            </span>
-          </p>
+          <div className="flex flex-col gap-2 text-[14px] leading-5">
+            {context ? (
+              <p className="whitespace-pre-line text-muted-foreground dark:text-foreground/75">
+                {plainCardText(context)}
+              </p>
+            ) : null}
+            {pick && props.pick!.reason ? (
+              <p>
+                <span className="font-medium">Aldo would pick “{props.pick!.label}”.</span>{" "}
+                <span className="text-muted-foreground dark:text-foreground/70">
+                  {props.pick!.reason}
+                </span>
+              </p>
+            ) : null}
+          </div>
         );
       const recommendedIndex = ordered.findIndex(
         (o, index) => /\(recommended\)/i.test(o.label) || (Boolean(pick) && index === 0),

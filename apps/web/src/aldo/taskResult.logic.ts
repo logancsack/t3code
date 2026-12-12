@@ -9,7 +9,7 @@ export type TaskResult = {
   checked: string[];
   notChecked: string[];
   decided: { what: string; why: string; undo: string }[];
-  ask?: { question: string; options: string[] };
+  ask?: { question: string; context?: string; options: string[]; optionDetails?: string[] };
   /** A protocol problem Aldo found, separate from the agent's own words. */
   problem?: string;
 };
@@ -27,6 +27,68 @@ const list = (value: unknown): value is string[] =>
   value.every((item) => text(item, 800) && item.trim());
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
+
+function parsedAsk(value: unknown): TaskResult["ask"] | undefined {
+  if (
+    !record(value) ||
+    !text(value.question, 300) ||
+    !value.question.trim() ||
+    !Array.isArray(value.options)
+  ) {
+    return undefined;
+  }
+  const options: string[] = [];
+  const inlineDetails: string[] = [];
+  let hasInlineDetails = false;
+  for (const item of value.options) {
+    if (typeof item === "string") {
+      options.push(item.trim());
+      inlineDetails.push("");
+    } else if (record(item) && typeof item.label === "string") {
+      options.push(item.label.trim());
+      const detail =
+        typeof item.detail === "string"
+          ? item.detail.trim()
+          : typeof item.description === "string"
+            ? item.description.trim()
+            : "";
+      if (detail.length > 200) return undefined;
+      if (detail) hasInlineDetails = true;
+      inlineDetails.push(detail);
+    } else {
+      return undefined;
+    }
+  }
+  if (
+    options.length < 2 ||
+    options.length > 4 ||
+    !options.every((o) => o && o.length <= 100) ||
+    new Set(options.map((o) => o.toLowerCase())).size !== options.length
+  ) {
+    return undefined;
+  }
+  let context: string | undefined;
+  if (value.context !== undefined && value.context !== null) {
+    if (!text(value.context, 800)) return undefined;
+    const trimmed = value.context.trim();
+    if (trimmed) context = trimmed;
+  }
+  let optionDetails: string[] | undefined;
+  if (Array.isArray(value.optionDetails) && value.optionDetails.length > 0) {
+    if (value.optionDetails.length !== options.length) return undefined;
+    if (!value.optionDetails.every((d) => text(d, 200))) return undefined;
+    const normalized = value.optionDetails.map((d) => d.trim());
+    if (normalized.some(Boolean)) optionDetails = normalized;
+  } else if (hasInlineDetails) {
+    optionDetails = inlineDetails;
+  }
+  return {
+    question: value.question.trim(),
+    ...(context ? { context } : {}),
+    options,
+    ...(optionDetails ? { optionDetails } : {}),
+  };
+}
 
 /** Bounded validation at the cloud boundary as well as in aldod. No coercion
  * of strings to booleans, no silent truncation of the agent's evidence. */
@@ -78,17 +140,11 @@ export function checkedTaskResult(value: unknown): TaskResult | null {
     )
   )
     return null;
+  const ask = parsedAsk(value.ask);
   const result: TaskResult = {
     ...(value.schemaVersion === TASK_RESULT_SCHEMA ? { schemaVersion: TASK_RESULT_SCHEMA } : {}),
     state: value.state as TaskResult["state"],
-    ...(record(value.ask) &&
-    text(value.ask.question, 300) &&
-    Array.isArray(value.ask.options) &&
-    value.ask.options.length >= 2 &&
-    value.ask.options.length <= 4 &&
-    value.ask.options.every((o) => text(o, 100) && o.trim())
-      ? { ask: { question: value.ask.question, options: value.ask.options as string[] } }
-      : {}),
+    ...(ask ? { ask } : {}),
     doneWhen: value.doneWhen.map((item) => ({
       criterion: item.criterion,
       met: item.met,

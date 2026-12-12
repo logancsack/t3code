@@ -32,6 +32,8 @@ export type AldoHomePending =
         readonly id: string;
         readonly header: string;
         readonly question: string;
+        /** Short plain-language decision context (what's proposed, reversibility, no-answer behavior); absent for short asks or older servers. */
+        readonly context?: string | undefined;
         readonly options: ReadonlyArray<{ readonly label: string; readonly description: string }>;
         readonly multiSelect: boolean;
       }>;

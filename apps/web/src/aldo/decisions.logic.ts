@@ -343,8 +343,11 @@ export function decisionBrief(decision: AldoDecision): string {
       const c = decision.conversation;
       const questions = decision.pending.questions
         .map((q) => {
-          const options = q.options.map((o) => `"${o.label}"`).join(", ");
-          return `"${q.question}"${options ? ` (choices: ${options}${q.multiSelect ? ", any of them" : ""})` : ""}`;
+          const options = q.options
+            .map((o) => (o.description ? `"${o.label}" (${o.description})` : `"${o.label}"`))
+            .join(", ");
+          const context = q.context?.trim() ? ` Context: ${q.context.trim()}` : "";
+          return `"${q.question}"${context}${options ? ` (choices: ${options}${q.multiSelect ? ", any of them" : ""})` : ""}`;
         })
         .join("; ");
       return `The thread "${c.title}" (ref ${c.ref}) asks: ${questions}. The user can pick a choice or answer in their own words.`;

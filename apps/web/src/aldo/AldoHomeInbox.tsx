@@ -286,6 +286,11 @@ function QuestionForm(props: {
                 {q.header ? <span>{q.header}: </span> : null}
                 {plainCardText(q.question)}
               </legend>
+              {q.context?.trim() ? (
+                <p className="whitespace-pre-line text-[14px] leading-5 text-muted-foreground dark:text-foreground/75">
+                  {plainCardText(q.context)}
+                </p>
+              ) : null}
               <DecisionChoices
                 choices={items}
                 busy={busyOption}
@@ -304,6 +309,11 @@ function QuestionForm(props: {
               {q.header ? <span>{q.header}: </span> : null}
               {plainCardText(q.question)}
             </legend>
+            {q.context?.trim() ? (
+              <p className="whitespace-pre-line text-[14px] leading-5 text-muted-foreground dark:text-foreground/75">
+                {plainCardText(q.context)}
+              </p>
+            ) : null}
             <div className="flex flex-col gap-2">
               {q.options.map((o) => {
                 const on = Array.isArray(chosen) ? chosen.includes(o.label) : chosen === o.label;
