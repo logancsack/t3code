@@ -1,6 +1,6 @@
 // Settings → About you → Memory. Active context stays separate from editable retired history.
 import { BookOpenIcon, BrainIcon, CheckIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SettingsSection } from "../components/settings/settingsLayout";
 import {
   AlertDialog,
@@ -24,7 +24,7 @@ import {
   type AldoTaskLesson,
 } from "./assistantApi";
 import { filterLessonsByTaskType, formatTaskTypeTag, lessonKindLabel } from "./lessons.logic";
-import { settingsLessons, settingsMemory } from "./settingsData";
+import { settingsMemory } from "./settingsData";
 import { useMemoryPage } from "./useMemoryPage";
 
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
@@ -187,7 +187,7 @@ function ProfileEditor({
   onSaved,
 }: {
   readonly profile: AldoMemoryItem | null;
-  readonly onSaved: (items: AldoMemoryItem[]) => Promise<void>;
+  readonly onSaved: (count: number) => Promise<void>;
 }) {
   const body = profile?.body ?? "";
   const [base, setBase] = useState(body);
@@ -248,10 +248,12 @@ function NoteEditor({
   modern,
   onSaved,
   onCancel,
+  retainDraft,
 }: {
+  readonly retainDraft: (id: string) => () => void;
   readonly note: AldoMemoryItem | null;
   readonly modern: boolean;
-  readonly onSaved: (items: AldoMemoryItem[]) => Promise<void>;
+  readonly onSaved: (count: number) => Promise<void>;
   readonly onCancel?: () => void;
 }) {
   const [editing, setEditing] = useState(note === null);
@@ -260,6 +262,11 @@ function NoteEditor({
   const [body, setBody] = useState(note?.body ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const noteId = note?.id;
+  useEffect(
+    () => (editing && noteId ? retainDraft(noteId) : undefined),
+    [editing, noteId, retainDraft],
+  );
   if (!editing && note)
     return (
       <li className="min-w-0 rounded-lg border border-border/60 px-3 py-2">
@@ -367,7 +374,9 @@ function LessonRow({
   modern,
   onSaved,
   onTaskType,
+  retainDraft,
 }: {
+  readonly retainDraft: (id: string) => () => void;
   readonly lesson: AldoTaskLesson;
   readonly modern: boolean;
   readonly onSaved: (items: AldoTaskLesson[]) => Promise<void>;
@@ -379,6 +388,10 @@ function LessonRow({
   const [text, setText] = useState(lesson.lesson);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useEffect(
+    () => (editing ? retainDraft(lesson.id) : undefined),
+    [editing, lesson.id, retainDraft],
+  );
   return (
     <li className="min-w-0 rounded-lg border border-border/60 px-3 py-2.5">
       {editing ? (
@@ -488,8 +501,7 @@ function TaskLessonsSection({
   if (page.error instanceof AldoApiError && page.error.status === 404) return null;
   const visible =
     page.items && !page.modern ? filterLessonsByTaskType(page.items, taskType) : page.items;
-  const saved = async (items: AldoTaskLesson[]) => {
-    settingsLessons.set(items);
+  const saved = async () => {
     await page.reload();
   };
   return (
@@ -516,6 +528,7 @@ function TaskLessonsSection({
                 modern={page.modern}
                 onSaved={saved}
                 onTaskType={setTaskType}
+                retainDraft={page.retainDraft}
               />
             ))}
           </ul>
@@ -554,9 +567,8 @@ export function AldoMemoryPanel() {
   const unsupported = page.error instanceof AldoApiError && page.error.status === 404;
   const profile = page.items?.find((item) => item.kind === "profile") ?? null;
   const notes = page.items?.filter((item) => item.kind === "note") ?? [];
-  const saved = async (items: AldoMemoryItem[]) => {
-    settingsMemory.set(items);
-    setAdding(false);
+  const saved = async (count: number) => {
+    settingsMemory.set(count);
     await page.reload();
   };
   return (
@@ -656,12 +668,22 @@ export function AldoMemoryPanel() {
                     <NoteEditor
                       note={null}
                       modern={page.modern}
-                      onSaved={saved}
+                      onSaved={async (count) => {
+                        await saved(count);
+                        if (page.isCurrent()) setAdding(false);
+                      }}
                       onCancel={() => setAdding(false)}
+                      retainDraft={page.retainDraft}
                     />
                   ) : null}
                   {notes.map((note) => (
-                    <NoteEditor key={note.id} note={note} modern={page.modern} onSaved={saved} />
+                    <NoteEditor
+                      key={note.id}
+                      note={note}
+                      modern={page.modern}
+                      onSaved={saved}
+                      retainDraft={page.retainDraft}
+                    />
                   ))}
                 </ul>
                 {notes.length === 0 && !adding && !page.error && !page.loading ? (

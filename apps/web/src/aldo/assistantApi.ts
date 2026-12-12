@@ -728,6 +728,14 @@ function memoryQuery(query: AldoMemoryQuery): string {
   return `?${params}`;
 }
 
+type MemorySummary = { readonly count?: number; readonly items?: AldoMemoryItem[] };
+function memoryCount(result: MemorySummary): number {
+  if (typeof result.count === "number" && Number.isFinite(result.count) && result.count >= 0)
+    return result.count;
+  if (Array.isArray(result.items)) return result.items.length;
+  throw new AldoApiError(404, "This Aldo server doesn't have memory yet.");
+}
+
 export const aldoMemory = {
   page: async (query: AldoMemoryQuery) => {
     const result = await api<AldoMemoryPage<AldoMemoryItem>>(
@@ -737,40 +745,34 @@ export const aldoMemory = {
       throw new AldoApiError(404, "This Aldo server doesn't have memory yet.");
     return result;
   },
-  list: async () => {
-    const { items } = await api<{ items?: AldoMemoryItem[] }>("/api/assistant/memory");
-    // An older Aldo answers with the web client's page: it has no memory.
-    if (!Array.isArray(items))
-      throw new AldoApiError(404, "This Aldo server doesn't have memory yet.");
-    return items;
-  },
+  list: async () => memoryCount(await api<MemorySummary>("/api/assistant/memory?summary=1")),
   saveProfile: async (body: string) =>
-    (
-      await api<{ items: AldoMemoryItem[] }>("/api/assistant/memory", {
+    memoryCount(
+      await api<MemorySummary>("/api/assistant/memory?summary=1", {
         method: "POST",
         body: JSON.stringify({ kind: "profile", body }),
-      })
-    ).items,
+      }),
+    ),
   saveNote: async (title: string, body: string, edit?: { id: string; updatedAt: string }) =>
-    (
-      await api<{ items: AldoMemoryItem[] }>("/api/assistant/memory", {
+    memoryCount(
+      await api<MemorySummary>("/api/assistant/memory?summary=1", {
         method: "POST",
         body: JSON.stringify({ kind: "note", title, body, ...edit }),
-      })
-    ).items,
+      }),
+    ),
   archive: async (id: string, action: "archive" | "restore", updatedAt: string) =>
-    (
-      await api<{ items: AldoMemoryItem[] }>("/api/assistant/memory", {
+    memoryCount(
+      await api<MemorySummary>("/api/assistant/memory?summary=1", {
         method: "POST",
         body: JSON.stringify({ id, action, updatedAt }),
-      })
-    ).items,
+      }),
+    ),
   forget: async (id: string) =>
-    (
-      await api<{ items: AldoMemoryItem[] }>(`/api/assistant/memory?id=${encodeURIComponent(id)}`, {
+    memoryCount(
+      await api<MemorySummary>(`/api/assistant/memory?id=${encodeURIComponent(id)}&summary=1`, {
         method: "DELETE",
-      })
-    ).items,
+      }),
+    ),
 };
 
 export const aldoLessons = {

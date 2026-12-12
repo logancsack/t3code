@@ -15,7 +15,6 @@ import type {
   AldoSkill,
   AldoVaultItem,
 } from "./accountApi";
-import type { AldoMemoryItem } from "./assistantApi";
 import type { AldoHomeUsage, AldoPolicyView } from "./homeApi";
 
 const SUBSCRIPTIONS: ReadonlyArray<readonly [AldoAccountKind | "antigravity", string]> = [
@@ -111,7 +110,7 @@ export function aldoVaultSummary(items: ReadonlyArray<AldoVaultItem> | undefined
 
 /** About you: combined summary of memories, instructions and saved skills. */
 export function aldoAboutYouSummary(input: {
-  readonly memory: ReadonlyArray<AldoMemoryItem> | undefined;
+  readonly memory: number | undefined;
   readonly instructions: ReadonlyArray<AldoInstructions> | undefined;
   readonly skills: ReadonlyArray<AldoSkill> | undefined;
 }): string | null {
@@ -123,8 +122,8 @@ export function aldoAboutYouSummary(input: {
     return null;
   }
   const parts: string[] = [];
-  if (input.memory && input.memory.length > 0) {
-    parts.push(count(input.memory.length, "memory", "memories"));
+  if (input.memory && input.memory > 0) {
+    parts.push(count(input.memory, "memory", "memories"));
   }
   const filledInstructions = (input.instructions ?? []).filter(
     (item) => item.text.trim().length > 0,

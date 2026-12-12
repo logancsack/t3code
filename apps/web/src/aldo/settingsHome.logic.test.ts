@@ -199,10 +199,10 @@ describe("overhauled phone directory summaries", () => {
     expect(
       aldoAboutYouSummary({ memory: undefined, instructions: undefined, skills: undefined }),
     ).toBeNull();
-    expect(aldoAboutYouSummary({ memory: [], instructions: [], skills: [] })).toBe("Not set up");
+    expect(aldoAboutYouSummary({ memory: 0, instructions: [], skills: [] })).toBe("Not set up");
     expect(
       aldoAboutYouSummary({
-        memory: [{ id: "1", text: "concise", scope: "*", createdAt: "" }] as never,
+        memory: 1,
         instructions: [{ scope: "*", text: "Be brief", updated_at: "" }],
         skills: [],
       }),
