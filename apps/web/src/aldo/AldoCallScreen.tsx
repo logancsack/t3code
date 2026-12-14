@@ -29,7 +29,7 @@ import { useIsMobile } from "../hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import { AldoCallReferences } from "./AldoCallReferences";
 import { AldoVoiceMark } from "./AldoAssistant";
-import { ApprovalBody } from "./AldoApprovals";
+import { ApprovalBody, FieldValue } from "./AldoApprovals";
 import { DecisionIcon } from "./AldoBrief";
 import { PendingForm } from "./AldoHomeInbox";
 import { AgentMarkdown, Quoted } from "./AldoQuoted";
@@ -427,6 +427,7 @@ function WalkCard(props: {
   const [words, setWords] = useState("");
   // Discarding an email's draft is asked here, in the card: a dialog would open under the call.
   const [discarding, setDiscarding] = useState(false);
+  const approval = d.kind === "aldo-approval" ? d.approval : null;
   return (
     <div className="mt-6 flex w-full max-w-md flex-col gap-3 rounded-2xl border border-border/70 bg-card/40 p-4">
       <div className="flex items-start gap-2.5">
@@ -437,12 +438,14 @@ function WalkCard(props: {
         </div>
       </div>
       {/* What it is in full: who it's to, when, where, the total and the terms. */}
-      {d.kind === "aldo-approval" && d.approval.fields.length > 0 ? (
+      {approval && approval.fields.length > 0 ? (
         <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
-          {d.approval.fields.map((f) => (
+          {approval.fields.map((f) => (
             <div key={f.label} className="contents">
               <dt className="text-muted-foreground">{f.label}</dt>
-              <dd className="min-w-0 break-words">{f.value}</dd>
+              <dd className="min-w-0 break-words">
+                <FieldValue approval={approval} field={f} />
+              </dd>
             </div>
           ))}
         </dl>

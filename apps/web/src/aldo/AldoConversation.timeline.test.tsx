@@ -247,7 +247,7 @@ it("renders later user and Aldo messages below a plan, preserving its answers th
 });
 
 it.each(["email", "event", "start", "confirm"] as const)(
-  "keeps a %s approval before later messages through revision and persisted outcome",
+  "replaces a %s approval with its revision where the first stood, and keeps its outcome there",
   async (kind) => {
     message("Prepare the update", 1);
     const a = approval(kind);
@@ -258,22 +258,28 @@ it.each(["email", "event", "start", "confirm"] as const)(
       message("Got it", 5, "assistant");
     });
     before(card, textElement("One more detail"));
+    // A revision is a new approval made at the first's time; the first is withdrawn.
     const revised = {
       ...a,
+      id: "draft-2",
       body: "The launch is ready for Monday.",
       revisedAt: at(6),
       previous: { title: a.title, body: a.body },
     };
-    await act(async () => root.render(<Page home={home({ approvals: [revised] })} />));
-    expect(container.querySelector('[data-aldo-decision="aldo:draft-1"]')).toBe(card);
-    // Start/confirm controls load on demand; the timeline's card stays put
-    // while that chunk arrives and then shows the latest revision.
-    await vi.waitFor(() => expect(card.textContent).toContain("Monday"));
-    before(card, textElement("One more detail"));
+    const withdrawn = { ...a, status: "withdrawn" as const, decidedAt: at(6) };
+    await act(async () => root.render(<Page home={home({ approvals: [withdrawn, revised] })} />));
+    expect(container.querySelector('[data-aldo-decision="aldo:draft-1"]')).toBeNull();
+    // Start/confirm controls load on demand; the card is placed as the first was,
+    // while that chunk arrives, and then shows the revision.
+    await vi.waitFor(() => expect(container.textContent).toContain("Monday"));
+    const next = container.querySelector('[data-aldo-decision="aldo:draft-2"]')!;
+    expect(container.querySelectorAll("[data-aldo-decision]")).toHaveLength(1);
+    before(next, textElement("One more detail"));
+    before(textElement("Prepare the update"), next);
     const decided = { ...revised, status: "approved" as const, decidedAt: at(7), result: "Sent" };
-    await act(async () => root.render(<Page home={home({ approvals: [decided] })} />));
+    await act(async () => root.render(<Page home={home({ approvals: [withdrawn, decided] })} />));
     before(textElement("Launch update"), textElement("One more detail"));
-    await remount(home({ approvals: [decided] }));
+    await remount(home({ approvals: [withdrawn, decided] }));
     before(textElement("Launch update"), textElement("One more detail"));
   },
 );
