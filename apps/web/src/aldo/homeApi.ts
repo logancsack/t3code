@@ -432,11 +432,17 @@ export interface AldoApproval {
     readonly contentType: string;
   }>;
   /**
-   * An email Aldo rewrote for the user while it waits (an Aldo that rewrites
-   * drafts): what it said before, and when it was rewritten. What's new is
-   * underlined (diff.logic.ts), while its card keeps its original place in the conversation.
+   * What Aldo rewrote for the user while it waited (an Aldo that rewrites
+   * drafts): what the withdrawn card before it said (`fields` and `why` when
+   * those changed), and when it was rewritten. What's new is underlined
+   * (diff.logic.ts); the new card is made at the original's time, so it keeps its place.
    */
-  readonly previous?: { readonly title: string; readonly body: string };
+  readonly previous?: {
+    readonly title: string;
+    readonly body: string;
+    readonly fields?: ReadonlyArray<{ readonly label: string; readonly value: string }>;
+    readonly why?: string;
+  };
   readonly revisedAt?: string;
   readonly approveLabel: string;
   readonly discardLabel: string;

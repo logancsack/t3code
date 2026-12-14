@@ -8,7 +8,7 @@ import { requestConfirmDialog } from "../confirmDialog";
 import { ApprovalChoices } from "./AldoApprovalChoices";
 import { ApprovalAttachments } from "./AldoApprovalAttachments";
 import { aldoApprovalRulesChanged } from "./AldoApprovalRules";
-import { ApprovalBody, toastAldoRule } from "./AldoApprovals";
+import { ApprovalAsk, ApprovalBody, FieldValue, Revised, toastAldoRule } from "./AldoApprovals";
 import { ThreadLink } from "./AldoHomeInbox";
 import { FOCUS, SECONDARY, SURFACE } from "./surface";
 import { AldoApiError } from "./api";
@@ -143,12 +143,20 @@ export function ApprovalCard(props: ApprovalCardProps) {
                 ) : null}
                 <span>· {relativeTime(a.createdAt, props.now)}</span>
               </div>
-              <p className="mt-1 font-semibold text-[15px] leading-5">{approvalQuestion(a)}</p>
+              <p className="mt-1 font-semibold text-[15px] leading-5">
+                <ApprovalAsk
+                  approval={a}
+                  ask={(title) => approvalQuestion({ kind: a.kind, title })}
+                />
+              </p>
             </>
           ) : null}
           {a.why ? (
             <p className="mt-0.5 text-[14px] text-muted-foreground leading-5">
-              {plainCardText(a.why)}
+              <Revised
+                before={a.previous?.why === undefined ? undefined : plainCardText(a.previous.why)}
+                after={plainCardText(a.why)}
+              />
             </p>
           ) : null}
           {fields.length > 0 ? (
@@ -156,7 +164,9 @@ export function ApprovalCard(props: ApprovalCardProps) {
               {fields.map((f) => (
                 <div key={f.label} className="contents">
                   <dt className="text-muted-foreground">{f.label}</dt>
-                  <dd className="min-w-0 break-words">{f.value}</dd>
+                  <dd className="min-w-0 break-words">
+                    <FieldValue approval={a} field={f} />
+                  </dd>
                 </div>
               ))}
             </dl>

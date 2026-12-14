@@ -21,7 +21,14 @@ import { useAldoAssistant } from "./assistantSession";
 import { currentDecisionReport, legacyHomeUpdate } from "./homeUpdate.logic";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
 import { DismissChatDecision } from "./DismissChatDecision";
-import { ApprovalCard, ApprovalText, DecidedApproval, RewriteNote } from "./AldoApprovals";
+import {
+  ApprovalAsk,
+  ApprovalCard,
+  ApprovalText,
+  DecidedApproval,
+  FieldValue,
+  RewriteNote,
+} from "./AldoApprovals";
 import {
   ApprovalChoices,
   CHOICE_PRIMARY,
@@ -502,6 +509,8 @@ export function DecisionCard(props: {
     report?.kind === "message" ? (report.update ?? legacyHomeUpdate(report.text)) : undefined;
   const failure = d.kind === "failed" ? update : undefined;
   let headline: string;
+  // The headline with what Aldo changed underlined, where it rewrote the ask.
+  let headlineNode: ReactNode;
   let body: ReactNode = null;
   let actions: ReactNode = null;
   switch (d.kind) {
@@ -516,12 +525,24 @@ export function DecisionCard(props: {
       if (a.kind === "confirm" || a.kind === "start") {
         // A step with a total and terms, or a thread to start, is said yes to in its own card, in full.
         return (
-          <CardFrame {...frame} headline={approvalQuestion(a)}>
+          <CardFrame
+            {...frame}
+            headline={approvalQuestion(a)}
+            headlineNode={
+              <ApprovalAsk
+                approval={a}
+                ask={(title) => approvalQuestion({ kind: a.kind, title })}
+              />
+            }
+          >
             <ApprovalCard inline approval={a} now={props.now} onActed={acted} />
           </CardFrame>
         );
       }
-      headline = a.kind === "email" ? `Send “${a.title}”?` : `Add “${a.title}” to your calendar?`;
+      const ask = (title: string) =>
+        a.kind === "email" ? `Send “${title}”?` : `Add “${title}” to your calendar?`;
+      headline = ask(a.title);
+      headlineNode = <ApprovalAsk approval={a} ask={(title) => plainCardText(ask(title))} />;
       body = (
         <div className={cn(INSET, "flex flex-col gap-1.5 text-sm")}>
           {a.fields.length > 0 ? (
@@ -531,7 +552,9 @@ export function DecisionCard(props: {
                 .map((f) => (
                   <div key={f.label} className="contents">
                     <dt className="text-muted-foreground">{f.label}</dt>
-                    <dd className="min-w-0 break-words">{f.value}</dd>
+                    <dd className="min-w-0 break-words">
+                      <FieldValue approval={a} field={f} />
+                    </dd>
                   </div>
                 ))}
             </dl>
@@ -863,7 +886,7 @@ export function DecisionCard(props: {
   }
 
   return (
-    <CardFrame {...frame} headline={plainCardText(headline)}>
+    <CardFrame {...frame} headline={plainCardText(headline)} headlineNode={headlineNode}>
       {refreshed ? (
         <p role="status" className="text-sm text-muted-foreground">
           This request changed. Review it before choosing.
@@ -892,6 +915,8 @@ function CardFrame(props: {
   readonly when: string;
   readonly showContext?: boolean | undefined;
   readonly headline: string;
+  /** The headline as shown, where it isn't plain text. */
+  readonly headlineNode?: ReactNode;
   readonly cardRef: RefObject<HTMLElement | null>;
   readonly open: boolean;
   readonly onOpen: () => void;
@@ -946,7 +971,7 @@ function CardFrame(props: {
         >
           <DecisionIcon decision={d} plain />
           <span className="min-w-0 flex-1 truncate font-medium text-[14px] leading-5">
-            {props.headline}
+            {props.headlineNode ?? props.headline}
           </span>
           <span className="flex min-w-0 max-w-[40%] shrink-0 items-center gap-1.5 text-[12px] text-muted-foreground max-sm:hidden">
             {who}
@@ -984,7 +1009,7 @@ function CardFrame(props: {
             </p>
           ) : null}
           <h4 className="text-balance font-semibold text-[16px] leading-[22px] tracking-[-0.01em]">
-            {props.headline}
+            {props.headlineNode ?? props.headline}
           </h4>
         </div>
         <div className="-me-1.5 -mt-1 flex shrink-0 items-center">

@@ -9,6 +9,7 @@ import {
   heldStatus,
   threadApprovals,
   threadAwaitsApproval,
+  waitingApprovals,
   withApprovalHolds,
   withThreadApprovals,
 } from "./approvals.logic";
@@ -69,6 +70,34 @@ describe("a thread's approvals", () => {
     expect(
       withThreadApprovals(entries, [approval({ createdAt: "2026-10-21T12:00:00Z" })]).at(-1)?.id,
     ).toBe("aldo-approval:ap_1");
+  });
+});
+
+describe("a revised approval", () => {
+  const first = approval({ id: "first", createdAt: "2026-10-21T10:00:00Z" });
+  const later = approval({ id: "later", createdAt: "2026-10-21T11:00:00Z" });
+  const revised = approval({
+    id: "revised",
+    createdAt: first.createdAt,
+    revisedAt: "2026-10-21T12:00:00Z",
+    previous: { title: "x", body: "y" },
+  });
+  const withdrawn = { ...first, status: "withdrawn" as const };
+
+  it("takes the place of the withdrawn one it replaced, ahead of later asks", () => {
+    expect(waitingApprovals([later, withdrawn, revised]).map((a) => a.id)).toEqual([
+      "revised",
+      "later",
+    ]);
+    expect(threadApprovals([later, withdrawn, revised], thread).map((a) => a.id)).toEqual([
+      "revised",
+      "later",
+    ]);
+  });
+
+  it("is what the thread waits on once the first is withdrawn", () => {
+    expect(threadAwaitsApproval([withdrawn], thread)).toBe(false);
+    expect(threadAwaitsApproval([withdrawn, revised], thread)).toBe(true);
   });
 });
 

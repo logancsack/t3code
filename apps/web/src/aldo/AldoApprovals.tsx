@@ -198,7 +198,8 @@ export function ApprovalCard(props: ApprovalCardProps) {
 
 /**
  * What an approval says: an agent's words (the brief of a thread to start, a
- * step's details) rendered; an email's or an event's text as it goes out.
+ * step's details) as Markdown, an email's or an event's text as it goes out.
+ * One Aldo rewrote shows its text as it goes out too, the new words underlined.
  */
 export function ApprovalBody(props: {
   readonly approval: AldoApproval;
@@ -206,14 +207,16 @@ export function ApprovalBody(props: {
   readonly className: string;
 }) {
   const a = props.approval;
-  const written = a.kind === "start" || a.kind === "confirm";
+  const markdown =
+    (a.kind === "start" || a.kind === "confirm") &&
+    (a.previous === undefined || a.previous.body === a.body);
   return (
     <>
       <Quoted
         lines={props.lines}
-        className={cn(!written && "whitespace-pre-wrap", props.className)}
+        className={cn(!markdown && "whitespace-pre-wrap", props.className)}
       >
-        {written ? (
+        {markdown ? (
           <AgentMarkdown text={a.body} className={props.className} />
         ) : (
           <ApprovalText approval={a} />
@@ -224,29 +227,28 @@ export function ApprovalBody(props: {
   );
 }
 
-/** The last few drafts' rewrites: a card's text and its note share one, and a long draft's takes a while. */
+/** The last few rewrites: a card's text and its note share one, and a long draft's takes a while. */
 const rewrites = new Map<string, ReturnType<typeof wordDiff>>();
 
-/** What Aldo rewrote, against what it said before (an Aldo that rewrites drafts). */
-function useRewrite(a: AldoApproval) {
-  const before = a.previous?.body;
-  return useMemo(() => {
-    if (before === undefined) return null;
-    const key = `${before}\u0000${a.body}`;
-    let runs = rewrites.get(key);
-    if (!runs) {
-      runs = wordDiff(before, a.body);
-      if (rewrites.size >= 8) rewrites.delete(rewrites.keys().next().value!);
-      rewrites.set(key, runs);
-    }
-    return runs;
-  }, [before, a.body]);
+function runsOf(before: string, after: string) {
+  const key = `${before}\u0000${after}`;
+  let runs = rewrites.get(key);
+  if (!runs) {
+    runs = wordDiff(before, after);
+    if (rewrites.size >= 16) rewrites.delete(rewrites.keys().next().value!);
+    rewrites.set(key, runs);
+  }
+  return runs;
 }
 
-/** An email's or an event's text as it goes out: one Aldo rewrote, the words it put in underlined. */
-export function ApprovalText(props: { readonly approval: AldoApproval }) {
-  const runs = useRewrite(props.approval);
-  if (!runs) return <>{props.approval.body}</>;
+/** `after` with the words it added to `before` underlined; as it is where there's nothing to compare. */
+export function Revised(props: { readonly before: string | undefined; readonly after: string }) {
+  const { before, after } = props;
+  const runs = useMemo(
+    () => (before === undefined || before === after ? null : runsOf(before, after)),
+    [before, after],
+  );
+  if (!runs) return <>{after}</>;
   return runs.map((run, i) =>
     run.added ? (
       <ins
@@ -263,25 +265,59 @@ export function ApprovalText(props: { readonly approval: AldoApproval }) {
   );
 }
 
-/** Under a text Aldo rewrote: that it did, so the underlines read as what's new, and what the subject was if it changed. */
+/** An email's or an event's text as it goes out: one Aldo rewrote, the words it put in underlined. */
+export function ApprovalText(props: { readonly approval: AldoApproval }) {
+  return <Revised before={props.approval.previous?.body} after={props.approval.body} />;
+}
+
+/** One of an approval's fields, what Aldo changed in it underlined. */
+export function FieldValue(props: {
+  readonly approval: AldoApproval;
+  readonly field: AldoApproval["fields"][number];
+}) {
+  const before = props.approval.previous?.fields;
+  return (
+    <Revised
+      before={
+        before?.find((f) => f.label === props.field.label)?.value ?? (before ? "" : undefined)
+      }
+      after={props.field.value}
+    />
+  );
+}
+
+/** What an approval asks, as `ask` words it, the title Aldo changed underlined. */
+export function ApprovalAsk(props: {
+  readonly approval: AldoApproval;
+  readonly ask: (title: string) => string;
+}) {
+  const { approval: a, ask } = props;
+  return <Revised before={a.previous ? ask(a.previous.title) : undefined} after={ask(a.title)} />;
+}
+
+/** Under what Aldo rewrote: that it did, so the underlines read as what's new, and what the subject was if it changed. */
 export function RewriteNote(props: {
   readonly approval: AldoApproval;
   readonly className?: string;
 }) {
   const a = props.approval;
-  const runs = useRewrite(a);
-  if (!runs || !a.previous) return null;
+  const before = a.previous;
+  if (!before) return null;
   const name = a.kind === "email" ? "subject" : "title";
-  const retitled = a.previous.title !== a.title;
-  let words =
-    addedWords(runs) > 0
+  const retitled = before.title !== a.title;
+  const rewritten = before.body !== a.body;
+  const detailed =
+    (before.fields !== undefined && JSON.stringify(before.fields) !== JSON.stringify(a.fields)) ||
+    (before.why !== undefined && before.why !== a.why);
+  const rewrote =
+    addedWords(runsOf(before.body, a.body)) > 0
       ? "Aldo rewrote it. The new words in the text are underlined."
       : "Aldo rewrote it.";
-  if (retitled)
-    words =
-      a.previous.body === a.body
-        ? `Aldo changed the ${name} from “${a.previous.title}”.`
-        : `${words} The ${name} was “${a.previous.title}”.`;
+  let words = rewrote;
+  if (!rewritten && detailed)
+    words = `Aldo changed the ${retitled ? `${name} from “${before.title}” and the ` : ""}details. The new words are underlined.`;
+  else if (!rewritten && retitled) words = `Aldo changed the ${name} from “${before.title}”.`;
+  else if (retitled) words = `${rewrote} The ${name} was “${before.title}”.`;
   return (
     <p className={cn("text-[12px] text-muted-foreground leading-[18px]", props.className)}>
       {words}
