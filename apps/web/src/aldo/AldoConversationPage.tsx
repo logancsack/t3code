@@ -4,8 +4,8 @@
 // conversation, with what happened to the user's agents where it happened
 // (feed.logic.ts, AldoFeed.tsx), and what waits on the user where it came up, as
 // cards to answer in place (a plan to start, AldoPlanCard.tsx; the rest,
-// AldoUpNext.tsx), so nothing needs a view of its own. At its end, Needs you,
-// then what finished and hasn't landed yet (AldoFinished.tsx). Then the composer.
+// AldoUpNext.tsx), so nothing needs a view of its own. At its end, Needs you.
+// Then the composer.
 // Before anything's been said, the page is Aldo’s mark, one question and the
 // composer under it, which glides down to its place with the first message
 // (the same composer: what's typed and focus stay). Scrolled up, what arrives

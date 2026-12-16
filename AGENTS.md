@@ -1,5 +1,7 @@
 # T3 Code
 
+> **Aldo fork:** `apps/web` built with `VITE_ALDO_CLOUD=1` is Aldo's app. Before changing any UI, read [apps/web/src/aldo/README.md](apps/web/src/aldo/README.md): it says which files are live and why `vp run dev` shows T3's UI, not Aldo's. Work from `aldo/cloud-platform`, not `main`.
+
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.
 
 You can think of T3 Code as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App, Cursor Glass and Conductor.
