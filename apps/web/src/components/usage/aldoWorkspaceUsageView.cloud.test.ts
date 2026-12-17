@@ -69,7 +69,9 @@ describe("aldoUsageAlertCopy on Aldo cloud", () => {
     expect(aldoUsageAlertCopy("spend_reached", usage)).toBe(
       "Your credits and extra usage limit are used up, so agents can't start. Raise the limit to keep going.",
     );
-    expect(aldoUsageAlertCopy("included_warning", usage)).toContain("800 credits for $10");
+    const warning = aldoUsageAlertCopy("included_warning", usage);
+    expect(warning).toContain("billed by the credit");
+    expect(warning).not.toMatch(/\$|USD|dollars/);
   });
 
   it("sends a seat to its organization's admins, whose limit it is", () => {

@@ -80,14 +80,6 @@ export function aldoUsageAlertCopy(
   }
 }
 
-/** What $10 of extra usage buys, when the gateway says what a credit costs. */
-function extraUsagePrice(usage?: AldoWorkspaceUsage): string {
-  const cents = usage?.bill?.extraCentsPerCredit;
-  return cents && cents > 0
-    ? `${formatCredits(Math.round(1000 / cents))} credits for $10`
-    : "billed by the credit";
-}
-
 /** On a seat, whom to ask `what` (its organization sets the limit, not them); null off a seat. */
 function seatAskCopy(usage: AldoWorkspaceUsage | undefined, what: string): string | null {
   const seat = usage?.seat;
@@ -108,7 +100,7 @@ function aldoCloudAlertCopy(level: AldoUsageAlertLevel, usage?: AldoWorkspaceUsa
     case "included_warning":
       return usage?.seat
         ? "This month's included credits are running low. Past them, agents keep working up to your extra usage limit."
-        : `This month's included credits are running low. Past them, agents keep working up to your extra usage limit, ${extraUsagePrice(usage)}.`;
+        : "This month's included credits are running low. Past them, agents keep working up to your extra usage limit, billed by the credit.";
     case "included_exhausted": {
       const seat = seatAskCopy(usage, "to turn it on");
       return economyCopy
