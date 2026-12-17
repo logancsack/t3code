@@ -11,6 +11,7 @@ import type {
   AldoGoalMeasure,
   AldoGoalWaiting,
 } from "./goalsApi";
+import { formatAllowanceCredits } from "./creditAllowance";
 
 export type GoalTone = "quiet" | "working" | "yours" | "good" | "bad";
 
@@ -188,7 +189,7 @@ export function goalSpent(
       ? [
           {
             label: "Estimated model use",
-            value: `${goal.spending.estimatedModelCredits.toLocaleString(undefined, { maximumFractionDigits: 4 })} credits`,
+            value: `${formatAllowanceCredits(goal.spending.estimatedModelCredits)} credits`,
           },
         ]
       : []),
@@ -200,9 +201,10 @@ export function goalSpent(
 export function goalLimits(limits: AldoGoalLimits | null): string | null {
   if (!limits) return null;
   const parts: string[] = [];
-  if (typeof limits.credits === "number") parts.push(`${limits.credits.toLocaleString()} credits`);
+  if (typeof limits.credits === "number")
+    parts.push(`${formatAllowanceCredits(limits.credits)} credits`);
   if (typeof limits.modelCredits === "number")
-    parts.push(`${limits.modelCredits.toLocaleString()} model credits`);
+    parts.push(`${formatAllowanceCredits(limits.modelCredits)} model credits`);
   if (typeof limits.moneyUsd === "number") parts.push(`${usd(limits.moneyUsd)} spent`);
   const week = parts.length ? `The plan allows ${parts.join(", ")} a week` : "";
   const threads =

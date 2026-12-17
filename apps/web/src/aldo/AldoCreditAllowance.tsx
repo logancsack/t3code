@@ -19,8 +19,8 @@ export function AldoCreditAllowanceMeter({
         role="meter"
         aria-label={`${label} used and held`}
         aria-valuemin={0}
-        aria-valuemax={allowance.totalCredits || 1}
-        aria-valuenow={Math.min(allowance.totalCredits, committed)}
+        aria-valuemax={Math.round(allowance.totalCredits) || 1}
+        aria-valuenow={Math.round(Math.min(allowance.totalCredits, committed))}
         aria-valuetext={copy}
         className="h-1 overflow-hidden rounded-full bg-border"
       >

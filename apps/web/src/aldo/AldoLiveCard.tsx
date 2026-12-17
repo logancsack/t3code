@@ -19,6 +19,7 @@ import { cn } from "~/lib/utils";
 import { mergeFollowedPullRequest, TONE_VARIANT } from "./AldoHomeBoard";
 import { ThreadLink } from "./AldoHomeInbox";
 import { aldoComputerQueueLabel } from "./computer.logic";
+import { formatAllowanceCredits } from "./creditAllowance";
 import {
   type AldoHome,
   type AldoHomeConversation,
@@ -326,7 +327,7 @@ export function AldoThreadCard(props: {
     planWords(live?.plan ?? null),
     render ? renderLeft(render.leftMs) : null,
     computer
-      ? `${surface === "gpu" ? "GPU" : "Windows"} computer, ${computer.creditsPerHour} credits an hour`
+      ? `${surface === "gpu" ? "GPU" : "Windows"} computer, ${formatAllowanceCredits(computer.creditsPerHour)} credits an hour`
       : null,
     where ?? (c.repos.length > 0 ? reposLabel(c.repos) : null),
   ].filter(Boolean);

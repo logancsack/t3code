@@ -3,6 +3,8 @@
 // API prices and each conversation's estimated share (an older Aldo has no
 // such route, and nothing shows). Pure, so it's tested on its own.
 
+import { formatAllowanceCredits } from "./creditAllowance";
+
 export interface AldoCost {
   /** The machine's agents, at API prices. */
   readonly credits: number;
@@ -27,8 +29,7 @@ export function isAldoCost(value: unknown): value is AldoCost {
   );
 }
 
-const credits = (n: number) =>
-  `${n.toLocaleString(undefined, { maximumFractionDigits: 4 })} model credits`;
+const credits = (n: number) => `${formatAllowanceCredits(n)} model credits`;
 
 /**
  * The line for a conversation: its share, and its machine's when it shares one;

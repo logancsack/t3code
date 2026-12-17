@@ -17,8 +17,9 @@ export function isAldoCreditAllowance(value: unknown): value is AldoCreditAllowa
   ].every((amount) => typeof amount === "number" && Number.isFinite(amount) && amount >= 0);
 }
 
-const CREDITS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
+const CREDITS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
+/** Credit copy rounds to the nearest whole credit. Use the original balance for calculations. */
 export function formatAllowanceCredits(value: number): string {
   return CREDITS.format(value);
 }
@@ -28,6 +29,8 @@ export function creditAllowanceCopy(
   balance: Omit<AldoCreditAllowance, "heldCredits"> & { readonly heldCredits?: number },
 ): string {
   const held =
-    balance.heldCredits === undefined ? "" : ` · ${CREDITS.format(balance.heldCredits)} held`;
-  return `${CREDITS.format(balance.usedCredits)} used${held} · ${CREDITS.format(balance.remainingCredits)} remaining of ${CREDITS.format(balance.totalCredits)} credits`;
+    balance.heldCredits === undefined
+      ? ""
+      : ` · ${formatAllowanceCredits(balance.heldCredits)} held`;
+  return `${formatAllowanceCredits(balance.usedCredits)} used${held} · ${formatAllowanceCredits(balance.remainingCredits)} remaining of ${formatAllowanceCredits(balance.totalCredits)} credits`;
 }

@@ -105,7 +105,7 @@ describe("aldoComputerAskDescription", () => {
         concurrentLimit: 5,
       }),
     ).toBe(
-      "Build the deck. $0.48 an hour while it runs (38.4 credits/hour). Billed separately within your extra usage limit. This thread gets a fresh computer. Its computer and files are deleted when the thread is done. No kept-disk charge.",
+      "Build the deck. $0.48 an hour while it runs (38 credits/hour). Billed separately within your extra usage limit. This thread gets a fresh computer. Its computer and files are deleted when the thread is done. No kept-disk charge.",
     );
   });
   it("gives the agent's reason, then what it costs", () => {
@@ -124,7 +124,7 @@ describe("aldoComputerAskDescription", () => {
       "1 credit an hour while it runs. It stops when the thread is done.",
     );
     expect(aldoComputerAskDescription({ why: "  ", creditsPerHour: 2.5 })).toBe(
-      "2.5 credits an hour while it runs. It stops when the thread is done.",
+      "3 credits an hour while it runs. It stops when the thread is done.",
     );
   });
 });
@@ -140,7 +140,7 @@ describe("aldoComputerAskDescription for a yes that's the account's", () => {
         forAccount: true,
       }),
     ).toBe(
-      "Build the deck. $0.48 an hour while it runs (38.4 credits/hour). Billed separately within your extra usage limit. This thread gets a fresh computer. Its computer and files are deleted when the thread is done. No kept-disk charge. A yes covers your other threads too.",
+      "Build the deck. $0.48 an hour while it runs (38 credits/hour). Billed separately within your extra usage limit. This thread gets a fresh computer. Its computer and files are deleted when the thread is done. No kept-disk charge. A yes covers your other threads too.",
     );
   });
   it("says a yes covers the other threads, only when Aldo says so", () => {

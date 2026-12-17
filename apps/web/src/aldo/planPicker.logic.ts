@@ -10,6 +10,7 @@
 import { artifactsField, type AldoArtifact } from "./artifacts.logic";
 import { withoutImageNotes } from "./assistant.logic";
 import { formatPlanPrice } from "./billing.logic";
+import { formatAllowanceCredits } from "./creditAllowance";
 
 /** A plan the picker offers, with what it includes in Aldo's words (`lines`). */
 export interface AldoPickerPlan {
@@ -355,10 +356,10 @@ export function pickerLines(plan: AldoPickerPlan): readonly string[] {
   const allowance =
     plan.sharedAllowanceCredits === undefined
       ? []
-      : [`${plan.sharedAllowanceCredits.toLocaleString("en-US")} shared service allowance credits`];
+      : [`${formatAllowanceCredits(plan.sharedAllowanceCredits)} shared service allowance credits`];
   if (lines.length > 0) return [...lines, ...allowance.filter((line) => !lines.includes(line))];
   return [
-    `${Math.round(plan.credits).toLocaleString("en-US")} credits a month`,
+    `${formatAllowanceCredits(plan.credits)} credits a month`,
     plan.concurrent === 1 ? "1 agent at once" : `${plan.concurrent} agents at once`,
     ...allowance,
   ];

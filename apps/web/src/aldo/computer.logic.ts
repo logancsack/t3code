@@ -8,6 +8,8 @@
 // the Windows computer runs, the Desktop view can show its screen instead of
 // the thread machine's own, and the user can stop either.
 
+import { formatAllowanceCredits } from "./creditAllowance";
+
 export type AldoComputerStatus =
   | "queued"
   | "asked"
@@ -121,8 +123,8 @@ export function aldoComputerStartOutcome(
 }
 
 function credits(perHour: number): string {
-  const amount = Math.round(perHour * 100) / 100;
-  return `${amount} ${amount === 1 ? "credit" : "credits"}`;
+  const amount = formatAllowanceCredits(perHour);
+  return `${amount} ${amount === "1" ? "credit" : "credits"}`;
 }
 
 /** The ask's body: the agent's reason, what it costs, and what a yes covers when Aldo says it's the account's. */

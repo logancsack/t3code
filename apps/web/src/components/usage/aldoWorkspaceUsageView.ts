@@ -1,9 +1,12 @@
 import { isAldoCloud } from "../../aldo/api";
 import { aldoSeatAsk } from "../../aldo/billing.logic";
-import { creditAllowanceCopy } from "../../aldo/creditAllowance";
+import {
+  creditAllowanceCopy,
+  formatAllowanceCredits as formatCredits,
+} from "../../aldo/creditAllowance";
 import type { AldoUsageAlertLevel, AldoWorkspaceUsage } from "../../state/aldoWorkspaceUsage";
 
-const CREDITS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const DECIMAL = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const CENTS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const DAY_TIME = new Intl.DateTimeFormat("en-US", {
@@ -13,9 +16,7 @@ const DAY_TIME = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
-export function formatCredits(value: number): string {
-  return CREDITS.format(value);
-}
+export { formatCredits };
 
 export function formatCents(cents: number): string {
   return CENTS.format(cents / 100);
@@ -26,7 +27,7 @@ const GB = 1024 ** 3;
 
 /** "1.2 GB", or "340 MB" under a gigabyte (Aldo counts a GB as 1024³ bytes). */
 export function formatBytes(bytes: number): string {
-  return bytes >= GB ? `${CREDITS.format(bytes / GB)} GB` : `${CREDITS.format(bytes / MB)} MB`;
+  return bytes >= GB ? `${DECIMAL.format(bytes / GB)} GB` : `${DECIMAL.format(bytes / MB)} MB`;
 }
 
 function formatDay(iso: string): string {
@@ -139,8 +140,8 @@ export interface AldoUsageFact {
 
 function aldoUsageHardwareLabel(machine: AldoWorkspaceUsage["machine"]): string | null {
   if (!machine) return null;
-  const rate =
-    machine.creditsPerHour === 1 ? "1 credit/hour" : `${machine.creditsPerHour} credits/hour`;
+  const amount = formatCredits(machine.creditsPerHour);
+  const rate = `${amount} ${amount === "1" ? "credit" : "credits"}/hour`;
   return `${machine.label} · ${rate}`;
 }
 
@@ -194,7 +195,7 @@ export function aldoUsageFacts(usage: AldoWorkspaceUsage): readonly AldoUsageFac
   }
   if (prime) {
     const of = (use: { readonly used: number; readonly included: number }) =>
-      `${formatCredits(use.used)} of ${formatCredits(use.included)}`;
+      `${DECIMAL.format(use.used)} of ${DECIMAL.format(use.included)}`;
     facts.push(
       { label: "Aldo's deep asks", value: of(prime.deepAsks) },
       { label: "Voice minutes", value: of(prime.voiceMinutes) },
@@ -217,8 +218,8 @@ export function aldoUsageFacts(usage: AldoWorkspaceUsage): readonly AldoUsageFac
 
 /** What a stopped Windows computer's kept disk costs, and when it goes if the plan can't pay for it. */
 export function aldoWindowsDiskCopy(disk: NonNullable<AldoWorkspaceUsage["windowsDisk"]>): string {
-  const rate =
-    disk.creditsPerHour === 1 ? "1 credit" : `${formatCredits(disk.creditsPerHour)} credits`;
+  const amount = formatCredits(disk.creditsPerHour);
+  const rate = `${amount} ${amount === "1" ? "credit" : "credits"}`;
   const kept = `Your Windows computer's disk is kept for next time, at ${rate} an hour.`;
   return disk.deletedOn
     ? `${kept} Your plan can't pay for it now, so it's deleted on ${disk.deletedOn} unless it has room by then.`
@@ -354,12 +355,6 @@ export function aldoUsageUnmeteredCopy(usage: AldoWorkspaceUsage): string {
     : "Usage billing is not configured for this environment.";
 }
 
-/** "about 900": a projection rounded to what it can promise. */
-function roughly(credits: number): string {
-  const step = credits >= 1000 ? 100 : credits >= 100 ? 10 : 1;
-  return formatCredits(Math.max(0, Math.round(credits / step) * step));
-}
-
 /**
  * The usage page's first line, in words: "You've used 412 of 2,000 credits
  * this month; at this pace you'll have about 900 left." Null without credits
@@ -374,9 +369,9 @@ export function aldoUsageSentence(usage: AldoWorkspaceUsage): string | null {
   const used = `You've used ${formatCredits(credits.used)} of ${formatCredits(credits.included)} credits this month`;
   if (credits.projected === null) return `${used}.`;
   if (credits.projected <= credits.included)
-    return `${used}; at this pace you'll have about ${roughly(credits.included - credits.projected)} left.`;
+    return `${used}; at this pace you'll have about ${formatCredits(credits.included - credits.projected)} left.`;
   if (credits.projected <= credits.authorized)
-    return `${used}; at this pace you'll go about ${roughly(credits.projected - credits.included)} over, within your extra usage limit.`;
+    return `${used}; at this pace you'll go about ${formatCredits(credits.projected - credits.included)} over, within your extra usage limit.`;
   const economy = credits.economyRemaining;
   if (economy !== undefined && economy > 0)
     return `${used}; at this pace you'll use them up before the month ends, and agents on your own AI subscriptions then keep working one at a time on the economy lane.`;

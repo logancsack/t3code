@@ -140,7 +140,7 @@ describe("capacityLines", () => {
       },
     };
     expect(capacityLines(usage, { once: 0, monthly: 0, recent: [] })[1]).toEqual({
-      text: "Shared service allowance: 15 used · 3 held · 2.9 remaining of 21 credits",
+      text: "Shared service allowance: 15 used · 3 held · 3 remaining of 21 credits",
       tone: "warn",
     });
     const health = { providers: [], connected: [], environments: [] };

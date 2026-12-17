@@ -19,7 +19,7 @@ import {
   type AldoHomeUsage,
   type AldoPolicy,
 } from "./homeApi";
-import { creditAllowanceCopy } from "./creditAllowance";
+import { creditAllowanceCopy, formatAllowanceCredits } from "./creditAllowance";
 
 /** A turn that hasn't moved in this long is stuck (Aldo's sweep counts it as idle). */
 const STUCK_MS = 60 * 60 * 1000;
@@ -423,7 +423,7 @@ export function capacityLines(
             : "neutral",
     });
   } else if (usage.metered && usage.credits && usage.plan) {
-    const used = Math.round(usage.credits.used);
+    const used = formatAllowanceCredits(usage.credits.used);
     const tone =
       usage.alert === "spend_reached" || usage.alert === "included_exhausted"
         ? "bad"
@@ -432,10 +432,10 @@ export function capacityLines(
           : "neutral";
     const projected =
       usage.credits.projected !== null && usage.credits.projected > usage.credits.included
-        ? `, heading for ${Math.round(usage.credits.projected)}`
+        ? `, heading for ${formatAllowanceCredits(usage.credits.projected)}`
         : "";
     lines.push({
-      text: `${used} of ${usage.credits.included} credits used${projected}`,
+      text: `${used} of ${formatAllowanceCredits(usage.credits.included)} credits used${projected}`,
       tone,
     });
   } else if (usage.configured && !usage.metered) {

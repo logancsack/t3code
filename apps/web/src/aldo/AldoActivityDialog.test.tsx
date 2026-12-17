@@ -90,8 +90,8 @@ it("shows model reference credits, preserves real purchases and never renders ol
   data.cost.note = "Old raw allowance $88.88";
   fetchActivity.mockResolvedValue(data);
   await render();
-  expect(document.body.textContent).toContain("12.5 credits");
-  expect(document.body.textContent).toContain("3.5 credits");
+  expect(document.body.textContent).toContain("13 credits");
+  expect(document.body.textContent).toContain("4 credits");
   expect(document.body.textContent).toContain("$2.99");
   expect(document.body.textContent).not.toMatch(/99\.99|77\.77|66\.66|88\.88|Provider API cost/);
 });

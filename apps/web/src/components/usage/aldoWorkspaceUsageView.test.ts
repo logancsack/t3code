@@ -73,9 +73,9 @@ describe("aldoUsageFacts", () => {
   it("lays out plan, balances, bill, and hardware in reading order", () => {
     expect(aldoUsageFacts(metered)).toEqual([
       { label: "Plan", value: "Pro · 250 included" },
-      { label: "Included left", value: "209.8" },
+      { label: "Included left", value: "210" },
       { label: "Added capacity left", value: "50" },
-      { label: "Projected at renewal", value: "80.5 credits" },
+      { label: "Projected at renewal", value: "81 credits" },
       { label: "Estimated total", value: "$99.00" },
       { label: "Hardware", value: "Full Power · 2 credits/hour" },
     ]);
@@ -181,7 +181,7 @@ describe("an ended plan", () => {
 
   it("says what it used of the plan's own credits, with extra usage apart", () => {
     expect(aldoUsageUnmeteredCopy(ended)).toBe(
-      "You used 40.3 of your plan’s 250 credits before it ended.",
+      "You used 40 of your plan’s 250 credits before it ended.",
     );
     expect(
       aldoUsageUnmeteredCopy({
@@ -211,20 +211,20 @@ describe("aldoUsageUsedLine and aldoUsageMeter", () => {
   };
 
   it("says what of the plan's credits is used, adding up with what's left", () => {
-    expect(aldoUsageUsedLine(cloud, true)).toBe("40.3 of your plan’s 250 credits used this month");
+    expect(aldoUsageUsedLine(cloud, true)).toBe("40 of your plan’s 250 credits used this month");
     expect(aldoUsageMeter(cloud, true)).toEqual({
       label: "Your plan’s credits used this month",
       value: 40.25,
       max: 250,
       fraction: 40.25 / 250,
-      valueText: "40.3 of your plan’s 250 credits used this month",
+      valueText: "40 of your plan’s 250 credits used this month",
     });
   });
 
   it("counts the plan's from what's left of the plan's own, not of everything left", () => {
     // A total "remaining" that counts extra usage left too (an older gateway's).
     const total = { ...cloud, remaining: 259.75 };
-    expect(aldoUsageUsedLine(total, true)).toBe("40.3 of your plan’s 250 credits used this month");
+    expect(aldoUsageUsedLine(total, true)).toBe("40 of your plan’s 250 credits used this month");
     expect(aldoUsageMeter(total, true)).toMatchObject({ value: 40.25, max: 250 });
   });
 
@@ -239,7 +239,7 @@ describe("aldoUsageUsedLine and aldoUsageMeter", () => {
     expect(aldoUsageUsedLine(off, true)).toBe("All 250 of your plan’s credits used this month");
     // Extra an upgrade banked counts as extra while the plan's credits last.
     expect(aldoUsageUsedLine({ ...cloud, overageRemaining: 40 }, true)).toBe(
-      "40.3 of your plan’s 250 credits used this month, and 10 more on extra usage",
+      "40 of your plan’s 250 credits used this month, and 10 more on extra usage",
     );
     expect(aldoUsageUsedLine({ ...off, included: 0, authorized: 0, used: 0 }, true)).toBe(
       "Your plan has no credits this month",
@@ -264,13 +264,13 @@ describe("aldoUsageUsedLine and aldoUsageMeter", () => {
   });
 
   it("keeps a managed workspace's count of all it authorized", () => {
-    expect(aldoUsageUsedLine(metered.credits!, false)).toBe("40.3 of 300 used this cycle");
+    expect(aldoUsageUsedLine(metered.credits!, false)).toBe("40 of 300 used this cycle");
     expect(aldoUsageMeter(metered.credits!, false)).toEqual({
       label: "Credits used this cycle",
       value: 40.25,
       max: 300,
       fraction: 40.25 / 300,
-      valueText: "40.3 of 300 used this cycle",
+      valueText: "40 of 300 used this cycle",
     });
   });
 });
@@ -302,17 +302,17 @@ describe("aldoUsageAlertCopy", () => {
 describe("aldoUsageSentence", () => {
   it("says what's used and what the pace leaves", () => {
     expect(aldoUsageSentence(metered)).toBe(
-      "You've used 40.3 of 250 credits this month; at this pace you'll have about 170 left.",
+      "You've used 40 of 250 credits this month; at this pace you'll have about 170 left.",
     );
   });
 
   it("says when the pace runs past the plan, or out", () => {
     const credits = metered.credits!;
     expect(aldoUsageSentence({ ...metered, credits: { ...credits, projected: 280 } })).toBe(
-      "You've used 40.3 of 250 credits this month; at this pace you'll go about 30 over, within your extra usage limit.",
+      "You've used 40 of 250 credits this month; at this pace you'll go about 30 over, within your extra usage limit.",
     );
     expect(aldoUsageSentence({ ...metered, credits: { ...credits, projected: 400 } })).toBe(
-      "You've used 40.3 of 250 credits this month; at this pace you'll run out before the month ends.",
+      "You've used 40 of 250 credits this month; at this pace you'll run out before the month ends.",
     );
     expect(
       aldoUsageSentence({
@@ -320,10 +320,10 @@ describe("aldoUsageSentence", () => {
         credits: { ...credits, projected: 400, economyIncluded: 125, economyRemaining: 100 },
       }),
     ).toBe(
-      "You've used 40.3 of 250 credits this month; at this pace you'll use them up before the month ends, and agents on your own AI subscriptions then keep working one at a time on the economy lane.",
+      "You've used 40 of 250 credits this month; at this pace you'll use them up before the month ends, and agents on your own AI subscriptions then keep working one at a time on the economy lane.",
     );
     expect(aldoUsageSentence({ ...metered, credits: { ...credits, projected: null } })).toBe(
-      "You've used 40.3 of 250 credits this month.",
+      "You've used 40 of 250 credits this month.",
     );
     expect(aldoUsageSentence({ ...metered, credits: null })).toBeNull();
   });

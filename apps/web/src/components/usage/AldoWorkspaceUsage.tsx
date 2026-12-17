@@ -190,8 +190,8 @@ function AldoWorkspaceUsageBody({
             role="meter"
             aria-label={meter.label}
             aria-valuemin={0}
-            aria-valuemax={meter.max}
-            aria-valuenow={meter.value}
+            aria-valuemax={Math.round(meter.max) || 1}
+            aria-valuenow={Math.round(meter.value)}
             aria-valuetext={meter.valueText}
           >
             <div

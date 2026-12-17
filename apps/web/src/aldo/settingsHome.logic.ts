@@ -16,7 +16,7 @@ import type {
   AldoVaultItem,
 } from "./accountApi";
 import type { AldoHomeUsage, AldoPolicyView } from "./homeApi";
-import { creditAllowanceCopy } from "./creditAllowance";
+import { creditAllowanceCopy, formatAllowanceCredits } from "./creditAllowance";
 
 const SUBSCRIPTIONS: ReadonlyArray<readonly [AldoAccountKind | "antigravity", string]> = [
   ["claude", "Claude"],
@@ -211,7 +211,7 @@ export function aldoAccountSummary(usage: AldoHomeUsage | null | undefined): str
   if (!usage || label !== usage.plan?.name || !usage.metered || !usage.credits) return label;
   if (usage.sharedAllowance)
     return `${label}, shared allowance: ${creditAllowanceCopy(usage.sharedAllowance)}`;
-  return `${label}, ${usage.credits.remaining.toLocaleString("en-US")} credits left`;
+  return `${label}, ${formatAllowanceCredits(usage.credits.remaining)} credits left`;
 }
 
 /** The plan's name when it has ended, for the banner that says so; null otherwise. */

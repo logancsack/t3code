@@ -278,7 +278,7 @@ export function AldoActivityDialog(props: {
                     {goal.title}:{" "}
                     {goal.sharedCredits === null
                       ? "Unknown"
-                      : Number(goal.sharedCredits).toLocaleString()}{" "}
+                      : formatAllowanceCredits(Number(goal.sharedCredits))}{" "}
                     measured credits across its recorded computers. This shared goal total counts
                     each computer once.
                   </p>

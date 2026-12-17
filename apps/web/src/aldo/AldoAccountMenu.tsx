@@ -31,6 +31,7 @@ import { useSidebar } from "../components/ui/sidebar";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 import { AldoThemeToggle } from "./AldoThemeToggle";
+import { formatAllowanceCredits } from "./creditAllowance";
 import { requestAldoProfile, type AldoProfile } from "./assistantApi";
 import { type AldoHomeUsage } from "./homeApi";
 import { useAldoFirstViewHold } from "./firstView";
@@ -107,7 +108,7 @@ export function AldoAvatar(props: {
 function creditsLine(usage: AldoHomeUsage | null): string | null {
   const credits = usage?.credits;
   if (!credits) return null;
-  return `${credits.used.toLocaleString()} of ${credits.included.toLocaleString()} credits used`;
+  return `${formatAllowanceCredits(credits.used)} of ${formatAllowanceCredits(credits.included)} credits used`;
 }
 
 const ITEM =
