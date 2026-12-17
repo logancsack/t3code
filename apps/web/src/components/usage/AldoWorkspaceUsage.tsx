@@ -9,6 +9,8 @@ import type { AldoWorkspaceUsage, AldoWorkspaceUsageState } from "../../state/al
 import { SettingsRow } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { AldoCreditAllowanceMeter } from "../../aldo/AldoCreditAllowance";
+import { formatAllowanceCredits } from "../../aldo/creditAllowance";
 import {
   aldoPlanEnded,
   aldoUsageAlertCopy,
@@ -52,10 +54,17 @@ export function AldoWorkspaceUsageSection({
             {title}
           </h3>
           {isAldoCloud ? (
-            hideHeaderLimit ? null : usage?.bill && !aldoPlanEnded(usage) && usage.seat ? (
+            hideHeaderLimit ? null : usage?.bill &&
+              !aldoPlanEnded(usage) &&
+              usage.seat &&
+              !usage.sharedAllowance ? (
               // A seat's limit is its organization's to set (the Plan section says whom to ask).
               <span className="text-xs text-muted-foreground tabular-nums">
                 Extra usage cap: {formatCents(usage.bill.spendLimitCents)}
+              </span>
+            ) : usage?.bill && !aldoPlanEnded(usage) && usage.sharedAllowance ? (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                Saved extra usage limit {formatCents(usage.bill.spendLimitCents)}
               </span>
             ) : usage?.bill && !aldoPlanEnded(usage) ? (
               <SpendLimitControl
@@ -98,6 +107,20 @@ export function AldoExtraUsageCapRow(props: {
 }) {
   const { usage } = props;
   if (!usage.bill || aldoPlanEnded(usage)) return null;
+  if (usage.sharedAllowance) {
+    return (
+      <SettingsRow
+        id="aldo-extra-usage-cap"
+        title="Saved extra usage limit"
+        description="Your previous limit is kept for billing history. Additional service usage requires an offer you explicitly accept."
+        control={
+          <span className="text-sm text-foreground tabular-nums">
+            {formatCents(usage.bill.spendLimitCents)}/mo
+          </span>
+        }
+      />
+    );
+  }
   return (
     <SettingsRow
       id="aldo-extra-usage-cap"
@@ -146,12 +169,19 @@ function AldoWorkspaceUsageBody({
           {alert}
         </p>
       ) : null}
-      {usage.credits && meter ? (
+      {usage.sharedAllowance && !ended ? (
+        <SharedServiceAllowance allowance={usage.sharedAllowance} />
+      ) : null}
+      {usage.planAllowance && !ended ? (
+        <AldoCreditAllowanceMeter label="Plan credits" allowance={usage.planAllowance} />
+      ) : usage.credits && meter ? (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <span className="text-2xl font-semibold text-foreground tabular-nums">
               {formatCredits(usage.credits.remaining)}{" "}
-              <span className="text-sm font-normal text-muted-foreground">credits left</span>
+              <span className="text-sm font-normal text-muted-foreground">
+                {usage.sharedAllowance ? "unused credits" : "credits left"}
+              </span>
             </span>
             <span className="text-xs text-muted-foreground tabular-nums">{meter.valueText}</span>
           </div>
@@ -160,8 +190,8 @@ function AldoWorkspaceUsageBody({
             role="meter"
             aria-label={meter.label}
             aria-valuemin={0}
-            aria-valuemax={meter.max}
-            aria-valuenow={meter.value}
+            aria-valuemax={Math.round(meter.max) || 1}
+            aria-valuenow={Math.round(meter.value)}
             aria-valuetext={meter.valueText}
           >
             <div
@@ -186,6 +216,26 @@ function AldoWorkspaceUsageBody({
         </div>
       ) : null}
       {footnote ? <span className="text-xs text-muted-foreground">{footnote}</span> : null}
+    </div>
+  );
+}
+
+function SharedServiceAllowance({
+  allowance,
+}: {
+  readonly allowance: NonNullable<AldoWorkspaceUsage["sharedAllowance"]>;
+}) {
+  return (
+    <div className="flex flex-col gap-2 border border-border p-3">
+      <AldoCreditAllowanceMeter label="Shared service allowance" allowance={allowance} />
+      <p className="text-xs text-muted-foreground">
+        Windows {formatAllowanceCredits(allowance.windowsCredits)} credits · GPU{" "}
+        {formatAllowanceCredits(allowance.gpuCredits)} credits of the same allowance
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Models and computers share these credits. Held credits are reserved for work in progress;
+        the final debit replaces the hold. This allowance can run out before other credit limits.
+      </p>
     </div>
   );
 }

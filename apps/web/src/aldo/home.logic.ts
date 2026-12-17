@@ -19,6 +19,7 @@ import {
   type AldoHomeUsage,
   type AldoPolicy,
 } from "./homeApi";
+import { creditAllowanceCopy, formatAllowanceCredits } from "./creditAllowance";
 
 /** A turn that hasn't moved in this long is stuck (Aldo's sweep counts it as idle). */
 const STUCK_MS = 60 * 60 * 1000;
@@ -410,8 +411,19 @@ export function capacityLines(
         : `${agents.running} agent${agents.running === 1 ? "" : "s"} running`,
     tone: agents.limit !== null && agents.running >= agents.limit ? "warn" : "neutral",
   });
-  if (usage.metered && usage.credits && usage.plan) {
-    const used = Math.round(usage.credits.used);
+  if (usage.metered && usage.sharedAllowance) {
+    const allowance = usage.sharedAllowance;
+    lines.push({
+      text: `Shared service allowance: ${creditAllowanceCopy(allowance)}`,
+      tone:
+        allowance.status === "exhausted"
+          ? "bad"
+          : allowance.status === "warning"
+            ? "warn"
+            : "neutral",
+    });
+  } else if (usage.metered && usage.credits && usage.plan) {
+    const used = formatAllowanceCredits(usage.credits.used);
     const tone =
       usage.alert === "spend_reached" || usage.alert === "included_exhausted"
         ? "bad"
@@ -420,10 +432,10 @@ export function capacityLines(
           : "neutral";
     const projected =
       usage.credits.projected !== null && usage.credits.projected > usage.credits.included
-        ? `, heading for ${Math.round(usage.credits.projected)}`
+        ? `, heading for ${formatAllowanceCredits(usage.credits.projected)}`
         : "";
     lines.push({
-      text: `${used} of ${usage.credits.included} credits used${projected}`,
+      text: `${used} of ${formatAllowanceCredits(usage.credits.included)} credits used${projected}`,
       tone,
     });
   } else if (usage.configured && !usage.metered) {
@@ -508,11 +520,29 @@ export function healthIssues(home: Pick<AldoHome, "health" | "usage">): Readonly
       tone: "bad",
       href: "/settings/account",
     });
+  } else if (home.usage.sharedAllowance?.status === "exhausted") {
+    issues.push({
+      id: "allowance",
+      text: "Your shared service allowance is used or reserved. Costly work pauses until allowance is available.",
+      tone: "bad",
+      href: "/settings/account",
+    });
   } else if (home.usage.alert === "spend_reached" || home.usage.alert === "included_exhausted") {
     issues.push({
       id: "credits",
-      text: "This month's credits are used up. Raise the spending limit to keep going.",
+      text: !home.usage.sharedAllowance
+        ? "This month's credits are used up. Raise the spending limit to keep going."
+        : home.usage.alert === "spend_reached"
+          ? "Your extra usage limit has been reached. Work that needs extra usage is paused."
+          : "This month's included credits are used up. Work that needs credits is paused.",
       tone: "bad",
+      href: "/settings/account",
+    });
+  } else if (home.usage.sharedAllowance?.status === "warning") {
+    issues.push({
+      id: "allowance",
+      text: "Your shared service allowance is running low. Costly work pauses at the limit.",
+      tone: "warn",
       href: "/settings/account",
     });
   } else if (home.usage.alert === "spend_warning" || home.usage.alert === "included_warning") {

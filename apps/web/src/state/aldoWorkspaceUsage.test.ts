@@ -34,6 +34,68 @@ const metered = {
 };
 
 describe("isAldoWorkspaceUsage", () => {
+  it("accepts an optional credit allowance and rejects invalid balances", () => {
+    const sharedAllowance = {
+      totalCredits: 21,
+      usedCredits: 15,
+      heldCredits: 2,
+      remainingCredits: 4,
+      resetAt: "2026-10-01T00:00:00.000Z",
+      status: "warning",
+      windowsCredits: 1,
+      gpuCredits: 3,
+    };
+    expect(isAldoWorkspaceUsage({ ...metered, sharedAllowance })).toBe(true);
+    expect(isAldoWorkspaceUsage({ ...metered, sharedAllowance: null })).toBe(true);
+    const includedModelAllowance = {
+      totalCredits: 100,
+      usedCredits: 20,
+      heldCredits: 5,
+      remainingCredits: 75,
+      resetAt: sharedAllowance.resetAt,
+    };
+    expect(isAldoWorkspaceUsage({ ...metered, includedModelAllowance })).toBe(true);
+    expect(isAldoWorkspaceUsage({ ...metered, planAllowance: includedModelAllowance })).toBe(true);
+    expect(
+      isAldoWorkspaceUsage({
+        ...metered,
+        includedModelAllowance: { ...includedModelAllowance, heldCredits: -1 },
+      }),
+    ).toBe(false);
+    for (const invalid of [
+      { ...sharedAllowance, usedCredits: Number.NaN },
+      { ...sharedAllowance, heldCredits: -1 },
+      { ...sharedAllowance, remainingCredits: -1 },
+      { ...sharedAllowance, remainingCredits: undefined },
+      { ...sharedAllowance, totalCredits: "21" },
+      { ...sharedAllowance, resetAt: "tomorrow" },
+      { ...sharedAllowance, status: "unknown" },
+      { ...sharedAllowance, gpuCredits: undefined },
+    ]) {
+      expect(isAldoWorkspaceUsage({ ...metered, sharedAllowance: invalid })).toBe(false);
+    }
+  });
+
+  it("accepts the credits-only Usage response while legacy payment fields are absent", () => {
+    expect(
+      isAldoWorkspaceUsage({
+        ...metered,
+        assistantAllowances: {
+          deepAsks: { used: 4, included: 100 },
+          voiceMinutes: { used: 2, included: 40 },
+          texts: { used: 3, included: 100 },
+          quickReplies: { totalCredits: 150, usedCredits: 4.9876, remainingCredits: 145.0124 },
+        },
+        windows: null,
+        computers: {
+          windows: null,
+          includedWindows: { disposable: true, creditsPerHour: 38.4, concurrentLimit: 5 },
+          gpu: { configured: true, creditsPerHour: 310, idleMinutes: 10 },
+          active: [],
+        },
+      }),
+    ).toBe(true);
+  });
   it("accepts metered and unmetered gateway summaries", () => {
     expect(isAldoWorkspaceUsage(metered)).toBe(true);
     expect(
@@ -100,6 +162,15 @@ describe("isAldoWorkspaceUsage", () => {
     const storage = { usedBytes: 1_288_490_189, includedBytes: 10_737_418_240 };
     const windowsDisk = { creditsPerHour: 2, deletedOn: null };
     expect(isAldoWorkspaceUsage({ ...metered, prime, storage, windowsDisk })).toBe(true);
+    expect(
+      isAldoWorkspaceUsage({
+        ...metered,
+        prime: {
+          ...prime,
+          quickReplies: { totalCredits: 100, usedCredits: 4, remainingCredits: 96 },
+        },
+      }),
+    ).toBe(true);
     expect(isAldoWorkspaceUsage({ ...metered, prime: null, storage, windowsDisk: null })).toBe(
       true,
     );

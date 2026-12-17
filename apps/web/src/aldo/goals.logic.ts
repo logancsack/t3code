@@ -11,6 +11,7 @@ import type {
   AldoGoalMeasure,
   AldoGoalWaiting,
 } from "./goalsApi";
+import { formatAllowanceCredits } from "./creditAllowance";
 
 export type GoalTone = "quiet" | "working" | "yours" | "good" | "bad";
 
@@ -184,7 +185,14 @@ export function goalSpent(
   goal: Pick<AldoGoal, "spending">,
 ): ReadonlyArray<{ readonly label: string; readonly value: string }> {
   return [
-    { label: "Model use", value: usd(goal.spending.modelUsd) },
+    ...(typeof goal.spending.estimatedModelCredits === "number"
+      ? [
+          {
+            label: "Estimated model use",
+            value: `${formatAllowanceCredits(goal.spending.estimatedModelCredits)} credits`,
+          },
+        ]
+      : []),
     { label: "Money spent", value: usd(goal.spending.moneyUsd) },
   ];
 }
@@ -193,8 +201,10 @@ export function goalSpent(
 export function goalLimits(limits: AldoGoalLimits | null): string | null {
   if (!limits) return null;
   const parts: string[] = [];
-  if (typeof limits.credits === "number") parts.push(`${limits.credits.toLocaleString()} credits`);
-  if (typeof limits.modelUsd === "number") parts.push(`${usd(limits.modelUsd)} of model use`);
+  if (typeof limits.credits === "number")
+    parts.push(`${formatAllowanceCredits(limits.credits)} credits`);
+  if (typeof limits.modelCredits === "number")
+    parts.push(`${formatAllowanceCredits(limits.modelCredits)} model credits`);
   if (typeof limits.moneyUsd === "number") parts.push(`${usd(limits.moneyUsd)} spent`);
   const week = parts.length ? `The plan allows ${parts.join(", ")} a week` : "";
   const threads =

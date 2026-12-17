@@ -156,6 +156,25 @@ describe("aldoAccountSummary", () => {
     expect(aldoAccountSummary(usage({ metered: false }))).toBe("Plus");
   });
 
+  it("shows the shared allowance's complete credit balance when present", () => {
+    expect(
+      aldoAccountSummary(
+        usage({
+          sharedAllowance: {
+            totalCredits: 100,
+            usedCredits: 20,
+            heldCredits: 5,
+            remainingCredits: 75,
+            resetAt: "2026-12-31T00:00:00Z",
+            status: "available",
+            windowsCredits: 2,
+            gpuCredits: 3,
+          },
+        }),
+      ),
+    ).toBe("Plus, shared allowance: 20 used · 5 held · 75 remaining of 100 credits");
+  });
+
   it("says when the plan ended or its payment failed", () => {
     const ended = usage({ period: { status: "canceled", start: "", end: "" } });
     expect(aldoAccountSummary(ended)).toBe("Plus, plan ended");

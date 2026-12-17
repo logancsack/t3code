@@ -10,6 +10,7 @@ import { requestAldoDirectoryRefresh } from "./directory";
 import { addAldoReceipt } from "./receipts";
 import type { ComputerRequest } from "./needsYou.logic";
 import { aldoComputerAskDescription } from "./computer.logic";
+import { formatAllowanceCredits } from "./creditAllowance";
 import { DecisionChoices } from "./AldoApprovalChoices";
 import { SURFACE } from "./surface";
 
@@ -86,7 +87,7 @@ export function AldoComputerRequest({ request }: { readonly request: ComputerReq
         choices={[
           {
             key: "start",
-            label: `Start · ${request.computer.creditsPerHour} credits/hour`,
+            label: `Start · ${formatAllowanceCredits(request.computer.creditsPerHour)} credits/hour`,
             primary: true,
             dataChoice: "approve",
           },

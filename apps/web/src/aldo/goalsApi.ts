@@ -44,7 +44,7 @@ export interface AldoGoalWaiting {
 
 export interface AldoGoalLimits {
   readonly credits?: number;
-  readonly modelUsd?: number;
+  readonly modelCredits?: number;
   readonly moneyUsd?: number;
   readonly threadsAtOnce?: number;
 }
@@ -77,7 +77,7 @@ export interface AldoGoal {
   readonly conversations: ReadonlyArray<AldoGoalConversation>;
   readonly waiting: ReadonlyArray<AldoGoalWaiting>;
   readonly spending: {
-    readonly modelUsd: number;
+    readonly estimatedModelCredits?: number;
     readonly moneyUsd: number;
     readonly limits: AldoGoalLimits | null;
   };
@@ -102,7 +102,9 @@ function goalFrom(raw: AldoGoal): AldoGoal {
     conversations: list<AldoGoalConversation>(raw.conversations),
     waiting: list<AldoGoalWaiting>(raw.waiting),
     spending: {
-      modelUsd: Number(raw.spending?.modelUsd) || 0,
+      ...(typeof raw.spending?.estimatedModelCredits === "number"
+        ? { estimatedModelCredits: raw.spending.estimatedModelCredits }
+        : {}),
       moneyUsd: Number(raw.spending?.moneyUsd) || 0,
       limits: raw.spending?.limits ?? null,
     },

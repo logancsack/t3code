@@ -217,16 +217,18 @@ describe("what needs the user", () => {
 describe("spending", () => {
   it("is two totals since the goal began", () => {
     const usd = (n: number) => n.toLocaleString(undefined, { style: "currency", currency: "USD" });
-    expect(goalSpent({ spending: { modelUsd: 12.4, moneyUsd: 0, limits: null } })).toEqual([
-      { label: "Model use", value: usd(12.4) },
+    expect(
+      goalSpent({ spending: { estimatedModelCredits: 1240, moneyUsd: 0, limits: null } }),
+    ).toEqual([
+      { label: "Estimated model use", value: `${(1240).toLocaleString()} credits` },
       { label: "Money spent", value: usd(0) },
     ]);
   });
 
   it("says the plan's weekly limits in a sentence, or nothing", () => {
     const usd = (n: number) => n.toLocaleString(undefined, { style: "currency", currency: "USD" });
-    expect(goalLimits({ credits: 1000, modelUsd: 20, moneyUsd: 10, threadsAtOnce: 2 })).toBe(
-      `The plan allows ${(1000).toLocaleString()} credits, ${usd(20)} of model use, ${usd(10)} spent a week, and 2 threads at once.`,
+    expect(goalLimits({ credits: 1000, modelCredits: 2000, moneyUsd: 10, threadsAtOnce: 2 })).toBe(
+      `The plan allows ${(1000).toLocaleString()} credits, ${(2000).toLocaleString()} model credits, ${usd(10)} spent a week, and 2 threads at once.`,
     );
     expect(goalLimits({ credits: 500 })).toBe("The plan allows 500 credits a week.");
     expect(goalLimits({ threadsAtOnce: 1 })).toBe("The plan allows 1 thread at once.");

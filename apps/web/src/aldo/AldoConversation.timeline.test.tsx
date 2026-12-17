@@ -642,16 +642,16 @@ it("uses smooth navigation when reduced motion is off", async () => {
 
 it.each(
   [
-    { kind: "gpu", rate: 310, disposable: false },
-    { kind: "windows", rate: 38.4, disposable: true },
+    { kind: "gpu", rate: 310, displayedRate: 310, disposable: false },
+    { kind: "windows", rate: 38.4, displayedRate: 38, disposable: true },
   ].flatMap((computer) => [
     { ...computer, approve: true },
     { ...computer, approve: false },
   ]),
 )(
   "shows one $kind request and removes it after approve=$approve while Home catches up",
-  async ({ kind, rate, disposable, approve }) => {
-    const label = approve ? `Start · ${rate} credits/hour` : "Decline";
+  async ({ kind, rate, displayedRate, disposable, approve }) => {
+    const label = approve ? `Start · ${displayedRate} credits/hour` : "Decline";
     const read = home({
       conversations: [
         {
@@ -681,7 +681,7 @@ it.each(
     expect(pill().textContent).toBe("Review 1 request");
     const card = container.querySelector<HTMLElement>("[data-aldo-computer-request]")!;
     before(card, textElement("Please keep the captions readable"));
-    expect(card.textContent).toContain(`${rate} credits an hour`);
+    expect(card.textContent).toContain(`${displayedRate} credits an hour`);
     expect(container.querySelector('[data-aldo-decision^="waiting:"]')).toBeNull();
     await click([...card.querySelectorAll("button")].find((b) => b.textContent === label)!);
     expect(backend.computer).toHaveBeenCalledWith(

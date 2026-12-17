@@ -4,6 +4,8 @@
 // generators) from its server, and keeps each reading a few minutes. An older
 // Aldo has no such route, and nothing shows. Pure, so it's tested on its own.
 
+import { isAldoCreditAllowance, type AldoCreditAllowance } from "./creditAllowance";
+
 /** A limit that fills and resets: a five-hour session, a week, a month's credits. */
 export interface AldoLimitWindow {
   readonly id: string;
@@ -32,6 +34,7 @@ export interface AldoProviderLimits {
   /** Where the provider shows it itself. */
   readonly url: string | null;
   readonly checkedAt: string;
+  readonly includedModelAllowance?: AldoCreditAllowance & { readonly resetAt: string };
 }
 
 const STATES: ReadonlySet<string> = new Set(["ok", "near", "reached", "unknown"]);
@@ -68,7 +71,12 @@ function isProviderLimits(value: unknown): value is AldoProviderLimits {
     isTextOrNull(limits.error) &&
     isTextOrNull(limits.url) &&
     isText(limits.checkedAt) &&
-    Number.isFinite(Date.parse(limits.checkedAt))
+    Number.isFinite(Date.parse(limits.checkedAt)) &&
+    (limits.includedModelAllowance === undefined ||
+      (isAldoCreditAllowance(limits.includedModelAllowance) &&
+        "resetAt" in limits.includedModelAllowance &&
+        typeof limits.includedModelAllowance.resetAt === "string" &&
+        Number.isFinite(Date.parse(limits.includedModelAllowance.resetAt))))
   );
 }
 
@@ -181,7 +189,10 @@ export function nextLimitReset(
   now: number,
 ): number | null {
   const ahead = providers
-    .flatMap((limits) => limits.windows.map((window) => Date.parse(window.resetsAt ?? "")))
+    .flatMap((limits) => [
+      ...limits.windows.map((window) => Date.parse(window.resetsAt ?? "")),
+      Date.parse(limits.includedModelAllowance?.resetAt ?? ""),
+    ])
     .filter((at) => Number.isFinite(at) && at > now);
   return ahead.length === 0 ? null : Math.min(Math.min(...ahead) - now, DAY);
 }

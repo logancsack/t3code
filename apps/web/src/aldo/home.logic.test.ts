@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type AldoHomeConversation } from "./homeApi";
+import { type AldoHomeConversation, type AldoHomeUsage } from "./homeApi";
 import {
   boardFor,
   capacityLines,
+  healthIssues,
   planRunning,
   isStuck,
   needsYouKind,
@@ -117,6 +118,50 @@ describe("isStuck", () => {
 });
 
 describe("capacityLines", () => {
+  it("shows server credit balances including holds and preserves exhausted-credit alerts", () => {
+    const usage: AldoHomeUsage = {
+      configured: true,
+      metered: true,
+      plan: { id: "plus", name: "Plus", includedCredits: 3000 },
+      period: { status: "active", start: ago(60), end: ahead(60) },
+      credits: { used: 10, included: 3000, authorized: 3000, remaining: 2990, projected: null },
+      bill: { estimatedCents: 3500, projectedCents: null, spendLimitCents: 2000 },
+      alert: "none",
+      agents: { running: 1, limit: 3 },
+      sharedAllowance: {
+        totalCredits: 21,
+        usedCredits: 15,
+        heldCredits: 3,
+        remainingCredits: 2.9,
+        resetAt: ahead(60),
+        status: "warning",
+        windowsCredits: 1,
+        gpuCredits: 2,
+      },
+    };
+    expect(capacityLines(usage, { once: 0, monthly: 0, recent: [] })[1]).toEqual({
+      text: "Shared service allowance: 15 used · 3 held · 3 remaining of 21 credits",
+      tone: "warn",
+    });
+    const health = { providers: [], connected: [], environments: [] };
+    expect(healthIssues({ usage, health })[0]?.tone).toBe("warn");
+    for (const [alert, reason] of [
+      ["included_exhausted", "included credits are used up"],
+      ["spend_reached", "extra usage limit has been reached"],
+    ] as const) {
+      expect(healthIssues({ usage: { ...usage, alert }, health })[0]).toMatchObject({
+        id: "credits",
+        text: expect.stringContaining(reason),
+        tone: "bad",
+      });
+    }
+    const paused = {
+      ...usage,
+      sharedAllowance: { ...usage.sharedAllowance!, status: "exhausted" as const, heldCredits: 6 },
+    };
+    expect(healthIssues({ usage: paused, health })[0]?.text).toContain("Costly work pauses");
+    expect(healthIssues({ usage: paused, health })[0]?.text).not.toContain("Raise");
+  });
   it("warns at the plan's limit and when credits run low", () => {
     const lines = capacityLines(
       {

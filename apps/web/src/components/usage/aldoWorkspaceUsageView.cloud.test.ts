@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 vi.mock("../../aldo/api", () => ({ isAldoCloud: true }));
 
 import type { AldoWorkspaceUsage } from "../../state/aldoWorkspaceUsage";
-import { aldoUsageAlertCopy } from "./aldoWorkspaceUsageView";
+import { aldoUsageAlertCopy, aldoUsageSentence } from "./aldoWorkspaceUsageView";
 
 const usage: AldoWorkspaceUsage = {
   configured: true,
@@ -36,11 +36,42 @@ const usage: AldoWorkspaceUsage = {
 };
 
 describe("aldoUsageAlertCopy on Aldo cloud", () => {
+  it("warns and pauses against shared costs even while credits remain", () => {
+    const capped: AldoWorkspaceUsage = {
+      ...usage,
+      sharedAllowance: {
+        totalCredits: 72,
+        usedCredits: 55,
+        heldCredits: 10,
+        remainingCredits: 6.9,
+        resetAt: "2026-09-15T12:00:00.000Z",
+        status: "warning",
+        windowsCredits: 4,
+        gpuCredits: 8,
+      },
+    };
+    expect(aldoUsageAlertCopy("none", capped)).toContain("shared service allowance is running low");
+    expect(aldoUsageSentence(capped)).toBeNull();
+    expect(aldoUsageAlertCopy("spend_reached", capped)).toContain(
+      "extra usage limit has been reached",
+    );
+    expect(aldoUsageAlertCopy("included_exhausted", capped)).toContain(
+      "included credits are used up",
+    );
+    expect(
+      aldoUsageAlertCopy("none", {
+        ...capped,
+        sharedAllowance: { ...capped.sharedAllowance!, status: "exhausted", heldCredits: 17 },
+      }),
+    ).toContain("Costly work pauses");
+  });
   it("tells someone on their own plan to raise their limit", () => {
     expect(aldoUsageAlertCopy("spend_reached", usage)).toBe(
       "Your credits and extra usage limit are used up, so agents can't start. Raise the limit to keep going.",
     );
-    expect(aldoUsageAlertCopy("included_warning", usage)).toContain("800 credits for $10");
+    const warning = aldoUsageAlertCopy("included_warning", usage);
+    expect(warning).toContain("billed by the credit");
+    expect(warning).not.toMatch(/\$|USD|dollars/);
   });
 
   it("sends a seat to its organization's admins, whose limit it is", () => {

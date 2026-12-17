@@ -13,9 +13,12 @@ import { fetchAldoActivity, saveAldoVerification, type AldoActivity } from "./ac
 import { AldoActionReconciliation } from "./AldoActionReconciliation";
 import { AldoWorkflowBaseline } from "./AldoWorkflowBaseline";
 import { AldoTaskMailAccess } from "./AldoTaskMailAccess";
+import { formatAllowanceCredits } from "./creditAllowance";
 
 const dollars = (value: number | string | null | undefined) =>
   value == null ? "Unknown" : `$${Number(value).toFixed(2)}`;
+const credits = (value: number | string | null | undefined) =>
+  value == null ? "Unknown" : `${formatAllowanceCredits(Number(value))} credits`;
 const time = (at: string) =>
   new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -256,25 +259,26 @@ export function AldoActivityDialog(props: {
                 </summary>
                 <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 tabular-nums">
                   <dt>Computer credits · shared</dt>
-                  <dd>{Number(data.cost.chargedCredits.machineCredits).toLocaleString()}</dd>
+                  <dd>{formatAllowanceCredits(Number(data.cost.chargedCredits.machineCredits))}</dd>
                   <dt>Model credits · shared</dt>
-                  <dd>{Number(data.cost.chargedCredits.modelCredits).toLocaleString()}</dd>
-                  <dt>Provider API cost · shared</dt>
-                  <dd>{dollars(data.cost.modelApiCost.providerUsd)}</dd>
-                  <dt>Subscription use at API prices · shared</dt>
-                  <dd>{dollars(data.cost.subscriptionReference?.referenceUsd)}</dd>
-                  <dt>This thread’s estimated reference share</dt>
-                  <dd>{dollars(data.cost.conversationReference?.usd)}</dd>
+                  <dd>{formatAllowanceCredits(Number(data.cost.chargedCredits.modelCredits))}</dd>
+                  <dt>Subscription reference estimate · shared</dt>
+                  <dd>{credits(data.cost.subscriptionReference?.referenceCredits)}</dd>
+                  <dt>This thread’s reference credit estimate</dt>
+                  <dd>{credits(data.cost.conversationReference?.credits)}</dd>
                   <dt>Recorded purchases · shared</dt>
                   <dd>{dollars(data.cost.externalPurchases.usd)}</dd>
                 </dl>
-                <p className="text-muted-foreground">{data.cost.note}</p>
+                <p className="text-muted-foreground">
+                  Measured credits are counted once across shared computers. Reference estimates do
+                  not change your credit debit. Purchases are listed separately.
+                </p>
                 {data.goals?.map((goal) => (
                   <p key={goal.id} className="break-words text-muted-foreground">
                     {goal.title}:{" "}
                     {goal.sharedCredits === null
                       ? "Unknown"
-                      : Number(goal.sharedCredits).toLocaleString()}{" "}
+                      : formatAllowanceCredits(Number(goal.sharedCredits))}{" "}
                     measured credits across its recorded computers. This shared goal total counts
                     each computer once.
                   </p>

@@ -14,6 +14,7 @@ import { isLandingDemo } from "../landingDemo/mode";
 import { cn } from "../lib/utils";
 import { fetchAldoProviderLimits } from "./workspaceApi";
 import { isAldoCloud } from "./api";
+import { AldoCreditAllowanceMeter } from "./AldoCreditAllowance";
 import {
   limitFraction,
   limitPageUrl,
@@ -203,9 +204,25 @@ function ProviderLimitsCard({
           </span>
         ) : null}
       </div>
-      {limits.windows.map((window) => (
-        <LimitMeter key={window.id} window={window} now={now} />
-      ))}
+      {limits.id === "aldo" ? (
+        limits.includedModelAllowance ? (
+          <>
+            <AldoCreditAllowanceMeter
+              label="Aldo's models"
+              allowance={limits.includedModelAllowance}
+            />
+            <span className="text-[11px] text-muted-foreground">
+              {limitResetCopy(limits.includedModelAllowance.resetAt, now)}
+            </span>
+          </>
+        ) : limits.windows.some((window) => window.id === "models") ? (
+          <p className="text-xs text-muted-foreground">
+            Model credit balances are not available yet.
+          </p>
+        ) : null
+      ) : (
+        limits.windows.map((window) => <LimitMeter key={window.id} window={window} now={now} />)
+      )}
       {limits.lines.map((line) => (
         <p key={line} className="text-xs text-muted-foreground">
           {line}

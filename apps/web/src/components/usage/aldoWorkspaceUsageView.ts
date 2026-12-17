@@ -1,8 +1,12 @@
 import { isAldoCloud } from "../../aldo/api";
 import { aldoSeatAsk } from "../../aldo/billing.logic";
+import {
+  creditAllowanceCopy,
+  formatAllowanceCredits as formatCredits,
+} from "../../aldo/creditAllowance";
 import type { AldoUsageAlertLevel, AldoWorkspaceUsage } from "../../state/aldoWorkspaceUsage";
 
-const CREDITS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const DECIMAL = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const CENTS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const DAY_TIME = new Intl.DateTimeFormat("en-US", {
@@ -12,9 +16,7 @@ const DAY_TIME = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
-export function formatCredits(value: number): string {
-  return CREDITS.format(value);
-}
+export { formatCredits };
 
 export function formatCents(cents: number): string {
   return CENTS.format(cents / 100);
@@ -25,7 +27,7 @@ const GB = 1024 ** 3;
 
 /** "1.2 GB", or "340 MB" under a gigabyte (Aldo counts a GB as 1024³ bytes). */
 export function formatBytes(bytes: number): string {
-  return bytes >= GB ? `${CREDITS.format(bytes / GB)} GB` : `${CREDITS.format(bytes / MB)} MB`;
+  return bytes >= GB ? `${DECIMAL.format(bytes / GB)} GB` : `${DECIMAL.format(bytes / MB)} MB`;
 }
 
 function formatDay(iso: string): string {
@@ -43,6 +45,26 @@ export function aldoUsageAlertCopy(
   level: AldoUsageAlertLevel,
   usage?: AldoWorkspaceUsage,
 ): string | null {
+  if (usage?.sharedAllowance) {
+    const allowance = usage.sharedAllowance;
+    const renewal = `Resets ${formatDay(allowance.resetAt)}.`;
+    if (allowance.status === "exhausted") {
+      return `This month's shared service allowance is used or reserved for work already in progress. Costly work pauses until allowance is available. ${renewal}`;
+    }
+    if (level === "included_exhausted") {
+      return `This month's included credits are used up. Work that needs credits is paused. ${renewal}`;
+    }
+    if (level === "spend_reached") {
+      return `Your extra usage limit has been reached. Work that needs extra usage is paused. ${renewal}`;
+    }
+    if (allowance.status === "warning") {
+      return `This month's shared service allowance is running low. Costly work pauses when the remaining allowance cannot cover its next step. ${renewal}`;
+    }
+    if (level === "included_warning")
+      return `This month's included credits are running low. ${renewal}`;
+    if (level === "spend_warning") return `Extra usage is close to your limit. ${renewal}`;
+    return null;
+  }
   if (isAldoCloud) return aldoCloudAlertCopy(level, usage);
   switch (level) {
     case "included_warning":
@@ -56,14 +78,6 @@ export function aldoUsageAlertCopy(
     default:
       return null;
   }
-}
-
-/** What $10 of extra usage buys, when the gateway says what a credit costs. */
-function extraUsagePrice(usage?: AldoWorkspaceUsage): string {
-  const cents = usage?.bill?.extraCentsPerCredit;
-  return cents && cents > 0
-    ? `${formatCredits(Math.round(1000 / cents))} credits for $10`
-    : "billed by the credit";
 }
 
 /** On a seat, whom to ask `what` (its organization sets the limit, not them); null off a seat. */
@@ -86,7 +100,7 @@ function aldoCloudAlertCopy(level: AldoUsageAlertLevel, usage?: AldoWorkspaceUsa
     case "included_warning":
       return usage?.seat
         ? "This month's included credits are running low. Past them, agents keep working up to your extra usage limit."
-        : `This month's included credits are running low. Past them, agents keep working up to your extra usage limit, ${extraUsagePrice(usage)}.`;
+        : "This month's included credits are running low. Past them, agents keep working up to your extra usage limit, billed by the credit.";
     case "included_exhausted": {
       const seat = seatAskCopy(usage, "to turn it on");
       return economyCopy
@@ -118,8 +132,8 @@ export interface AldoUsageFact {
 
 function aldoUsageHardwareLabel(machine: AldoWorkspaceUsage["machine"]): string | null {
   if (!machine) return null;
-  const rate =
-    machine.creditsPerHour === 1 ? "1 credit/hour" : `${machine.creditsPerHour} credits/hour`;
+  const amount = formatCredits(machine.creditsPerHour);
+  const rate = `${amount} ${amount === "1" ? "credit" : "credits"}/hour`;
   return `${machine.label} · ${rate}`;
 }
 
@@ -135,12 +149,19 @@ export function aldoUsageFacts(usage: AldoWorkspaceUsage): readonly AldoUsageFac
         label: "Plan",
         value: `${usage.plan.name} · ${formatCredits(usage.plan.includedCredits)} included`,
       },
-      { label: "Included left", value: formatCredits(usage.credits.includedRemaining) },
-      {
-        label: isAldoCloud ? "Extra usage left" : "Added capacity left",
-        value: formatCredits(usage.credits.overageRemaining),
-      },
-      ...(usage.credits.economyRemaining !== undefined &&
+      ...(usage.planAllowance
+        ? []
+        : [{ label: "Included left", value: formatCredits(usage.credits.includedRemaining) }]),
+      ...(usage.sharedAllowance
+        ? []
+        : [
+            {
+              label: isAldoCloud ? "Extra usage left" : "Added capacity left",
+              value: formatCredits(usage.credits.overageRemaining),
+            },
+          ]),
+      ...(!usage.sharedAllowance &&
+      usage.credits.economyRemaining !== undefined &&
       usage.credits.used >= usage.credits.authorized
         ? [{ label: "Economy lane left", value: formatCredits(usage.credits.economyRemaining) }]
         : []),
@@ -157,15 +178,23 @@ export function aldoUsageFacts(usage: AldoWorkspaceUsage): readonly AldoUsageFac
         : [{ label: "Estimated total", value: formatCents(usage.bill.estimatedCents) }]),
     );
   }
-  const prime = usage.prime;
+  const prime = usage.assistantAllowances ?? usage.prime;
+  if (usage.includedModelAllowance) {
+    facts.push({
+      label: "Aldo's models",
+      value: creditAllowanceCopy(usage.includedModelAllowance),
+    });
+  }
   if (prime) {
     const of = (use: { readonly used: number; readonly included: number }) =>
-      `${formatCredits(use.used)} of ${formatCredits(use.included)}`;
+      `${DECIMAL.format(use.used)} of ${DECIMAL.format(use.included)}`;
     facts.push(
       { label: "Aldo's deep asks", value: of(prime.deepAsks) },
       { label: "Voice minutes", value: of(prime.voiceMinutes) },
       { label: "Texts with Aldo", value: of(prime.texts) },
-      { label: "Quick replies", value: `${prime.quickReplies.usedPercent}% of fair use` },
+      ...("totalCredits" in prime.quickReplies
+        ? [{ label: "Quick replies", value: creditAllowanceCopy(prime.quickReplies) }]
+        : []),
     );
   }
   if (usage.storage) {
@@ -181,8 +210,8 @@ export function aldoUsageFacts(usage: AldoWorkspaceUsage): readonly AldoUsageFac
 
 /** What a stopped Windows computer's kept disk costs, and when it goes if the plan can't pay for it. */
 export function aldoWindowsDiskCopy(disk: NonNullable<AldoWorkspaceUsage["windowsDisk"]>): string {
-  const rate =
-    disk.creditsPerHour === 1 ? "1 credit" : `${formatCredits(disk.creditsPerHour)} credits`;
+  const amount = formatCredits(disk.creditsPerHour);
+  const rate = `${amount} ${amount === "1" ? "credit" : "credits"}`;
   const kept = `Your Windows computer's disk is kept for next time, at ${rate} an hour.`;
   return disk.deletedOn
     ? `${kept} Your plan can't pay for it now, so it's deleted on ${disk.deletedOn} unless it has room by then.`
@@ -318,12 +347,6 @@ export function aldoUsageUnmeteredCopy(usage: AldoWorkspaceUsage): string {
     : "Usage billing is not configured for this environment.";
 }
 
-/** "about 900": a projection rounded to what it can promise. */
-function roughly(credits: number): string {
-  const step = credits >= 1000 ? 100 : credits >= 100 ? 10 : 1;
-  return formatCredits(Math.max(0, Math.round(credits / step) * step));
-}
-
 /**
  * The usage page's first line, in words: "You've used 412 of 2,000 credits
  * this month; at this pace you'll have about 900 left." Null without credits
@@ -334,12 +357,13 @@ export function aldoUsageSentence(usage: AldoWorkspaceUsage): string | null {
   if (!credits) return null;
   // An ended plan has no pace to project: its card and the plans below say it ended.
   if (aldoPlanEnded(usage)) return null;
+  if (usage.sharedAllowance || usage.planAllowance) return null;
   const used = `You've used ${formatCredits(credits.used)} of ${formatCredits(credits.included)} credits this month`;
   if (credits.projected === null) return `${used}.`;
   if (credits.projected <= credits.included)
-    return `${used}; at this pace you'll have about ${roughly(credits.included - credits.projected)} left.`;
+    return `${used}; at this pace you'll have about ${formatCredits(credits.included - credits.projected)} left.`;
   if (credits.projected <= credits.authorized)
-    return `${used}; at this pace you'll go about ${roughly(credits.projected - credits.included)} over, within your extra usage limit.`;
+    return `${used}; at this pace you'll go about ${formatCredits(credits.projected - credits.included)} over, within your extra usage limit.`;
   const economy = credits.economyRemaining;
   if (economy !== undefined && economy > 0)
     return `${used}; at this pace you'll use them up before the month ends, and agents on your own AI subscriptions then keep working one at a time on the economy lane.`;

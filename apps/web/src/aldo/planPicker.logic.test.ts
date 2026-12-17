@@ -276,6 +276,22 @@ describe("confirmAgainIn", () => {
 });
 
 describe("what the picker shows", () => {
+  it("uses structured credit allowances and suppresses old dollar equivalents", () => {
+    const plan = {
+      ...needsPlanOf(refusal)!.plans[0]!,
+      sharedAllowanceCredits: 2100,
+      lines: [
+        "2,000 credits a month",
+        "$21 shared service-cost allowance",
+        "Up to $10 of them on Aldo's models",
+      ],
+    };
+    expect(pickerLines(plan)).toEqual([
+      "2,000 credits a month",
+      "2,100 shared service allowance credits",
+    ]);
+    expect(pickerLines(plan).join(" ")).not.toMatch(/\$|USD/);
+  });
   it("uses Aldo's lines, or the plan's credits and agents", () => {
     expect(pickerLines(needsPlanOf(refusal)!.plans[0]!)).toEqual([
       "2,000 credits a month (200 machine hours)",
