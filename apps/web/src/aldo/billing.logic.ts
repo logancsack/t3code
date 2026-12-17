@@ -18,6 +18,7 @@ export interface AldoBillingPlan {
   readonly concurrent: number;
   /** The most of its credits Aldo's models may use (newer Aldo, where they're offered). */
   readonly aiCredits?: number;
+  readonly includedCostCents?: number;
 }
 
 export interface AldoBilling {
@@ -50,7 +51,8 @@ function isAldoBillingPlan(value: unknown): value is AldoBillingPlan {
     isCount(value.priceCents) &&
     isCount(value.credits) &&
     isCount(value.concurrent) &&
-    (value.aiCredits === undefined || isCount(value.aiCredits))
+    (value.aiCredits === undefined || isCount(value.aiCredits)) &&
+    (value.includedCostCents === undefined || isCount(value.includedCostCents))
   );
 }
 
@@ -204,6 +206,9 @@ export function aldoPlanTerms(plan: AldoBillingPlan): readonly string[] {
     ...(plan.aiCredits
       ? [`Up to ${formatPlanPrice(plan.aiCredits)} of them on Aldo's models`]
       : []),
+    ...(plan.includedCostCents === undefined
+      ? []
+      : [`${formatPlanPrice(plan.includedCostCents)} shared service-cost allowance`]),
   ];
 }
 
@@ -219,16 +224,20 @@ export function aldoPlanChangeCopy(
   to: AldoBillingPlan,
   periodEnd: string | null,
 ): AldoBillingConfirmation {
+  const allowance =
+    to.includedCostCents === undefined
+      ? ""
+      : ` Models and computers share a ${formatPlanPrice(to.includedCostCents)} service-cost allowance, which can run out before all credits are used.`;
   if (aldoPlanChange(from, to) === "upgrade") {
     return {
       title: `Upgrade to ${to.name}?`,
-      description: `${to.name} starts now with ${CREDITS.format(to.credits)} credits and ${aldoPlanTerms(to)[2]}. You're charged ${formatPlanPrice(to.priceCents)} today, minus the unused part of ${from.name}.`,
+      description: `${to.name} starts now with ${CREDITS.format(to.credits)} credits and ${aldoPlanTerms(to)[2]}. You're charged ${formatPlanPrice(to.priceCents)} today, minus the unused part of ${from.name}.${allowance}`,
       confirm: `Upgrade to ${to.name}`,
     };
   }
   return {
     title: `Downgrade to ${to.name}?`,
-    description: `Your plan becomes ${to.name} ${onPeriodEnd(periodEnd)}, with ${CREDITS.format(to.credits)} credits a month and ${aldoPlanTerms(to)[2]}. Until then you keep ${from.name}.`,
+    description: `Your plan becomes ${to.name} ${onPeriodEnd(periodEnd)}, with ${CREDITS.format(to.credits)} credits a month and ${aldoPlanTerms(to)[2]}. Until then you keep ${from.name}.${allowance}`,
     confirm: `Downgrade to ${to.name}`,
   };
 }

@@ -52,10 +52,17 @@ export function AldoWorkspaceUsageSection({
             {title}
           </h3>
           {isAldoCloud ? (
-            hideHeaderLimit ? null : usage?.bill && !aldoPlanEnded(usage) && usage.seat ? (
+            hideHeaderLimit ? null : usage?.bill &&
+              !aldoPlanEnded(usage) &&
+              usage.seat &&
+              !usage.includedCost ? (
               // A seat's limit is its organization's to set (the Plan section says whom to ask).
               <span className="text-xs text-muted-foreground tabular-nums">
                 Extra usage cap: {formatCents(usage.bill.spendLimitCents)}
+              </span>
+            ) : usage?.bill && !aldoPlanEnded(usage) && usage.includedCost ? (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                Saved extra usage limit {formatCents(usage.bill.spendLimitCents)}
               </span>
             ) : usage?.bill && !aldoPlanEnded(usage) ? (
               <SpendLimitControl
@@ -98,6 +105,20 @@ export function AldoExtraUsageCapRow(props: {
 }) {
   const { usage } = props;
   if (!usage.bill || aldoPlanEnded(usage)) return null;
+  if (usage.includedCost) {
+    return (
+      <SettingsRow
+        id="aldo-extra-usage-cap"
+        title="Saved extra usage limit"
+        description="Your previous limit is kept for billing history. Additional service usage requires an offer you explicitly accept."
+        control={
+          <span className="text-sm text-foreground tabular-nums">
+            {formatCents(usage.bill.spendLimitCents)}/mo
+          </span>
+        }
+      />
+    );
+  }
   return (
     <SettingsRow
       id="aldo-extra-usage-cap"
@@ -146,12 +167,15 @@ function AldoWorkspaceUsageBody({
           {alert}
         </p>
       ) : null}
+      {usage.includedCost && !ended ? <IncludedServiceAllowance cost={usage.includedCost} /> : null}
       {usage.credits && meter ? (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <span className="text-2xl font-semibold text-foreground tabular-nums">
               {formatCredits(usage.credits.remaining)}{" "}
-              <span className="text-sm font-normal text-muted-foreground">credits left</span>
+              <span className="text-sm font-normal text-muted-foreground">
+                {usage.includedCost ? "unused credits" : "credits left"}
+              </span>
             </span>
             <span className="text-xs text-muted-foreground tabular-nums">{meter.valueText}</span>
           </div>
@@ -186,6 +210,52 @@ function AldoWorkspaceUsageBody({
         </div>
       ) : null}
       {footnote ? <span className="text-xs text-muted-foreground">{footnote}</span> : null}
+    </div>
+  );
+}
+
+function IncludedServiceAllowance({
+  cost,
+}: {
+  readonly cost: NonNullable<AldoWorkspaceUsage["includedCost"]>;
+}) {
+  const committed = cost.usedUsd + cost.reservedUsd;
+  const remaining = Math.max(0, cost.limitUsd - committed);
+  const fraction = cost.limitUsd > 0 ? Math.min(1, committed / cost.limitUsd) : 1;
+  return (
+    <div className="flex flex-col gap-2 border border-border p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 className="text-sm font-medium text-foreground">Shared service allowance</h4>
+        <span className="text-sm text-foreground tabular-nums">
+          {formatCents(remaining * 100)} available of {formatCents(cost.limitUsd * 100)}
+        </span>
+      </div>
+      <div
+        role="meter"
+        aria-label="Shared service allowance used and reserved"
+        aria-valuemin={0}
+        aria-valuemax={cost.limitUsd || 1}
+        aria-valuenow={Math.min(cost.limitUsd, committed)}
+        aria-valuetext={`${formatCents(cost.usedUsd * 100)} used, ${formatCents(cost.reservedUsd * 100)} reserved for work in progress`}
+        className="h-1 overflow-hidden rounded-full bg-border"
+      >
+        <div
+          className="h-full rounded-full bg-foreground/55"
+          style={{ width: `${fraction * 100}%` }}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {formatCents(cost.usedUsd * 100)} used · {formatCents(cost.reservedUsd * 100)} reserved for
+        work in progress
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Windows {formatCents(cost.windowsUsd * 100)} · GPU {formatCents(cost.gpuUsd * 100)} of the
+        same allowance
+      </p>
+      <p className="text-xs text-muted-foreground">
+        This covers Aldo's model and computer costs. The shared allowance can run out before all
+        credits or individual allowances are used.
+      </p>
     </div>
   );
 }

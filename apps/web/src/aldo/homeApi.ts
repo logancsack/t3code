@@ -3,6 +3,7 @@
 import { type AldoPullRequestStage, type AldoCheckCounts } from "./pullRequests.logic";
 import { type AldoMachinePressure } from "./directory";
 import { ALDO_READ_ANSWERS_WITHIN_MS, api, AldoApiError, threadIdForEnvironment } from "./api";
+import type { AldoIncludedCost } from "../state/aldoWorkspaceUsage";
 
 // ---------------------------------------------------------------------------
 // The home screen: the user's agents' work in one read (Aldo's src/lib/home.ts)
@@ -228,6 +229,7 @@ export interface AldoHomeUsage {
     readonly spendLimitCents: number;
   } | null;
   readonly alert: string;
+  readonly includedCost?: AldoIncludedCost | null;
   readonly agents: { readonly running: number; readonly limit: number | null };
 }
 

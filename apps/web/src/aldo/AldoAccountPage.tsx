@@ -179,7 +179,9 @@ function ComputersSection(props: {
           title="Windows computers"
           description={
             usage.metered
-              ? `${formatCredits(windows.creditsPerHour)} credits/hour while running (${formatCents(Math.round(windows.extraHourlyUsd * 100))}/hour within your extra usage cap). Up to ${windows.concurrentLimit} at once; each task starts fresh and is deleted after use.`
+              ? usage.includedCost
+                ? `Windows costs draw from your shared service allowance and are metered separately. Up to ${windows.concurrentLimit} at once. Each task starts fresh and is deleted after use.`
+                : `${formatCredits(windows.creditsPerHour)} credits/hour while running (${formatCents(Math.round(windows.extraHourlyUsd * 100))}/hour within your extra usage cap). Up to ${windows.concurrentLimit} at once; each task starts fresh and is deleted after use.`
               : `Up to ${windows.concurrentLimit} at once. Your complimentary account isn’t billed.`
           }
           status={
@@ -201,7 +203,7 @@ function ComputersSection(props: {
           title="GPU computers"
           description={
             usage.metered
-              ? `${formatCredits(gpu.creditsPerHour)} credits/hour while running. Stops automatically after ${gpu.idleMinutes} minutes idle.`
+              ? `${formatCredits(gpu.creditsPerHour)} credits/hour while running.${usage.includedCost ? " GPU costs also draw from your shared service allowance and are metered separately." : ""} Stops automatically after ${gpu.idleMinutes} minutes idle.`
               : `Stops automatically after ${gpu.idleMinutes} minutes idle. Your complimentary account isn’t billed.`
           }
           status={

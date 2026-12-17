@@ -410,7 +410,14 @@ export function capacityLines(
         : `${agents.running} agent${agents.running === 1 ? "" : "s"} running`,
     tone: agents.limit !== null && agents.running >= agents.limit ? "warn" : "neutral",
   });
-  if (usage.metered && usage.credits && usage.plan) {
+  if (usage.metered && usage.includedCost) {
+    const cost = usage.includedCost;
+    const left = Math.max(0, cost.limitUsd - cost.usedUsd - cost.reservedUsd);
+    lines.push({
+      text: `$${left.toFixed(2)} shared service allowance available`,
+      tone: cost.status === "exhausted" ? "bad" : cost.status === "warning" ? "warn" : "neutral",
+    });
+  } else if (usage.metered && usage.credits && usage.plan) {
     const used = Math.round(usage.credits.used);
     const tone =
       usage.alert === "spend_reached" || usage.alert === "included_exhausted"
@@ -508,10 +515,26 @@ export function healthIssues(home: Pick<AldoHome, "health" | "usage">): Readonly
       tone: "bad",
       href: "/settings/account",
     });
+  } else if (home.usage.includedCost?.status === "exhausted") {
+    issues.push({
+      id: "allowance",
+      text: "Your shared service allowance is used or reserved. Costly work pauses until allowance is available.",
+      tone: "bad",
+      href: "/settings/account",
+    });
+  } else if (home.usage.includedCost?.status === "warning") {
+    issues.push({
+      id: "allowance",
+      text: "Your shared service allowance is running low. Costly work pauses at the limit.",
+      tone: "warn",
+      href: "/settings/account",
+    });
   } else if (home.usage.alert === "spend_reached" || home.usage.alert === "included_exhausted") {
     issues.push({
       id: "credits",
-      text: "This month's credits are used up. Raise the spending limit to keep going.",
+      text: home.usage.includedCost
+        ? "This month's included credits are used up. Costly work pauses until allowance is available."
+        : "This month's credits are used up. Raise the spending limit to keep going.",
       tone: "bad",
       href: "/settings/account",
     });

@@ -43,6 +43,21 @@ export function aldoUsageAlertCopy(
   level: AldoUsageAlertLevel,
   usage?: AldoWorkspaceUsage,
 ): string | null {
+  if (usage?.includedCost) {
+    const cost = usage.includedCost;
+    const renewal = `Resets ${formatDay(cost.resetAt)}.`;
+    if (cost.status === "exhausted") {
+      return `This month's shared service allowance is used or reserved for work already in progress. Costly work pauses until allowance is available. ${renewal}`;
+    }
+    if (cost.status === "warning") {
+      return `This month's shared service allowance is running low. Costly work pauses when the remaining allowance cannot cover its next step. ${renewal}`;
+    }
+    if (level === "included_warning")
+      return `This month's included credits are running low. ${renewal}`;
+    if (level !== "none")
+      return `Your current usage allowance is reached. Costly work pauses until allowance is available. ${renewal}`;
+    return null;
+  }
   if (isAldoCloud) return aldoCloudAlertCopy(level, usage);
   switch (level) {
     case "included_warning":
@@ -136,11 +151,16 @@ export function aldoUsageFacts(usage: AldoWorkspaceUsage): readonly AldoUsageFac
         value: `${usage.plan.name} · ${formatCredits(usage.plan.includedCredits)} included`,
       },
       { label: "Included left", value: formatCredits(usage.credits.includedRemaining) },
-      {
-        label: isAldoCloud ? "Extra usage left" : "Added capacity left",
-        value: formatCredits(usage.credits.overageRemaining),
-      },
-      ...(usage.credits.economyRemaining !== undefined &&
+      ...(usage.includedCost
+        ? []
+        : [
+            {
+              label: isAldoCloud ? "Extra usage left" : "Added capacity left",
+              value: formatCredits(usage.credits.overageRemaining),
+            },
+          ]),
+      ...(!usage.includedCost &&
+      usage.credits.economyRemaining !== undefined &&
       usage.credits.used >= usage.credits.authorized
         ? [{ label: "Economy lane left", value: formatCredits(usage.credits.economyRemaining) }]
         : []),
@@ -334,6 +354,11 @@ export function aldoUsageSentence(usage: AldoWorkspaceUsage): string | null {
   if (!credits) return null;
   // An ended plan has no pace to project: its card and the plans below say it ended.
   if (aldoPlanEnded(usage)) return null;
+  if (usage.includedCost) {
+    const cost = usage.includedCost;
+    const left = Math.max(0, cost.limitUsd - cost.usedUsd - cost.reservedUsd);
+    return `${formatCents(left * 100)} of your shared service allowance is available. Models and computers draw from it alongside your credit limits.`;
+  }
   const used = `You've used ${formatCredits(credits.used)} of ${formatCredits(credits.included)} credits this month`;
   if (credits.projected === null) return `${used}.`;
   if (credits.projected <= credits.included)

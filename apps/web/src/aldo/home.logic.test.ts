@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type AldoHomeConversation } from "./homeApi";
+import { type AldoHomeConversation, type AldoHomeUsage } from "./homeApi";
 import {
   boardFor,
   capacityLines,
+  healthIssues,
   planRunning,
   isStuck,
   needsYouKind,
@@ -117,6 +118,39 @@ describe("isStuck", () => {
 });
 
 describe("capacityLines", () => {
+  it("subtracts in-flight reservations and warns on the shared allowance before credits run out", () => {
+    const usage: AldoHomeUsage = {
+      configured: true,
+      metered: true,
+      plan: { id: "plus", name: "Plus", includedCredits: 3000 },
+      period: { status: "active", start: ago(60), end: ahead(60) },
+      credits: { used: 10, included: 3000, authorized: 3000, remaining: 2990, projected: null },
+      bill: { estimatedCents: 3500, projectedCents: null, spendLimitCents: 2000 },
+      alert: "none",
+      agents: { running: 1, limit: 3 },
+      includedCost: {
+        limitUsd: 21,
+        usedUsd: 15,
+        reservedUsd: 3,
+        resetAt: ahead(60),
+        status: "warning",
+        windowsUsd: 1,
+        gpuUsd: 2,
+      },
+    };
+    expect(capacityLines(usage, { once: 0, monthly: 0, recent: [] })[1]).toEqual({
+      text: "$3.00 shared service allowance available",
+      tone: "warn",
+    });
+    const health = { providers: [], connected: [], environments: [] };
+    expect(healthIssues({ usage, health })[0]?.tone).toBe("warn");
+    const paused = {
+      ...usage,
+      includedCost: { ...usage.includedCost!, status: "exhausted" as const, reservedUsd: 6 },
+    };
+    expect(healthIssues({ usage: paused, health })[0]?.text).toContain("Costly work pauses");
+    expect(healthIssues({ usage: paused, health })[0]?.text).not.toContain("Raise");
+  });
   it("warns at the plan's limit and when credits run low", () => {
     const lines = capacityLines(
       {

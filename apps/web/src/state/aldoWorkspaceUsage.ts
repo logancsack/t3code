@@ -59,6 +59,7 @@ export interface AldoWorkspaceUsage {
   } | null;
   readonly alert: AldoUsageAlertLevel;
   readonly updatedAt: string | null;
+  readonly includedCost?: AldoIncludedCost | null;
   /** Aldo cloud: the plans and what the user can do about theirs (newer Aldo only). */
   readonly billing?: AldoBilling;
   /** Aldo cloud: what the user's assistant used of this period's allowances; null without a plan (newer Aldo only). */
@@ -77,6 +78,16 @@ export interface AldoWorkspaceUsage {
   readonly computers?: AldoComputersSummary | null;
   /** Aldo cloud: the plan is a seat on the user's organization's, whose owners and admins set its limit (newer Aldo, only for a seat). */
   readonly seat?: AldoSeat;
+}
+
+export interface AldoIncludedCost {
+  readonly limitUsd: number;
+  readonly usedUsd: number;
+  readonly reservedUsd: number;
+  readonly resetAt: string;
+  readonly status: "available" | "warning" | "exhausted";
+  readonly windowsUsd: number;
+  readonly gpuUsd: number;
 }
 
 export interface AldoActiveComputer {
@@ -164,6 +175,18 @@ function isOptionalFiniteNumber(value: unknown): value is number | undefined {
 
 function isAllowanceUse(value: unknown): value is AldoAllowanceUse {
   return isRecord(value) && isFiniteNumber(value.used) && isFiniteNumber(value.included);
+}
+
+function isIncludedCost(value: unknown): value is AldoIncludedCost {
+  if (!isRecord(value)) return false;
+  return (
+    [value.limitUsd, value.usedUsd, value.reservedUsd, value.windowsUsd, value.gpuUsd].every(
+      (amount) => isFiniteNumber(amount) && amount >= 0,
+    ) &&
+    typeof value.resetAt === "string" &&
+    Number.isFinite(Date.parse(value.resetAt)) &&
+    (value.status === "available" || value.status === "warning" || value.status === "exhausted")
+  );
 }
 
 function isPrimeUsage(value: unknown): value is AldoPrimeUsage {
@@ -303,6 +326,12 @@ export function isAldoWorkspaceUsage(value: unknown): value is AldoWorkspaceUsag
     return false;
   }
   if (value.billing !== undefined && !isAldoBilling(value.billing)) return false;
+  if (
+    value.includedCost !== undefined &&
+    value.includedCost !== null &&
+    !isIncludedCost(value.includedCost)
+  )
+    return false;
   if (value.prime !== undefined && value.prime !== null && !isPrimeUsage(value.prime)) return false;
   if (
     value.storage !== undefined &&

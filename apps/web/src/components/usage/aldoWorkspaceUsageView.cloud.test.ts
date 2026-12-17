@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 vi.mock("../../aldo/api", () => ({ isAldoCloud: true }));
 
 import type { AldoWorkspaceUsage } from "../../state/aldoWorkspaceUsage";
-import { aldoUsageAlertCopy } from "./aldoWorkspaceUsageView";
+import { aldoUsageAlertCopy, aldoUsageSentence } from "./aldoWorkspaceUsageView";
 
 const usage: AldoWorkspaceUsage = {
   configured: true,
@@ -36,6 +36,29 @@ const usage: AldoWorkspaceUsage = {
 };
 
 describe("aldoUsageAlertCopy on Aldo cloud", () => {
+  it("warns and pauses against shared costs even while credits remain", () => {
+    const capped: AldoWorkspaceUsage = {
+      ...usage,
+      includedCost: {
+        limitUsd: 72,
+        usedUsd: 55,
+        reservedUsd: 10,
+        resetAt: "2026-09-15T12:00:00.000Z",
+        status: "warning",
+        windowsUsd: 4,
+        gpuUsd: 8,
+      },
+    };
+    expect(aldoUsageAlertCopy("none", capped)).toContain("shared service allowance is running low");
+    expect(aldoUsageSentence(capped)).toContain("$7.00");
+    expect(aldoUsageAlertCopy("spend_reached", capped)).not.toContain("Raise");
+    expect(
+      aldoUsageAlertCopy("none", {
+        ...capped,
+        includedCost: { ...capped.includedCost!, status: "exhausted", reservedUsd: 17 },
+      }),
+    ).toContain("Costly work pauses");
+  });
   it("tells someone on their own plan to raise their limit", () => {
     expect(aldoUsageAlertCopy("spend_reached", usage)).toBe(
       "Your credits and extra usage limit are used up, so agents can't start. Raise the limit to keep going.",

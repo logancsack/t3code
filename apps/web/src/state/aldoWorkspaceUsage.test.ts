@@ -34,6 +34,29 @@ const metered = {
 };
 
 describe("isAldoWorkspaceUsage", () => {
+  it("accepts an optional shared allowance and rejects untrustworthy cost numbers", () => {
+    const includedCost = {
+      limitUsd: 21,
+      usedUsd: 15,
+      reservedUsd: 2,
+      resetAt: "2026-10-01T00:00:00.000Z",
+      status: "warning",
+      windowsUsd: 1,
+      gpuUsd: 3,
+    };
+    expect(isAldoWorkspaceUsage({ ...metered, includedCost })).toBe(true);
+    expect(isAldoWorkspaceUsage({ ...metered, includedCost: null })).toBe(true);
+    for (const invalid of [
+      { ...includedCost, usedUsd: Number.NaN },
+      { ...includedCost, reservedUsd: -1 },
+      { ...includedCost, limitUsd: "21" },
+      { ...includedCost, resetAt: "tomorrow" },
+      { ...includedCost, status: "unknown" },
+      { ...includedCost, gpuUsd: undefined },
+    ]) {
+      expect(isAldoWorkspaceUsage({ ...metered, includedCost: invalid })).toBe(false);
+    }
+  });
   it("accepts metered and unmetered gateway summaries", () => {
     expect(isAldoWorkspaceUsage(metered)).toBe(true);
     expect(
