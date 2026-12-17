@@ -522,20 +522,22 @@ export function healthIssues(home: Pick<AldoHome, "health" | "usage">): Readonly
       tone: "bad",
       href: "/settings/account",
     });
+  } else if (home.usage.alert === "spend_reached" || home.usage.alert === "included_exhausted") {
+    issues.push({
+      id: "credits",
+      text: !home.usage.includedCost
+        ? "This month's credits are used up. Raise the spending limit to keep going."
+        : home.usage.alert === "spend_reached"
+          ? "Your extra usage limit has been reached. Work that needs extra usage is paused."
+          : "This month's included credits are used up. Work that needs credits is paused.",
+      tone: "bad",
+      href: "/settings/account",
+    });
   } else if (home.usage.includedCost?.status === "warning") {
     issues.push({
       id: "allowance",
       text: "Your shared service allowance is running low. Costly work pauses at the limit.",
       tone: "warn",
-      href: "/settings/account",
-    });
-  } else if (home.usage.alert === "spend_reached" || home.usage.alert === "included_exhausted") {
-    issues.push({
-      id: "credits",
-      text: home.usage.includedCost
-        ? "This month's included credits are used up. Costly work pauses until allowance is available."
-        : "This month's credits are used up. Raise the spending limit to keep going.",
-      tone: "bad",
       href: "/settings/account",
     });
   } else if (home.usage.alert === "spend_warning" || home.usage.alert === "included_warning") {

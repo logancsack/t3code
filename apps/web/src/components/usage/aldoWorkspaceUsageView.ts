@@ -49,13 +49,18 @@ export function aldoUsageAlertCopy(
     if (cost.status === "exhausted") {
       return `This month's shared service allowance is used or reserved for work already in progress. Costly work pauses until allowance is available. ${renewal}`;
     }
+    if (level === "included_exhausted") {
+      return `This month's included credits are used up. Work that needs credits is paused. ${renewal}`;
+    }
+    if (level === "spend_reached") {
+      return `Your extra usage limit has been reached. Work that needs extra usage is paused. ${renewal}`;
+    }
     if (cost.status === "warning") {
       return `This month's shared service allowance is running low. Costly work pauses when the remaining allowance cannot cover its next step. ${renewal}`;
     }
     if (level === "included_warning")
       return `This month's included credits are running low. ${renewal}`;
-    if (level !== "none")
-      return `Your current usage allowance is reached. Costly work pauses until allowance is available. ${renewal}`;
+    if (level === "spend_warning") return `Extra usage is close to your limit. ${renewal}`;
     return null;
   }
   if (isAldoCloud) return aldoCloudAlertCopy(level, usage);

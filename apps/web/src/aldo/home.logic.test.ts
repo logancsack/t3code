@@ -144,6 +144,16 @@ describe("capacityLines", () => {
     });
     const health = { providers: [], connected: [], environments: [] };
     expect(healthIssues({ usage, health })[0]?.tone).toBe("warn");
+    for (const [alert, reason] of [
+      ["included_exhausted", "included credits are used up"],
+      ["spend_reached", "extra usage limit has been reached"],
+    ] as const) {
+      expect(healthIssues({ usage: { ...usage, alert }, health })[0]).toMatchObject({
+        id: "credits",
+        text: expect.stringContaining(reason),
+        tone: "bad",
+      });
+    }
     const paused = {
       ...usage,
       includedCost: { ...usage.includedCost!, status: "exhausted" as const, reservedUsd: 6 },
