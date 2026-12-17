@@ -283,7 +283,14 @@ function CallScreen(props: { readonly mobile: boolean }) {
                   ) : (
                     <CheckIcon className="size-4 shrink-0 text-success-foreground" />
                   )}
-                  <span className="min-w-0 flex-1 truncate">{a.label}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{a.label}</span>
+                    {a.failed && a.failureReason ? (
+                      <span className="mt-1 block whitespace-pre-wrap break-words">
+                        {a.failureReason}
+                      </span>
+                    ) : null}
+                  </span>
                 </li>
               ) : null,
             )}

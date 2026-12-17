@@ -517,6 +517,29 @@ it("uses the current Home-written failure summary with the retry card", async ()
   }
 });
 
+it("shows a launch failure's next step in the Home conversation", async () => {
+  const { AldoConversation } = await import("./AldoAssistant");
+  const { actionFor } = await import("./assistant.logic");
+  const { useAldoAssistant } = await import("./assistantSession");
+  const { entries, historyLoaded } = useAldoAssistant.getState();
+  const reason = "“neon” matches more than one model. Reply with the full model name.";
+  const action = actionFor(
+    { callId: "start", name: "start_thread", arguments: { title: "Review the brand book" } },
+    { error: "Internal diagnostic", failureReason: reason },
+  )!;
+  try {
+    await act(async () => {
+      useAldoAssistant.setState({ entries: [{ kind: "action", ...action }], historyLoaded: true });
+      root.render(<AldoConversation feed={[]} />);
+    });
+    expect(el.textContent).toContain("Couldn't start a thread");
+    expect(el.textContent).toContain(reason);
+    expect(el.textContent).not.toContain("Internal diagnostic");
+  } finally {
+    await act(async () => useAldoAssistant.setState({ entries, historyLoaded }));
+  }
+});
+
 it.each(["272 deterministic reliability checks passed.", "I’ve prepared the draft."])(
   "keeps supplementary notes off the question card so only the question and choices show: %s",
   async (note) => {
