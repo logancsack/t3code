@@ -34,7 +34,7 @@ vi.mock("./firstView", () => ({ useAldoFirstViewHold: vi.fn() }));
 vi.mock("./arrive", () => ({ useAldoArrive: () => ({}), useAldoArrived: () => true }));
 
 import { AldoComposer, AldoConversation } from "./AldoAssistant";
-import { useAldoAssistant } from "./assistantSession";
+import { seedAldoComposer, useAldoAssistant } from "./assistantSession";
 import { useAldoHomeDraft } from "./homeDraft";
 
 let root: Root;
@@ -43,6 +43,7 @@ let touch = false;
 let account = 0;
 beforeEach(() => {
   touch = false;
+  sessionStorage.clear();
   backend.profile.mockReset().mockResolvedValue({ id: "u1" });
   document.cookie = `aldo-who=${(++account).toString(16).padStart(32, "0")}; Path=/`;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -225,6 +226,7 @@ it("keeps explicit erasing and sending cleared after remount", async () => {
   await remount();
   expect(container.querySelector("textarea")!.value).toBe("");
   await send("Send me");
+  expect(sessionStorage.getItem("aldo:home:draft")).toBeNull();
   await remount();
   expect(container.querySelector("textarea")!.value).toBe("");
 });
@@ -314,4 +316,59 @@ it("restores a draft and consumes a seed once through StrictMode replay", async 
     ),
   );
   expect(container.querySelector("textarea")!.value).toBe("About this: My draft");
+});
+
+it("restores only an unexpired draft belonging to this account", async () => {
+  using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+  const who = (++account).toString(16).padStart(32, "0");
+  document.cookie = `aldo-who=${who}; Path=/`;
+  sessionStorage.setItem(
+    "aldo:home:draft",
+    JSON.stringify({ who, text: "My saved request", until: 2000 }),
+  );
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  expect(container.querySelector("textarea")!.value).toBe("My saved request");
+  await act(async () => root.render(null));
+  sessionStorage.setItem(
+    "aldo:home:draft",
+    JSON.stringify({ who, text: "Expired request", until: 999 }),
+  );
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  expect(container.querySelector("textarea")!.value).toBe("");
+  expect(sessionStorage.getItem("aldo:home:draft")).toBeNull();
+});
+
+it("keeps obvious credentials out of persisted text and clears draft storage on sign-out", async () => {
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  await type("Compare these quotes");
+  expect(sessionStorage.getItem("aldo:home:draft")).not.toBeNull();
+  await type("api_key=sk-abcdefghijklmnopqrstuvwxyz");
+  expect(sessionStorage.getItem("aldo:home:draft")).toBeNull();
+  await type("Compare these quotes");
+  const { clearAldoHomeDraft } = await import("./homeDraft");
+  clearAldoHomeDraft();
+  expect(sessionStorage.getItem("aldo:home:draft")).toBeNull();
+});
+
+it("replaces composer text only when editing explicitly requests replacement", async () => {
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  await type("A different request");
+  await act(async () =>
+    useAldoAssistant.setState({ unsent: "Original saved request", unsentMode: "replace" }),
+  );
+  expect(container.querySelector("textarea")!.value).toBe("Original saved request");
+  expect(useAldoAssistant.getState().unsentMode).toBeNull();
+});
+
+it("appends a confirmed idea even when the first idea is still untouched", async () => {
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  await act(async () => seedAldoComposer("First idea"));
+  await act(async () => seedAldoComposer("Second idea", "append"));
+  const field = container.querySelector("textarea")!;
+  expect(field.value).toBe("First idea\n\nSecond idea");
+  await type("My edited draft");
+  await act(async () => seedAldoComposer("Third idea", "append"));
+  expect(field.value).toBe("My edited draft\n\nThird idea");
+  await remount();
+  expect(container.querySelector("textarea")!.value).toBe("My edited draft\n\nThird idea");
 });

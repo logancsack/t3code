@@ -172,7 +172,7 @@ export interface AldoPlanPick {
    * waiting: it's still kept (Stripe hasn't confirmed the plan, or Aldo
    * couldn't be reached), and `note` says why.
    */
-  readonly stage: "choose" | "confirming" | "on" | "waiting";
+  readonly stage: "choose" | "confirming" | "on" | "waiting" | "review";
   readonly plan: string | null;
   readonly note: string | null;
   /** Checkout's session, back from it: Aldo confirms the plan by it. */
@@ -194,6 +194,7 @@ interface AldoAssistantState {
   readonly levels: { readonly mic: number; readonly aldo: number };
   /** What the user typed that couldn't be sent (the conversation didn't start), for the composer to give back. */
   readonly unsent: string | null;
+  readonly unsentMode?: "replace" | "append" | null;
   /** Images that couldn't be sent with it, given back the same way. */
   readonly unsentImages: ReadonlyArray<AldoImageUpload> | null;
   /** And files (uploaded already, so named only). */
@@ -486,6 +487,19 @@ async function settleKept(): Promise<void> {
   }
   const entry = step.request ? keptEntry(step.request) : null;
   if (entry) addEntry(entry);
+  if (step.requestId.startsWith("pr_review")) {
+    if (!entry) {
+      set({ error: "I couldn’t load your saved request. Reload to review it before starting." });
+      return;
+    }
+    set({
+      planPick: pick(step.requestId, entry, step.needs, "review", {
+        checkoutSession: step.checkoutSession,
+        note: "Your request is saved. Review it before starting.",
+      }),
+    });
+    return;
+  }
   await sendKept(step.requestId, entry, step.needs, step.checkoutSession, step.returning);
 }
 
@@ -530,6 +544,39 @@ export async function resumeAldoKept(): Promise<void> {
   await sendKept(current.requestId, current.entry, current.needs, current.checkoutSession, true);
 }
 
+export function reviewAldoKept(): void {
+  const current = get().planPick;
+  if (current)
+    set({
+      planPick: {
+        ...current,
+        stage: "review",
+        note: "Your request is saved. Review it before starting.",
+      },
+    });
+}
+
+export async function discardAldoKept(edit = false): Promise<void> {
+  const current = get().planPick;
+  if (!current || get().replying) return;
+  try {
+    if (!(await aldoAssistant.discard(current.requestId))) {
+      set({ error: "This request changed in another tab. Reload before editing it." });
+      return;
+    }
+    dropShown(current.entry);
+    set({
+      planPick: null,
+      ...(edit && current.entry.kind === "message"
+        ? { unsent: current.entry.text, unsentMode: "replace" }
+        : {}),
+      error: null,
+    });
+  } catch {
+    set({ error: "I couldn’t discard the saved request. It’s still here. Try again." });
+  }
+}
+
 /**
  * After a turn that went ("What can you do?" goes without a plan): once a plan
  * is on (chosen elsewhere), the request still kept goes too, as the picker
@@ -537,6 +584,7 @@ export async function resumeAldoKept(): Promise<void> {
  */
 async function sendKeptOnceFree(): Promise<void> {
   const current = get().planPick;
+  if (current?.requestId.startsWith("pr_review")) return;
   if (!current || (current.stage !== "choose" && current.stage !== "waiting")) return;
   const kept = await aldoAssistant.kept().catch(() => null);
   if (!kept || get().planPick !== current) return;
@@ -585,7 +633,12 @@ async function sendKept(
   syncReplying();
   try {
     for (let attempt = 0; ; attempt++) {
-      const outcome = await aldoAssistant.resume(requestId, chatSessionId, checkoutSession);
+      const outcome = await aldoAssistant.resume(
+        requestId,
+        chatSessionId,
+        checkoutSession,
+        ...(requestId.startsWith("pr_review") ? ([true] as const) : []),
+      );
       const wait = outcome.kind === "needsPlan" && returning ? confirmAgainIn(attempt) : null;
       if (wait === null) {
         await showResumed(outcome, requestId, entry, checkoutSession, returning);
@@ -642,7 +695,9 @@ async function showResumed(
           returning
             ? {
                 checkoutSession,
-                note: "Stripe hasn’t confirmed your plan yet. Your request is saved, and goes as soon as it does.",
+                note: requestId.startsWith("pr_review")
+                  ? "Your plan isn’t confirmed yet. Your request is saved. Check again when you’re ready to start."
+                  : "Stripe hasn’t confirmed your plan yet. Your request is saved, and goes as soon as it does.",
               }
             : {},
         ),
@@ -1877,8 +1932,8 @@ export function sendText(
 }
 
 /** Puts words in the composer for the user to finish ("About the checkout fix: "). */
-export function seedAldoComposer(text: string): void {
-  set({ unsent: text });
+export function seedAldoComposer(text: string, mode: "append" | null = null): void {
+  set({ unsent: text, unsentMode: mode });
 }
 
 // ---------------------------------------------------------------------------
@@ -1970,6 +2025,15 @@ function chatText(
   images: ReadonlyArray<AldoImageUpload> = [],
   files: ReadonlyArray<AldoFileUpload> = [],
 ): void {
+  if (get().planPick?.requestId.startsWith("pr_review") && get().planPick?.stage !== "on") {
+    set({
+      error: "You have a saved request. Edit or discard it before sending another.",
+      unsent: words,
+      unsentImages: images,
+      unsentFiles: files,
+    });
+    return;
+  }
   heard = rememberHeard(heard, words);
   const onScreen = aldoOnScreen();
   chatSessionId ??= `as_${randomId(12)}`;
@@ -2190,6 +2254,19 @@ function showAnswer(message: Written, turn: AldoChatTurn): void {
 /** Aldo answered the message with a refusal, or couldn't answer it: the end of trying. */
 function refused(message: Written, error: AldoApiError, taken: boolean): void {
   forget(message);
+  if (!taken && error.status === 409 && /saved request/i.test(messageOf(error))) {
+    trouble(message, undefined);
+    written.delete(message.entry);
+    set({
+      entries: get().entries.filter((e) => e !== message.entry),
+      unsent: message.words,
+      unsentImages: message.images,
+      unsentFiles: message.files,
+      error: messageOf(error),
+    });
+    void settleKept().catch(() => {});
+    return;
+  }
   const needs = !taken && error.status === 402 ? needsPlanOf(error.body) : null;
   if (!needs) {
     // Aldo has taken in a message it couldn't answer: trying again is a new message to it.

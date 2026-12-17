@@ -1,3 +1,4 @@
+import { clearAldoHomeDraft } from "./homeDraft";
 // The account menu, from who's signed in at the foot of the sidebar
 // (AppSidebarLayout.tsx), simple mode's rail, and Phone Home's top-right
 // avatar button: their name and picture, their plan and credits (opening
@@ -242,7 +243,10 @@ function AccountMenu(props: {
           <MenuItem
             icon={LogOutIcon}
             label="Sign out"
-            onClick={() => window.location.assign(profile.signOutUrl)}
+            onClick={() => {
+              clearAldoHomeDraft();
+              window.location.assign(profile.signOutUrl);
+            }}
           />
         </MenuGroup>
       ) : null}

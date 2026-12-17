@@ -265,7 +265,7 @@ it("still opens an empty conversation at the welcome", async () => {
   useAldoAssistant.setState({ historyLoaded: true });
   await act(async () => root.render(<Page />));
   expect(beforePaint).toEqual([0]);
-  expect(container.textContent).toContain("What should we get done?");
+  expect(container.textContent).toContain("Ready when you are");
 });
 
 it("keeps scheduled work visible when the conversation is empty", async () => {
@@ -278,7 +278,7 @@ it("keeps scheduled work visible when the conversation is empty", async () => {
   } as unknown as AldoHome;
   await act(async () => root.render(<Page home={home} />));
   expect(container.textContent).toContain("Work status");
-  expect(container.textContent).not.toContain("What should we get done?");
+  expect(container.textContent).not.toContain("Ready when you are");
 });
 
 it("keeps what finished and hasn't landed in view after its lines have left the feed", async () => {
