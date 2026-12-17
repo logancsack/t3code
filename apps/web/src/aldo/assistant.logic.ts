@@ -44,8 +44,10 @@ export interface AldoAssistantAction {
   readonly tool: string;
   readonly label: string;
   readonly failed: boolean;
-  /** Why it failed, as Aldo's backend said: for the console, not the conversation (Aldo says why in words). */
+  /** Internal tool error retained for diagnostics. */
   readonly detail?: string;
+  /** A launch failure the backend has made safe and actionable for the user. */
+  readonly failureReason?: string;
   /** Which request a failed call was, so a later try of it replaces this line (`requestOf`). */
   readonly request?: string;
   readonly open?: AldoOpenTarget;
@@ -468,9 +470,8 @@ function failedLabelFor(call: AldoFunctionCall): string {
 /**
  * The action a tool call makes, for the conversation to show: one per call
  * that changed something (reads and show_thread aren't shown). One that
- * failed says what couldn't be done in a few words, with Aldo's own words of
- * why as its `detail` (Aldo tells the user why itself). One Aldo didn't run
- * for want of the user's words (`unasked`) isn't shown: Aldo asks them.
+ * failed keeps its diagnostic `detail` and any safe launch `failureReason`.
+ * A call without a user request (`unasked`) has no action to show.
  */
 export function actionFor(call: AldoFunctionCall, outcome: unknown): AldoAssistantAction | null {
   const label = labelFor(call);
@@ -489,6 +490,11 @@ export function actionFor(call: AldoFunctionCall, outcome: unknown): AldoAssista
         : "Failed"
     : undefined;
   const error = typeof topError === "string" ? topError : resultError;
+  const givenReason = (outcome as { failureReason?: unknown } | null)?.failureReason;
+  const failureReason =
+    typeof error === "string" && RETRIED.has(call.name) && typeof givenReason === "string"
+      ? givenReason.trim()
+      : null;
   const queued =
     !error &&
     res?.delivered === false &&
@@ -516,6 +522,7 @@ export function actionFor(call: AldoFunctionCall, outcome: unknown): AldoAssista
           : baseLabel,
     failed: typeof error === "string",
     ...(typeof error === "string" ? { detail: error } : {}),
+    ...(failureReason ? { failureReason } : {}),
     ...(typeof error === "string" && request ? { request } : {}),
     ...(open ? { open } : {}),
     ...(href ? { href } : {}),

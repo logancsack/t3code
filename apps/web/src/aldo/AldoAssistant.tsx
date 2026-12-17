@@ -850,22 +850,34 @@ const ConversationEntry = memo(
         </span>
       );
       const line = (
-        <div className="flex items-center gap-2.5 self-start text-[14px] text-muted-foreground leading-5">
+        <div className="flex items-start gap-2.5 self-start text-[14px] text-muted-foreground leading-5">
           <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
             <AldoFrame size={14} />
           </span>
-          {entry.href ? (
-            <a href={entry.href} target="_blank" rel="noreferrer" className="hover:text-foreground">
-              <span className="inline-flex items-center gap-1">
-                {entry.label}
-                <ArrowUpRightIcon className="size-3.5" strokeWidth={1.75} />
-              </span>
-            </a>
-          ) : entry.open && entry.open.threadId ? (
-            threadLink(entry.open, label, "hover:text-foreground")
-          ) : (
-            label
-          )}
+          <div className="min-w-0">
+            {entry.href ? (
+              <a
+                href={entry.href}
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-foreground"
+              >
+                <span className="inline-flex items-center gap-1">
+                  {entry.label}
+                  <ArrowUpRightIcon className="size-3.5" strokeWidth={1.75} />
+                </span>
+              </a>
+            ) : entry.open && entry.open.threadId ? (
+              threadLink(entry.open, label, "hover:text-foreground")
+            ) : (
+              label
+            )}
+            {entry.failed && entry.failureReason ? (
+              <p className="mt-1 whitespace-pre-wrap break-words text-foreground">
+                {entry.failureReason}
+              </p>
+            ) : null}
+          </div>
         </div>
       );
       return live && entry.open ? (

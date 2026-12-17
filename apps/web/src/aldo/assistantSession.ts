@@ -941,7 +941,6 @@ function showCall(call: AldoFunctionCall, outcome: unknown): void {
   } else if (open && !aldoAssistantLive()) openThread?.(open);
   openPreview(outcome);
   const action = actionFor(call, outcome);
-  // Why it failed stays out of the conversation (Aldo says it), but not out of sight.
   if (action?.detail) console.warn(`Aldo: ${action.label}:`, action.detail);
   // A call is shown as it comes: a request tried again replaces its failed try, even when the try has nothing to show.
   const { entries, callFrom } = get();

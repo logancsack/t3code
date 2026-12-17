@@ -115,6 +115,29 @@ describe("actionFor", () => {
     });
   });
 
+  it("shows a safe launch failure reason while keeping legacy tool errors out of the conversation", () => {
+    const failureReason = "Choose a model in Settings → Agents, then retry your saved request.";
+    for (const name of ["start_thread", "start_plan"]) {
+      const call = { callId: "launch", name, arguments: { asked: "go ahead" } };
+      expect(actionFor(call, { error: "route unavailable", failureReason })).toMatchObject({
+        failed: true,
+        detail: "route unavailable",
+        failureReason,
+      });
+      expect(actionFor(call, { error: "legacy internal error" })?.failureReason).toBeUndefined();
+      expect(actionFor(call, { result: {}, failureReason })?.failureReason).toBeUndefined();
+      expect(
+        actionFor(call, { error: "route unavailable", failureReason: 42 })?.failureReason,
+      ).toBeUndefined();
+    }
+    expect(
+      actionFor(
+        { callId: "archive", name: "archive_thread", arguments: {} },
+        { error: "internal error", failureReason },
+      )?.failureReason,
+    ).toBeUndefined();
+  });
+
   it("shows nothing for an action not run for want of the user's words: Aldo asks them", () => {
     const call = { callId: "c7", name: "start_thread", arguments: { brief: "Audit the code" } };
     expect(actionFor(call, { error: "Not done yet: asked has to be…", unasked: true })).toBeNull();
@@ -671,7 +694,10 @@ describe("withoutRetriedFailures", () => {
     name: "start_thread",
     arguments: { asked: "set up a domain", title: "Resend domain", in: "no_repository", ...extra },
   });
-  const refused = { error: "Not started: It looks like aldo's…" };
+  const refused = {
+    error: "Not started: It looks like aldo's…",
+    failureReason: "Choose the project, then retry your saved request.",
+  };
   const started = { result: { ref: "k3j9x0a1b2", thread } };
   type Shown = { kind: string; role?: string; failed?: boolean; request?: string; id?: string };
   const said: Shown = { kind: "message", role: "user" };
