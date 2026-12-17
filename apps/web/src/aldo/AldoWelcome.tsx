@@ -8,7 +8,7 @@ import { FOCUS, SURFACE } from "./surface";
 export function AldoWelcome(props: { readonly sourceReady: boolean }) {
   const { state, refresh } = useAldoWorkspaceUsage();
   const usage = "usage" in state ? state.usage : null;
-  const link = `rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline ${FOCUS}`;
+  const link = `rounded-sm text-sm font-medium text-primary underline-offset-4 dark:text-blue-300 hover:underline ${FOCUS}`;
   const cheapest = usage?.billing?.plans.reduce<number | null>(
     (price, plan) => (price === null || plan.priceCents < price ? plan.priceCents : price),
     null,

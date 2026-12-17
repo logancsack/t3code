@@ -45,7 +45,7 @@ export function AldoStarters(props: { readonly sourceReady: boolean }) {
     else seedAldoComposer(words);
   };
   const action = cn(
-    "rounded-sm text-left text-sm font-medium text-primary underline-offset-4 hover:underline",
+    "rounded-sm text-left text-sm font-medium text-primary underline-offset-4 dark:text-blue-300 hover:underline",
     FOCUS,
   );
   return (
