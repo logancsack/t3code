@@ -215,11 +215,11 @@ function ProviderLimitsCard({
               {limitResetCopy(limits.includedModelAllowance.resetAt, now)}
             </span>
           </>
-        ) : (
+        ) : limits.windows.some((window) => window.id === "models") ? (
           <p className="text-xs text-muted-foreground">
             Model credit balances are not available yet.
           </p>
-        )
+        ) : null
       ) : (
         limits.windows.map((window) => <LimitMeter key={window.id} window={window} now={now} />)
       )}

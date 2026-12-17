@@ -370,10 +370,7 @@ export function aldoUsageSentence(usage: AldoWorkspaceUsage): string | null {
   if (!credits) return null;
   // An ended plan has no pace to project: its card and the plans below say it ended.
   if (aldoPlanEnded(usage)) return null;
-  if (usage.sharedAllowance) {
-    return `Shared service allowance: ${creditAllowanceCopy(usage.sharedAllowance)}. Models and computers draw from it alongside your other credit limits.`;
-  }
-  if (usage.planAllowance) return `Plan credits: ${creditAllowanceCopy(usage.planAllowance)}.`;
+  if (usage.sharedAllowance || usage.planAllowance) return null;
   const used = `You've used ${formatCredits(credits.used)} of ${formatCredits(credits.included)} credits this month`;
   if (credits.projected === null) return `${used}.`;
   if (credits.projected <= credits.included)

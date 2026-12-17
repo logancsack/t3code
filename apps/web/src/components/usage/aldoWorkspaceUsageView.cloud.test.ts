@@ -51,8 +51,7 @@ describe("aldoUsageAlertCopy on Aldo cloud", () => {
       },
     };
     expect(aldoUsageAlertCopy("none", capped)).toContain("shared service allowance is running low");
-    expect(aldoUsageSentence(capped)).toContain("55 used · 10 held · 6.9 remaining of 72 credits");
-    expect(aldoUsageSentence(capped)).not.toMatch(/\$|USD|cost/);
+    expect(aldoUsageSentence(capped)).toBeNull();
     expect(aldoUsageAlertCopy("spend_reached", capped)).toContain(
       "extra usage limit has been reached",
     );
