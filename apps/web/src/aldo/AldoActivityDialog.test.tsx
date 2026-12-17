@@ -23,7 +23,7 @@ const example = (): AldoActivity => ({
   stream: null,
   cost: {
     chargedCredits: { machineCredits: 30, modelCredits: 5 },
-    modelApiCost: { providerUsd: null, pending: 1, unpriced: 0 },
+    modelApiCost: { credits: null, pending: 1, unpriced: 0 },
     subscriptionReference: null,
     conversationReference: null,
     externalPurchases: { usd: 0, count: 0 },
@@ -72,6 +72,28 @@ it("an older server stays usable and retry can load saved activity", async () =>
   const retry = [...document.querySelectorAll("button")].find((b) => b.textContent === "Retry")!;
   await act(() => retry.click());
   expect(document.body.textContent).toContain("No result or platform receipt");
+});
+
+it("shows model reference credits, preserves real purchases and never renders old provider dollars", async () => {
+  const data = example();
+  data.cost.subscriptionReference = {
+    referenceCredits: 12.5,
+    unpricedRecords: 0,
+    sinceDay: "2026-12-01",
+    untilDay: "2026-12-17",
+  };
+  data.cost.conversationReference = { credits: 3.5, estimated: true };
+  data.cost.externalPurchases = { usd: 2.99, count: 1 };
+  Object.assign(data.cost.modelApiCost, { providerUsd: 99.99 });
+  Object.assign(data.cost.subscriptionReference, { referenceUsd: 77.77 });
+  Object.assign(data.cost.conversationReference, { usd: 66.66 });
+  data.cost.note = "Old raw allowance $88.88";
+  fetchActivity.mockResolvedValue(data);
+  await render();
+  expect(document.body.textContent).toContain("12.5 credits");
+  expect(document.body.textContent).toContain("3.5 credits");
+  expect(document.body.textContent).toContain("$2.99");
+  expect(document.body.textContent).not.toMatch(/99\.99|77\.77|66\.66|88\.88|Provider API cost/);
 });
 it("a response from a departed thread never fills the next thread", async () => {
   let finish!: (data: AldoActivity) => void;

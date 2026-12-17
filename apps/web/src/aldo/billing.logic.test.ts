@@ -252,14 +252,14 @@ describe("plan copy", () => {
       "6 agents at once",
     ]);
     expect(aldoPlanTerms({ ...plus, concurrent: 1 })[2]).toBe("1 agent at once");
-    expect(aldoPlanTerms({ ...plus, includedCostCents: 2100 })).toContain(
-      "$21 shared service-cost allowance",
+    expect(aldoPlanTerms({ ...plus, sharedAllowanceCredits: 2100 })).toContain(
+      "2,100 shared service allowance credits",
     );
     expect(aldoPlanTerms({ ...pro, aiCredits: 1_500 })).toEqual([
       "$60 a month",
       "10,000 credits a month",
       "6 agents at once",
-      "Up to $15 of them on Aldo's models",
+      "Up to 1,500 credits on Aldo's models",
     ]);
   });
 

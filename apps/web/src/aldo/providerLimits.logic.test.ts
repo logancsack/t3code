@@ -54,6 +54,29 @@ describe("aldoProviderLimitsOf", () => {
     expect(aldoProviderLimitsOf({})).toBeNull();
     expect(aldoProviderLimitsOf(null)).toBeNull();
   });
+
+  it("accepts the optional complete model credit balance and rejects invalid amounts", () => {
+    const allowance = {
+      totalCredits: 100,
+      usedCredits: 20,
+      heldCredits: 5,
+      remainingCredits: 75,
+      resetAt: ahead(60),
+    };
+    const aldo = { ...claude, id: "aldo", includedModelAllowance: allowance };
+    expect(aldoProviderLimitsOf({ providers: [aldo] })).toEqual([aldo]);
+    for (const invalid of [
+      { ...allowance, remainingCredits: -1 },
+      { ...allowance, heldCredits: undefined },
+      { ...allowance, totalCredits: Number.NaN },
+      { ...allowance, resetAt: "tomorrow" },
+    ]) {
+      expect(
+        aldoProviderLimitsOf({ providers: [{ ...aldo, includedModelAllowance: invalid }] }),
+      ).toEqual([]);
+    }
+    expect(nextLimitReset([{ ...aldo, windows: [] }], NOW)).toBe(60 * 60_000);
+  });
 });
 
 describe("limitResetCopy", () => {

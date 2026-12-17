@@ -1,5 +1,6 @@
 import { isAldoCloud } from "../../aldo/api";
 import { aldoSeatAsk } from "../../aldo/billing.logic";
+import { creditAllowanceCopy } from "../../aldo/creditAllowance";
 import type { AldoUsageAlertLevel, AldoWorkspaceUsage } from "../../state/aldoWorkspaceUsage";
 
 const CREDITS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
@@ -43,10 +44,10 @@ export function aldoUsageAlertCopy(
   level: AldoUsageAlertLevel,
   usage?: AldoWorkspaceUsage,
 ): string | null {
-  if (usage?.includedCost) {
-    const cost = usage.includedCost;
-    const renewal = `Resets ${formatDay(cost.resetAt)}.`;
-    if (cost.status === "exhausted") {
+  if (usage?.sharedAllowance) {
+    const allowance = usage.sharedAllowance;
+    const renewal = `Resets ${formatDay(allowance.resetAt)}.`;
+    if (allowance.status === "exhausted") {
       return `This month's shared service allowance is used or reserved for work already in progress. Costly work pauses until allowance is available. ${renewal}`;
     }
     if (level === "included_exhausted") {
@@ -55,7 +56,7 @@ export function aldoUsageAlertCopy(
     if (level === "spend_reached") {
       return `Your extra usage limit has been reached. Work that needs extra usage is paused. ${renewal}`;
     }
-    if (cost.status === "warning") {
+    if (allowance.status === "warning") {
       return `This month's shared service allowance is running low. Costly work pauses when the remaining allowance cannot cover its next step. ${renewal}`;
     }
     if (level === "included_warning")
@@ -155,8 +156,10 @@ export function aldoUsageFacts(usage: AldoWorkspaceUsage): readonly AldoUsageFac
         label: "Plan",
         value: `${usage.plan.name} · ${formatCredits(usage.plan.includedCredits)} included`,
       },
-      { label: "Included left", value: formatCredits(usage.credits.includedRemaining) },
-      ...(usage.includedCost
+      ...(usage.planAllowance
+        ? []
+        : [{ label: "Included left", value: formatCredits(usage.credits.includedRemaining) }]),
+      ...(usage.sharedAllowance
         ? []
         : [
             {
@@ -164,7 +167,7 @@ export function aldoUsageFacts(usage: AldoWorkspaceUsage): readonly AldoUsageFac
               value: formatCredits(usage.credits.overageRemaining),
             },
           ]),
-      ...(!usage.includedCost &&
+      ...(!usage.sharedAllowance &&
       usage.credits.economyRemaining !== undefined &&
       usage.credits.used >= usage.credits.authorized
         ? [{ label: "Economy lane left", value: formatCredits(usage.credits.economyRemaining) }]
@@ -182,7 +185,13 @@ export function aldoUsageFacts(usage: AldoWorkspaceUsage): readonly AldoUsageFac
         : [{ label: "Estimated total", value: formatCents(usage.bill.estimatedCents) }]),
     );
   }
-  const prime = usage.prime;
+  const prime = usage.assistantAllowances ?? usage.prime;
+  if (usage.includedModelAllowance) {
+    facts.push({
+      label: "Aldo's models",
+      value: creditAllowanceCopy(usage.includedModelAllowance),
+    });
+  }
   if (prime) {
     const of = (use: { readonly used: number; readonly included: number }) =>
       `${formatCredits(use.used)} of ${formatCredits(use.included)}`;
@@ -190,7 +199,9 @@ export function aldoUsageFacts(usage: AldoWorkspaceUsage): readonly AldoUsageFac
       { label: "Aldo's deep asks", value: of(prime.deepAsks) },
       { label: "Voice minutes", value: of(prime.voiceMinutes) },
       { label: "Texts with Aldo", value: of(prime.texts) },
-      { label: "Quick replies", value: `${prime.quickReplies.usedPercent}% of fair use` },
+      ...("totalCredits" in prime.quickReplies
+        ? [{ label: "Quick replies", value: creditAllowanceCopy(prime.quickReplies) }]
+        : []),
     );
   }
   if (usage.storage) {
@@ -359,11 +370,10 @@ export function aldoUsageSentence(usage: AldoWorkspaceUsage): string | null {
   if (!credits) return null;
   // An ended plan has no pace to project: its card and the plans below say it ended.
   if (aldoPlanEnded(usage)) return null;
-  if (usage.includedCost) {
-    const cost = usage.includedCost;
-    const left = Math.max(0, cost.limitUsd - cost.usedUsd - cost.reservedUsd);
-    return `${formatCents(left * 100)} of your shared service allowance is available. Models and computers draw from it alongside your credit limits.`;
+  if (usage.sharedAllowance) {
+    return `Shared service allowance: ${creditAllowanceCopy(usage.sharedAllowance)}. Models and computers draw from it alongside your other credit limits.`;
   }
+  if (usage.planAllowance) return `Plan credits: ${creditAllowanceCopy(usage.planAllowance)}.`;
   const used = `You've used ${formatCredits(credits.used)} of ${formatCredits(credits.included)} credits this month`;
   if (credits.projected === null) return `${used}.`;
   if (credits.projected <= credits.included)

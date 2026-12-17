@@ -293,14 +293,13 @@ export function AldoBillingSection(props: {
         : view.kind === "managed"
           ? view.options.map((option) => option.plan)
           : []
-      ).some((plan) => plan.includedCostCents !== undefined) ? (
+      ).some((plan) => plan.sharedAllowanceCredits !== undefined) ? (
         <p className="text-xs text-muted-foreground">
-          Models and computers share the service-cost allowance shown for each plan. It can run out
-          before all credits or individual allowances are used. Extra usage requires a separate
-          offer you explicitly accept.
+          Models and computers share the credit allowance shown for each plan. It can run out before
+          other credit limits. Extra usage requires a separate offer you explicitly accept.
         </p>
       ) : null}
-      {view.kind === "seat" && view.plan.id !== "complimentary" && !props.usage.includedCost ? (
+      {view.kind === "seat" && view.plan.id !== "complimentary" && !props.usage.sharedAllowance ? (
         <p className="text-xs text-muted-foreground">{aldoSeatLimitCopy(view.seat)}</p>
       ) : null}
 

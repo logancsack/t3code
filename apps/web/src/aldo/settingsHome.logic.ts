@@ -16,6 +16,7 @@ import type {
   AldoVaultItem,
 } from "./accountApi";
 import type { AldoHomeUsage, AldoPolicyView } from "./homeApi";
+import { creditAllowanceCopy } from "./creditAllowance";
 
 const SUBSCRIPTIONS: ReadonlyArray<readonly [AldoAccountKind | "antigravity", string]> = [
   ["claude", "Claude"],
@@ -208,6 +209,8 @@ export function aldoPlanLabel(usage: AldoHomeUsage | null | undefined): string |
 export function aldoAccountSummary(usage: AldoHomeUsage | null | undefined): string | null {
   const label = aldoPlanLabel(usage);
   if (!usage || label !== usage.plan?.name || !usage.metered || !usage.credits) return label;
+  if (usage.sharedAllowance)
+    return `${label}, shared allowance: ${creditAllowanceCopy(usage.sharedAllowance)}`;
   return `${label}, ${usage.credits.remaining.toLocaleString("en-US")} credits left`;
 }
 

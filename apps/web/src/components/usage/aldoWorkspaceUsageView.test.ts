@@ -54,7 +54,7 @@ describe("aldoUsageFacts", () => {
         deepAsks: { used: 12, included: 100 },
         voiceMinutes: { used: 3.5, included: 40 },
         texts: { used: 20, included: 100 },
-        quickReplies: { usedPercent: 4 },
+        quickReplies: { totalCredits: 100, usedCredits: 4, remainingCredits: 96 },
       },
       storage: { usedBytes: 1.2 * 1024 ** 3, includedBytes: 10 * 1024 ** 3 },
     });
@@ -62,7 +62,7 @@ describe("aldoUsageFacts", () => {
       { label: "Aldo's deep asks", value: "12 of 100" },
       { label: "Voice minutes", value: "3.5 of 40" },
       { label: "Texts with Aldo", value: "20 of 100" },
-      { label: "Quick replies", value: "4% of fair use" },
+      { label: "Quick replies", value: "4 used · 96 remaining of 100 credits" },
       { label: "Storage", value: "1.2 GB of 10 GB" },
       { label: "Hardware", value: "Full Power · 2 credits/hour" },
     ]);
@@ -88,12 +88,34 @@ describe("aldoUsageFacts", () => {
     );
   });
 
-  it("leaves Aldo's models to the plan limits, as a share rather than an amount", () => {
+  it("shows model credits with held work and leaves out legacy percentage-only quick replies", () => {
     const facts = aldoUsageFacts({
       ...metered,
       credits: { ...metered.credits!, ai: 30, aiIncluded: 100, aiRemaining: 70 },
+      includedModelAllowance: {
+        totalCredits: 100,
+        usedCredits: 30,
+        heldCredits: 5,
+        remainingCredits: 65,
+        resetAt: metered.period!.end,
+      },
     });
-    expect(facts).toEqual(aldoUsageFacts(metered));
+    expect(facts).toContainEqual({
+      label: "Aldo's models",
+      value: "30 used · 5 held · 65 remaining of 100 credits",
+    });
+    expect(facts.find((fact) => fact.label === "Aldo's models")?.value).not.toMatch(/\$|%|USD/);
+    expect(
+      aldoUsageFacts({
+        ...metered,
+        prime: {
+          deepAsks: { used: 0, included: 100 },
+          voiceMinutes: { used: 0, included: 40 },
+          texts: { used: 0, included: 100 },
+          quickReplies: { usedPercent: 4 },
+        },
+      }),
+    ).not.toContainEqual(expect.objectContaining({ label: "Quick replies" }));
   });
 
   it("shows the economy lane once the authorized credits are used, when the gateway reports it", () => {

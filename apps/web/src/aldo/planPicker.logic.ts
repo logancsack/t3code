@@ -18,6 +18,7 @@ export interface AldoPickerPlan {
   readonly priceCents: number;
   readonly credits: number;
   readonly concurrent: number;
+  readonly sharedAllowanceCredits?: number;
   readonly lines: readonly string[];
 }
 
@@ -85,6 +86,9 @@ function pickerPlanOf(value: unknown): AldoPickerPlan | null {
     priceCents: value.priceCents,
     credits: value.credits,
     concurrent: value.concurrent,
+    ...(isCount(value.sharedAllowanceCredits)
+      ? { sharedAllowanceCredits: value.sharedAllowanceCredits }
+      : {}),
     lines: Array.isArray(value.lines)
       ? value.lines.filter((line): line is string => typeof line === "string" && line !== "")
       : [],
@@ -339,10 +343,24 @@ export function confirmAgainIn(attempt: number): number | null {
 
 /** What a plan includes, in Aldo's words, or (from an Aldo that didn't say) its credits and agents at once. */
 export function pickerLines(plan: AldoPickerPlan): readonly string[] {
-  if (plan.lines.length > 0) return plan.lines;
+  // Older gateways described included model/service allowances as dollar amounts.
+  // Prices have their own field; those allowance equivalents never belong in the picker.
+  const lines = plan.lines.filter(
+    (line) =>
+      !(
+        /\$\s*\d|USD/.test(line) &&
+        /shared service(?:-cost| cost)? allowance|Aldo.?s models/i.test(line)
+      ),
+  );
+  const allowance =
+    plan.sharedAllowanceCredits === undefined
+      ? []
+      : [`${plan.sharedAllowanceCredits.toLocaleString("en-US")} shared service allowance credits`];
+  if (lines.length > 0) return [...lines, ...allowance.filter((line) => !lines.includes(line))];
   return [
     `${Math.round(plan.credits).toLocaleString("en-US")} credits a month`,
     plan.concurrent === 1 ? "1 agent at once" : `${plan.concurrent} agents at once`,
+    ...allowance,
   ];
 }
 

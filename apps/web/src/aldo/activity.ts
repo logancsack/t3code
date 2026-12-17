@@ -25,6 +25,7 @@ export type AldoActivity = {
     provider: string | null;
     model: string | null;
     outcome: string;
+    meteredApi?: { credits?: number | string | null; pending: number; unpriced: number };
     taskResult?: {
       state: string;
       doneWhen: {
@@ -62,14 +63,14 @@ export type AldoActivity = {
   stream: { partial: boolean; reportedAt: string } | null;
   cost: {
     chargedCredits: { machineCredits: number | string; modelCredits: number | string };
-    modelApiCost: { providerUsd: number | string | null; pending: number; unpriced: number };
+    modelApiCost: { credits?: number | string | null; pending: number; unpriced: number };
     subscriptionReference: {
-      referenceUsd: number | string | null;
+      referenceCredits?: number | string | null;
       unpricedRecords: number | string | null;
       sinceDay: string;
       untilDay: string;
     } | null;
-    conversationReference: { usd: number; estimated: true } | null;
+    conversationReference: { credits?: number; estimated: true } | null;
     externalPurchases: { usd: number | string; count: number };
     note: string;
   };

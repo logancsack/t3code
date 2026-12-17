@@ -39,18 +39,20 @@ describe("aldoUsageAlertCopy on Aldo cloud", () => {
   it("warns and pauses against shared costs even while credits remain", () => {
     const capped: AldoWorkspaceUsage = {
       ...usage,
-      includedCost: {
-        limitUsd: 72,
-        usedUsd: 55,
-        reservedUsd: 10,
+      sharedAllowance: {
+        totalCredits: 72,
+        usedCredits: 55,
+        heldCredits: 10,
+        remainingCredits: 6.9,
         resetAt: "2026-09-15T12:00:00.000Z",
         status: "warning",
-        windowsUsd: 4,
-        gpuUsd: 8,
+        windowsCredits: 4,
+        gpuCredits: 8,
       },
     };
     expect(aldoUsageAlertCopy("none", capped)).toContain("shared service allowance is running low");
-    expect(aldoUsageSentence(capped)).toContain("$7.00");
+    expect(aldoUsageSentence(capped)).toContain("55 used · 10 held · 6.9 remaining of 72 credits");
+    expect(aldoUsageSentence(capped)).not.toMatch(/\$|USD|cost/);
     expect(aldoUsageAlertCopy("spend_reached", capped)).toContain(
       "extra usage limit has been reached",
     );
@@ -60,7 +62,7 @@ describe("aldoUsageAlertCopy on Aldo cloud", () => {
     expect(
       aldoUsageAlertCopy("none", {
         ...capped,
-        includedCost: { ...capped.includedCost!, status: "exhausted", reservedUsd: 17 },
+        sharedAllowance: { ...capped.sharedAllowance!, status: "exhausted", heldCredits: 17 },
       }),
     ).toContain("Costly work pauses");
   });

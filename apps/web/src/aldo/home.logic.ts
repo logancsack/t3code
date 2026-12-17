@@ -19,6 +19,7 @@ import {
   type AldoHomeUsage,
   type AldoPolicy,
 } from "./homeApi";
+import { creditAllowanceCopy } from "./creditAllowance";
 
 /** A turn that hasn't moved in this long is stuck (Aldo's sweep counts it as idle). */
 const STUCK_MS = 60 * 60 * 1000;
@@ -410,12 +411,16 @@ export function capacityLines(
         : `${agents.running} agent${agents.running === 1 ? "" : "s"} running`,
     tone: agents.limit !== null && agents.running >= agents.limit ? "warn" : "neutral",
   });
-  if (usage.metered && usage.includedCost) {
-    const cost = usage.includedCost;
-    const left = Math.max(0, cost.limitUsd - cost.usedUsd - cost.reservedUsd);
+  if (usage.metered && usage.sharedAllowance) {
+    const allowance = usage.sharedAllowance;
     lines.push({
-      text: `$${left.toFixed(2)} shared service allowance available`,
-      tone: cost.status === "exhausted" ? "bad" : cost.status === "warning" ? "warn" : "neutral",
+      text: `Shared service allowance: ${creditAllowanceCopy(allowance)}`,
+      tone:
+        allowance.status === "exhausted"
+          ? "bad"
+          : allowance.status === "warning"
+            ? "warn"
+            : "neutral",
     });
   } else if (usage.metered && usage.credits && usage.plan) {
     const used = Math.round(usage.credits.used);
@@ -515,7 +520,7 @@ export function healthIssues(home: Pick<AldoHome, "health" | "usage">): Readonly
       tone: "bad",
       href: "/settings/account",
     });
-  } else if (home.usage.includedCost?.status === "exhausted") {
+  } else if (home.usage.sharedAllowance?.status === "exhausted") {
     issues.push({
       id: "allowance",
       text: "Your shared service allowance is used or reserved. Costly work pauses until allowance is available.",
@@ -525,7 +530,7 @@ export function healthIssues(home: Pick<AldoHome, "health" | "usage">): Readonly
   } else if (home.usage.alert === "spend_reached" || home.usage.alert === "included_exhausted") {
     issues.push({
       id: "credits",
-      text: !home.usage.includedCost
+      text: !home.usage.sharedAllowance
         ? "This month's credits are used up. Raise the spending limit to keep going."
         : home.usage.alert === "spend_reached"
           ? "Your extra usage limit has been reached. Work that needs extra usage is paused."
@@ -533,7 +538,7 @@ export function healthIssues(home: Pick<AldoHome, "health" | "usage">): Readonly
       tone: "bad",
       href: "/settings/account",
     });
-  } else if (home.usage.includedCost?.status === "warning") {
+  } else if (home.usage.sharedAllowance?.status === "warning") {
     issues.push({
       id: "allowance",
       text: "Your shared service allowance is running low. Costly work pauses at the limit.",

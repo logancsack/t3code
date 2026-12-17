@@ -184,7 +184,14 @@ export function goalSpent(
   goal: Pick<AldoGoal, "spending">,
 ): ReadonlyArray<{ readonly label: string; readonly value: string }> {
   return [
-    { label: "Model use", value: usd(goal.spending.modelUsd) },
+    ...(typeof goal.spending.estimatedModelCredits === "number"
+      ? [
+          {
+            label: "Estimated model use",
+            value: `${goal.spending.estimatedModelCredits.toLocaleString(undefined, { maximumFractionDigits: 4 })} credits`,
+          },
+        ]
+      : []),
     { label: "Money spent", value: usd(goal.spending.moneyUsd) },
   ];
 }
@@ -194,7 +201,8 @@ export function goalLimits(limits: AldoGoalLimits | null): string | null {
   if (!limits) return null;
   const parts: string[] = [];
   if (typeof limits.credits === "number") parts.push(`${limits.credits.toLocaleString()} credits`);
-  if (typeof limits.modelUsd === "number") parts.push(`${usd(limits.modelUsd)} of model use`);
+  if (typeof limits.modelCredits === "number")
+    parts.push(`${limits.modelCredits.toLocaleString()} model credits`);
   if (typeof limits.moneyUsd === "number") parts.push(`${usd(limits.moneyUsd)} spent`);
   const week = parts.length ? `The plan allows ${parts.join(", ")} a week` : "";
   const threads =

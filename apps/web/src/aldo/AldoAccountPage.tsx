@@ -132,7 +132,8 @@ function ComputersSection(props: {
   readonly onChanged: () => void;
 }) {
   const { usage } = props;
-  const windows = usage.computers?.windows ?? usage.windows ?? null;
+  const legacyWindows = usage.computers?.windows ?? usage.windows ?? null;
+  const windows = usage.computers?.includedWindows ?? legacyWindows;
   const gpu = usage.computers?.gpu ?? null;
   const active = usage.computers?.active ?? [];
   const [stopping, setStopping] = useState<string | null>(null);
@@ -179,9 +180,9 @@ function ComputersSection(props: {
           title="Windows computers"
           description={
             usage.metered
-              ? usage.includedCost
-                ? `Windows costs draw from your shared service allowance and are metered separately. Up to ${windows.concurrentLimit} at once. Each task starts fresh and is deleted after use.`
-                : `${formatCredits(windows.creditsPerHour)} credits/hour while running (${formatCents(Math.round(windows.extraHourlyUsd * 100))}/hour within your extra usage cap). Up to ${windows.concurrentLimit} at once; each task starts fresh and is deleted after use.`
+              ? usage.sharedAllowance || !legacyWindows
+                ? `${formatCredits(windows.creditsPerHour)} plan credits/hour while running. Usage shows Windows’s draw on the shared allowance separately. Up to ${windows.concurrentLimit} at once. Each task starts fresh and is deleted after use.`
+                : `${formatCredits(windows.creditsPerHour)} credits/hour while running (${formatCents(Math.round(legacyWindows.extraHourlyUsd * 100))}/hour within your extra usage cap). Up to ${windows.concurrentLimit} at once. Each task starts fresh and is deleted after use.`
               : `Up to ${windows.concurrentLimit} at once. Your complimentary account isn’t billed.`
           }
           status={
@@ -203,7 +204,7 @@ function ComputersSection(props: {
           title="GPU computers"
           description={
             usage.metered
-              ? `${formatCredits(gpu.creditsPerHour)} credits/hour while running.${usage.includedCost ? " GPU costs also draw from your shared service allowance and are metered separately." : ""} Stops automatically after ${gpu.idleMinutes} minutes idle.`
+              ? `${formatCredits(gpu.creditsPerHour)} plan credits/hour while running.${usage.sharedAllowance ? " Usage shows GPU’s draw on the shared allowance separately." : ""} Stops automatically after ${gpu.idleMinutes} minutes idle.`
               : `Stops automatically after ${gpu.idleMinutes} minutes idle. Your complimentary account isn’t billed.`
           }
           status={

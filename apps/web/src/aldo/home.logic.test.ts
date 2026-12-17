@@ -118,7 +118,7 @@ describe("isStuck", () => {
 });
 
 describe("capacityLines", () => {
-  it("subtracts in-flight reservations and warns on the shared allowance before credits run out", () => {
+  it("shows server credit balances including holds and preserves exhausted-credit alerts", () => {
     const usage: AldoHomeUsage = {
       configured: true,
       metered: true,
@@ -128,18 +128,19 @@ describe("capacityLines", () => {
       bill: { estimatedCents: 3500, projectedCents: null, spendLimitCents: 2000 },
       alert: "none",
       agents: { running: 1, limit: 3 },
-      includedCost: {
-        limitUsd: 21,
-        usedUsd: 15,
-        reservedUsd: 3,
+      sharedAllowance: {
+        totalCredits: 21,
+        usedCredits: 15,
+        heldCredits: 3,
+        remainingCredits: 2.9,
         resetAt: ahead(60),
         status: "warning",
-        windowsUsd: 1,
-        gpuUsd: 2,
+        windowsCredits: 1,
+        gpuCredits: 2,
       },
     };
     expect(capacityLines(usage, { once: 0, monthly: 0, recent: [] })[1]).toEqual({
-      text: "$3.00 shared service allowance available",
+      text: "Shared service allowance: 15 used · 3 held · 2.9 remaining of 21 credits",
       tone: "warn",
     });
     const health = { providers: [], connected: [], environments: [] };
@@ -156,7 +157,7 @@ describe("capacityLines", () => {
     }
     const paused = {
       ...usage,
-      includedCost: { ...usage.includedCost!, status: "exhausted" as const, reservedUsd: 6 },
+      sharedAllowance: { ...usage.sharedAllowance!, status: "exhausted" as const, heldCredits: 6 },
     };
     expect(healthIssues({ usage: paused, health })[0]?.text).toContain("Costly work pauses");
     expect(healthIssues({ usage: paused, health })[0]?.text).not.toContain("Raise");

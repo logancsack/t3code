@@ -4,6 +4,7 @@ import { createSettingsResource, useSettingsResource } from "../aldo/settingsRes
 import { isAldoBilling, type AldoBilling } from "../aldo/billing.logic";
 import { isAldoCloud } from "../aldo/api";
 import { isLandingDemo } from "../landingDemo/mode";
+import { isAldoCreditAllowance, type AldoCreditAllowance } from "../aldo/creditAllowance";
 
 /**
  * Aldo compute usage for the signed-in workspace, as the gateway summarizes it.
@@ -59,11 +60,14 @@ export interface AldoWorkspaceUsage {
   } | null;
   readonly alert: AldoUsageAlertLevel;
   readonly updatedAt: string | null;
-  readonly includedCost?: AldoIncludedCost | null;
+  readonly sharedAllowance?: AldoSharedAllowance | null;
+  readonly includedModelAllowance?: AldoIncludedModelAllowance | null;
+  readonly planAllowance?: AldoIncludedModelAllowance | null;
   /** Aldo cloud: the plans and what the user can do about theirs (newer Aldo only). */
   readonly billing?: AldoBilling;
   /** Aldo cloud: what the user's assistant used of this period's allowances; null without a plan (newer Aldo only). */
   readonly prime?: AldoPrimeUsage | null;
+  readonly assistantAllowances?: AldoPrimeUsage | null;
   /** Aldo cloud: what the user keeps (projects, shared files, recordings), of what the plan keeps (newer Aldo only). */
   readonly storage?: { readonly usedBytes: number; readonly includedBytes: number };
   /** Aldo cloud: a stopped Windows computer's disk, kept for next time; null without one (newer Aldo only). */
@@ -80,14 +84,15 @@ export interface AldoWorkspaceUsage {
   readonly seat?: AldoSeat;
 }
 
-export interface AldoIncludedCost {
-  readonly limitUsd: number;
-  readonly usedUsd: number;
-  readonly reservedUsd: number;
+export interface AldoSharedAllowance extends AldoCreditAllowance {
   readonly resetAt: string;
   readonly status: "available" | "warning" | "exhausted";
-  readonly windowsUsd: number;
-  readonly gpuUsd: number;
+  readonly windowsCredits: number;
+  readonly gpuCredits: number;
+}
+
+export interface AldoIncludedModelAllowance extends AldoCreditAllowance {
+  readonly resetAt: string;
 }
 
 export interface AldoActiveComputer {
@@ -104,6 +109,11 @@ export interface AldoComputersSummary {
     readonly extraHourlyUsd: number;
     readonly concurrentLimit: number;
   } | null;
+  readonly includedWindows?: {
+    readonly disposable: true;
+    readonly creditsPerHour: number;
+    readonly concurrentLimit: number;
+  };
   readonly gpu: {
     readonly configured: boolean;
     readonly creditsPerHour: number;
@@ -127,8 +137,10 @@ export interface AldoPrimeUsage {
   readonly deepAsks: AldoAllowanceUse;
   readonly voiceMinutes: AldoAllowanceUse;
   readonly texts: AldoAllowanceUse;
-  /** Quick replies have a fair-use amount: what they cost, as a share of it. */
-  readonly quickReplies: { readonly usedPercent: number };
+  readonly quickReplies:
+    | Omit<AldoCreditAllowance, "heldCredits">
+    /** Older gateways' fair-use reading is accepted, but never shown as a percentage-only model allowance. */
+    | { readonly usedPercent: number };
 }
 
 export interface AldoWindowsDisk {
@@ -177,10 +189,10 @@ function isAllowanceUse(value: unknown): value is AldoAllowanceUse {
   return isRecord(value) && isFiniteNumber(value.used) && isFiniteNumber(value.included);
 }
 
-function isIncludedCost(value: unknown): value is AldoIncludedCost {
-  if (!isRecord(value)) return false;
+function isSharedAllowance(value: unknown): value is AldoSharedAllowance {
+  if (!isRecord(value) || !isAldoCreditAllowance(value)) return false;
   return (
-    [value.limitUsd, value.usedUsd, value.reservedUsd, value.windowsUsd, value.gpuUsd].every(
+    [value.windowsCredits, value.gpuCredits].every(
       (amount) => isFiniteNumber(amount) && amount >= 0,
     ) &&
     typeof value.resetAt === "string" &&
@@ -196,7 +208,12 @@ function isPrimeUsage(value: unknown): value is AldoPrimeUsage {
     isAllowanceUse(value.voiceMinutes) &&
     isAllowanceUse(value.texts) &&
     isRecord(value.quickReplies) &&
-    isFiniteNumber(value.quickReplies.usedPercent)
+    (isFiniteNumber(value.quickReplies.usedPercent) ||
+      [
+        value.quickReplies.totalCredits,
+        value.quickReplies.usedCredits,
+        value.quickReplies.remainingCredits,
+      ].every((amount) => isFiniteNumber(amount) && amount >= 0))
   );
 }
 
@@ -218,6 +235,17 @@ function isComputersSummary(value: unknown): value is AldoComputersSummary {
       isFiniteNumber(value.windows.creditsPerHour) &&
       isFiniteNumber(value.windows.extraHourlyUsd) &&
       isFiniteNumber(value.windows.concurrentLimit)
+    )
+  ) {
+    return false;
+  }
+  if (
+    value.includedWindows !== undefined &&
+    !(
+      isRecord(value.includedWindows) &&
+      value.includedWindows.disposable === true &&
+      isFiniteNumber(value.includedWindows.creditsPerHour) &&
+      isFiniteNumber(value.includedWindows.concurrentLimit)
     )
   ) {
     return false;
@@ -327,12 +355,31 @@ export function isAldoWorkspaceUsage(value: unknown): value is AldoWorkspaceUsag
   }
   if (value.billing !== undefined && !isAldoBilling(value.billing)) return false;
   if (
-    value.includedCost !== undefined &&
-    value.includedCost !== null &&
-    !isIncludedCost(value.includedCost)
+    value.sharedAllowance !== undefined &&
+    value.sharedAllowance !== null &&
+    !isSharedAllowance(value.sharedAllowance)
   )
     return false;
+  for (const allowance of [value.includedModelAllowance, value.planAllowance]) {
+    if (
+      allowance !== undefined &&
+      allowance !== null &&
+      !(
+        isRecord(allowance) &&
+        isAldoCreditAllowance(allowance) &&
+        typeof allowance.resetAt === "string" &&
+        Number.isFinite(Date.parse(allowance.resetAt))
+      )
+    )
+      return false;
+  }
   if (value.prime !== undefined && value.prime !== null && !isPrimeUsage(value.prime)) return false;
+  if (
+    value.assistantAllowances !== undefined &&
+    value.assistantAllowances !== null &&
+    !isPrimeUsage(value.assistantAllowances)
+  )
+    return false;
   if (
     value.storage !== undefined &&
     !(
