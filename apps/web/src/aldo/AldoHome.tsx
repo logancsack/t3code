@@ -1,23 +1,5 @@
-// The home screen under Aldo: a conversation with Aldo (AldoConversationPage.tsx),
-// where the user's agents' work shows as it happens, the way a teammate
-// messages: what finished and shipped where it happened, what Aldo did as
-// lines across the middle, what waits on the user as cards at the
-// conversation's end (AldoUpNext.tsx), what's running and coming in Aldo's
-// status at the top (AldoPresence.tsx). There's no second view to switch to:
-// what matters is in the conversation, and a thread tapped in it opens; what
-// runs under it (routines, what's due, pull requests, usage, rules) is a page
-// that status opens (AldoUnderTheHood.tsx). It comes from Aldo's one read of the account
-// (homeFeed.ts), which never wakes a machine. It never asks for setup: an AI
-// subscription of the user's is in Settings → Agents, a git host in Settings →
-// Connections, and the first few threads start from tappable starters
-// (AldoStarters.tsx). It's always the conversation: it doesn't wait on asking
-// whether this Aldo has the assistant (every Aldo the cloud client meets does),
-// so a failed ask can never put another home screen in its place. An Aldo
-// without the home read shows what Aldo's overview says in the conversation
-// instead. In simple mode (simpleMode.ts) it
-// shows the rail's place: Aldo's conversation, Needs you or the Library
-// (AldoSimplePlaces.tsx). A new account's first visit has the welcome first:
-// one optional question, whose answer picks the starters (AldoWelcome.tsx).
+// Home is a conversation, with optional ideas while it is empty. Account
+// preferences and navigation stay in Settings and never block the composer.
 
 import { FolderGit2Icon, SparklesIcon, SquarePenIcon } from "lucide-react";
 import {
@@ -37,7 +19,7 @@ import { useAldoAccounts } from "./useAldoAccounts";
 import { AldoMobileAccountButton } from "./AldoAccountMenu";
 import { AldoConversationPage } from "./AldoConversationPage";
 import { AldoSimpleTabs } from "./AldoSimpleRail";
-import { AldoStarters, STARTERS_UNTIL_THREADS } from "./AldoStarters";
+import { AldoWelcome } from "./AldoWelcome";
 import {
   loadAldoConversation,
   seedAldoComposer,
@@ -62,12 +44,9 @@ import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { chipPrompt, composerChips, healthIssues, repoChips } from "./home.logic";
 import { loadAldoBrief } from "./briefFeed";
 import { setAldoUnderTheHood, useAldoSimple, useAldoUnderTheHood } from "./simpleMode";
-import { useAldoOnboardingState } from "./onboarding";
-import { aldoWelcomeShows } from "./onboarding.logic";
 import { useIsMobile } from "../hooks/useMediaQuery";
 
 const LAST_SEEN_KEY = "aldo:home:seen";
-const AldoWelcome = lazy(() => import("./AldoWelcome").then((m) => ({ default: m.AldoWelcome })));
 const AldoUnderTheHood = lazy(() =>
   import("./AldoUnderTheHood").then((m) => ({ default: m.AldoUnderTheHood })),
 );
@@ -138,23 +117,6 @@ export function AldoHome() {
     void loadAldoConversation();
   }, []);
   const ready = useAfterPaint(true, false);
-  // A new account's first visit asks the welcome's question first.
-  const onboarding = useAldoOnboardingState();
-  useAldoFirstViewHold(onboarding === undefined);
-  if (aldoWelcomeShows(onboarding))
-    return (
-      <SidebarInset className="h-dvh bg-background">
-        <Suspense
-          fallback={
-            <p role="status" className="p-6 text-muted-foreground">
-              Loading welcome…
-            </p>
-          }
-        >
-          <AldoWelcome />
-        </Suspense>
-      </SidebarInset>
-    );
   if (!ready) return <SidebarInset className="h-dvh bg-background" aria-busy />;
   return <AldoHomeContent />;
 }
@@ -205,8 +167,6 @@ function AldoHomeContent() {
     (accounts === null && accountsError === null) ||
       (home === null && supported === null && error === null),
   );
-  /** The first few threads: starters show. */
-  const firstRun = home !== null && home.conversations.length < STARTERS_UNTIL_THREADS;
 
   const repos = useMemo(() => (home ? repoChips(home) : []), [home]);
   const issues = useMemo(() => (home ? healthIssues(home) : []), [home]);
@@ -224,9 +184,8 @@ function AldoHomeContent() {
     [lastSeen],
   );
 
-  // In Aldo's empty conversation, the starters. A request that can't run yet
-  // (no plan) is answered in the conversation, not here.
-  const welcome = firstRun ? <AldoStarters sourceReady={sourceReady} /> : null;
+  // The conversation hides this once a message, work or a decision exists.
+  const welcome = <AldoWelcome sourceReady={sourceReady} />;
 
   if (underTheHood)
     return (

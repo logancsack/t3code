@@ -367,6 +367,7 @@ export const aldoAssistant = {
         ...(files.length > 0 ? { files } : {}),
         ...(viewing ? { viewing } : {}),
         planPicker: true,
+        reviewBeforeStart: true,
         // What the page shows as cards, which Aldo would otherwise say in words (an older Aldo ignores it).
         cards: cardsShown(),
       }),
@@ -408,6 +409,13 @@ export const aldoAssistant = {
         throw error;
       }),
     ),
+  discard: async (id: string): Promise<boolean> => {
+    const body = await api<{ discarded?: boolean }>("/api/assistant/pending", {
+      method: "DELETE",
+      body: JSON.stringify({ id }),
+    });
+    return body.discarded === true;
+  },
   /**
    * Sends the request Aldo kept (`requestId`) as the user's message, once a
    * plan lets it go; back from Checkout, `checkoutSession` lets Aldo confirm
@@ -417,12 +425,14 @@ export const aldoAssistant = {
     requestId: string,
     sessionId: string | null,
     checkoutSession: string | null,
+    confirmStart = false,
   ): Promise<AldoResumed> =>
     resumedOf(
       await api<unknown>("/api/assistant/chat", {
         method: "POST",
         body: JSON.stringify({
           resume: requestId,
+          ...(confirmStart ? { confirmStart: true } : {}),
           ...(sessionId ? { sessionId } : {}),
           ...(checkoutSession ? { checkoutSession } : {}),
           cards: cardsShown(),

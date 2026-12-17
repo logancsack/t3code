@@ -1,10 +1,5 @@
-// The plan picker under a request sent before choosing a plan
-// (planPicker.logic.ts): Aldo's words, then a card with the plans Aldo offers
-// (name, price, what each includes), extra usage where Aldo's Checkout offers
-// the choice, and "Continue to payment", which goes to Stripe Checkout and
-// comes back to Home. Back, it says "You're on <plan>" while the request goes
-// on its own (assistantSession.ts). The card looks like the rest of the
-// conversation's (surface.ts).
+// A request held for payment stays reviewable until Start job. Requests kept
+// by older clients retain their automatic resume contract.
 
 import { CircleCheckIcon, CheckIcon, LoaderCircleIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
@@ -16,6 +11,8 @@ import { AldoApiError } from "./api";
 import {
   noteAldoPickedPlan,
   resumeAldoKept,
+  reviewAldoKept,
+  discardAldoKept,
   useAldoAssistant,
   type AldoPlanPick,
 } from "./assistantSession";
@@ -28,7 +25,7 @@ import {
   type AldoPickerPlan,
 } from "./planPicker.logic";
 import { formatPlanPrice } from "./billing.logic";
-import { FOCUS, PRIMARY, SECONDARY, SURFACE } from "./surface";
+import { PRIMARY, SECONDARY, SURFACE } from "./surface";
 import { useAldoWorkspaceUsage } from "../state/aldoWorkspaceUsage";
 
 /** The picker under the request it's for (`pick`, the session's). */
@@ -54,6 +51,11 @@ export function AldoPlanPicker(props: { readonly pick: AldoPlanPick }) {
         ) : (
           <Status pick={pick} />
         )}
+        {pick.stage !== "on" &&
+        pick.stage !== "confirming" &&
+        pick.requestId.startsWith("pr_review") ? (
+          <SavedActions pick={pick} />
+        ) : null}
       </article>
     </div>
   );
@@ -101,7 +103,8 @@ function Plans(props: {
       setStarting(false);
       // A plan's on already (paid in another tab): the request goes now.
       if (cause instanceof AldoApiError && cause.status === 409) {
-        await resumeAldoKept();
+        if (pick.requestId.startsWith("pr_review")) reviewAldoKept();
+        else await resumeAldoKept();
         return;
       }
       // In words for people: an Aldo that failed sends the payment provider's own message.
@@ -116,30 +119,30 @@ function Plans(props: {
           Choose a plan to start
         </h4>
         {plans.length > 1 ? (
-          <div
-            role="radiogroup"
-            aria-label="Plan"
-            className="flex w-full gap-1 rounded-full bg-foreground/[0.05] p-1 dark:bg-white/[0.06]"
-          >
+          <fieldset className="flex w-full gap-2 rounded-2xl bg-foreground/[0.05] p-2 dark:bg-white/[0.06]">
+            <legend className="sr-only">Plan</legend>
             {plans.map((p) => (
-              <button
+              <label
                 key={p.id}
-                type="button"
-                role="radio"
-                aria-checked={p.id === plan.id}
-                onClick={() => setChosen(p.id)}
                 className={cn(
-                  FOCUS,
-                  "h-9 min-w-0 flex-1 rounded-full px-3 font-medium text-[14px] transition-colors pointer-coarse:h-11",
+                  "flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-2 text-sm font-medium",
                   p.id === plan.id
-                    ? "bg-background text-foreground shadow-xs dark:bg-white/[0.12]"
-                    : "text-muted-foreground hover:text-foreground",
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-foreground/80",
                 )}
               >
+                <input
+                  type="radio"
+                  name={extraId + "plan"}
+                  value={p.id}
+                  checked={p.id === plan.id}
+                  onChange={() => setChosen(p.id)}
+                  className="accent-primary"
+                />
                 {p.name}
-              </button>
+              </label>
             ))}
-          </div>
+          </fieldset>
         ) : null}
       </header>
       <div className="flex flex-col gap-2.5">
@@ -209,6 +212,24 @@ function Plans(props: {
 function Status(props: { readonly pick: AldoPlanPick }) {
   const { pick } = props;
   const replying = useAldoAssistant((s) => s.replying);
+  if (pick.stage === "review")
+    return (
+      <div className="flex flex-col gap-3">
+        <h4 className="font-semibold">Ready to start?</h4>
+        <p className="whitespace-pre-wrap text-sm">
+          {pick.entry.kind === "message" ? pick.entry.text : "Review your saved request."}
+        </p>
+        <p className="text-sm text-muted-foreground">Nothing runs until you start this request.</p>
+        <button
+          type="button"
+          className={PRIMARY}
+          disabled={replying}
+          onClick={() => void resumeAldoKept()}
+        >
+          Start job
+        </button>
+      </div>
+    );
   if (pick.stage === "on") {
     return (
       <p
@@ -235,7 +256,7 @@ function Status(props: { readonly pick: AldoPlanPick }) {
           disabled={replying}
           onClick={() => void resumeAldoKept()}
         >
-          Check again
+          {pick.requestId.startsWith("pr_review") ? "Start job" : "Check again"}
         </button>
       </footer>
     );
@@ -248,5 +269,67 @@ function Status(props: { readonly pick: AldoPlanPick }) {
       <LoaderCircleIcon aria-hidden className="size-4 shrink-0 animate-spin" strokeWidth={1.75} />
       {sendingWords(pick.checkoutSession)}
     </p>
+  );
+}
+
+function SavedActions(props: { readonly pick: AldoPlanPick }) {
+  const [confirm, setConfirm] = useState<"edit" | "discard" | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="border-t border-border pt-3 text-sm">
+      <p className="text-muted-foreground">
+        Saved until{" "}
+        {props.pick.entry.kind === "message"
+          ? new Date(new Date(props.pick.entry.at).getTime() + 7 * 86400000).toLocaleDateString(
+              undefined,
+              { month: "long", day: "numeric" },
+            )
+          : "seven days after your request"}
+        . Payment does not start it.
+      </p>
+      {confirm ? (
+        <div className="mt-2">
+          <p>
+            {confirm === "edit"
+              ? "Replace the composer text with this saved request? Its saved files must be attached again. Your current draft text will be replaced."
+              : "Discard this request and its saved attachments?"}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            <button
+              type="button"
+              className={SECONDARY}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await discardAldoKept(confirm === "edit");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {confirm === "edit" ? "Edit request" : "Discard request"}
+            </button>
+            <button
+              type="button"
+              className={SECONDARY}
+              disabled={busy}
+              onClick={() => setConfirm(null)}
+            >
+              Keep it
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-2 flex flex-wrap gap-3">
+          <button type="button" className={SECONDARY} onClick={() => setConfirm("edit")}>
+            Edit request
+          </button>
+          <button type="button" className={SECONDARY} onClick={() => setConfirm("discard")}>
+            Discard
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

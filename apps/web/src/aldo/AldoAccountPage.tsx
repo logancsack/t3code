@@ -1,3 +1,4 @@
+import { clearAldoHomeDraft } from "./homeDraft";
 // Settings → Account & billing: profile, sign-in & security, plan and credits,
 // monthly extra usage cap, connected AI subscription quotas, Windows & GPU
 // computers, and signing out.
@@ -349,7 +350,10 @@ export function AldoAccountPage() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => window.location.assign(profile.signOutUrl)}
+                onClick={() => {
+                  clearAldoHomeDraft();
+                  window.location.assign(profile.signOutUrl);
+                }}
               >
                 Sign out
               </Button>

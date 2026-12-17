@@ -251,7 +251,7 @@ export function AldoComposer(props: {
   const coarse = useMediaQuery("(pointer: coarse)");
   const muted = useAldoAssistant((s) => s.muted);
   const micOn = useAldoAssistant((s) => s.micOn);
-  const [text, setText] = useAldoHomeDraft();
+  const [text, setText, draftSaved] = useAldoHomeDraft();
   const [images, setImages] = useState<ReadonlyArray<AldoImageUpload>>([]);
   /** Files attached, each uploading as it's attached (its bytes gone once given back: `file` null). */
   const [files, setFiles] = useState<ReadonlyArray<HomeFile>>([]);
@@ -260,6 +260,7 @@ export function AldoComposer(props: {
   const [preparing, setPreparing] = useState(0);
   const phase = useAldoAssistant((s) => s.phase);
   const unsent = useAldoAssistant((s) => s.unsent);
+  const replaceUnsent = useAldoAssistant((s) => s.replaceUnsent === true);
   const unsentImages = useAldoAssistant((s) => s.unsentImages);
   const unsentFiles = useAldoAssistant((s) => s.unsentFiles);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -390,22 +391,29 @@ export function AldoComposer(props: {
     if (unsent === null || useAldoAssistant.getState().unsent !== unsent) return;
     const previousSeed = seeded.current;
     setText((current) => {
-      if (!current.trim() || current === previousSeed) return unsent;
+      if (replaceUnsent || !current.trim() || current === previousSeed) return unsent;
       if (!unsent.trim()) return current;
       return `${unsent} ${current}`;
     });
     seeded.current = unsent;
-    useAldoAssistant.setState({ unsent: null });
+    useAldoAssistant.setState({ unsent: null, replaceUnsent: false });
     const field = input.current;
     field?.focus();
     // At the end of what was seeded, to carry on from there.
     requestAnimationFrame(() => field?.setSelectionRange(field.value.length, field.value.length));
-  }, [unsent]);
+  }, [unsent, replaceUnsent]);
   const sendable = text.trim().length > 0 || (canAttach && images.length + files.length > 0);
   // The message waits for its images to be ready and its files uploaded.
   const waiting = preparing > 0 || (canAttach && files.some((file) => file.state !== "ready"));
   const submit = () => {
     if (waiting) return;
+    const pick = useAldoAssistant.getState().planPick;
+    if (pick?.requestId.startsWith("pr_review") && pick.stage !== "on") {
+      useAldoAssistant.setState({
+        error: "You have a saved request. Edit or discard it before sending another.",
+      });
+      return;
+    }
     // During a call images and files don't go: they stay for after it.
     const sending = canAttach ? images : [];
     const sendingFiles: AldoFileUpload[] = canAttach
@@ -431,6 +439,11 @@ export function AldoComposer(props: {
   const quiet = cn(round, "text-foreground/75 hover:bg-foreground/[0.06] hover:text-foreground");
   return (
     <div className="flex w-full flex-col gap-3">
+      {draftSaved && text.trim() ? (
+        <p className="px-3 text-xs text-muted-foreground">
+          Draft kept in this tab for 30 minutes. Files must be attached again after a reload.
+        </p>
+      ) : null}
       <form
         className="group/composer flex w-full min-w-0 flex-col rounded-[28px] border border-foreground/[0.10] bg-card p-1.5 shadow-composer transition-[border-color] duration-[120ms] focus-within:border-foreground/20 dark:border-white/[0.10] dark:bg-white/[0.06] dark:shadow-composer-dark dark:focus-within:border-white/20"
         data-aldo-composer="page"

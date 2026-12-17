@@ -7,6 +7,7 @@ const backend = vi.hoisted(() => ({
   turn: vi.fn(),
   kept: vi.fn(),
   resume: vi.fn(),
+  discard: vi.fn(),
 }));
 const aldoApiMock = vi.hoisted(() => ({
   AldoApiError: class AldoApiError extends Error {
@@ -24,6 +25,7 @@ const aldoApiMock = vi.hoisted(() => ({
     turn: backend.turn,
     kept: backend.kept,
     resume: backend.resume,
+    discard: backend.discard,
     followups: async () => null,
   },
   requestAldoProfile: async () => ({ id: "u1" }),
@@ -86,6 +88,7 @@ beforeEach(() => {
   backend.send.mockReset();
   backend.turn.mockReset();
   backend.resume.mockReset();
+  backend.discard.mockReset();
   outbox.clear();
 });
 
@@ -352,4 +355,65 @@ it("asks again what Aldo keeps when it can't be reached on load", async () => {
   await vi.advanceTimersByTimeAsync(2_000);
   expect(backend.kept).toHaveBeenCalledTimes(2);
   expect(useAldoAssistant.getState().planPick?.stage).toBe("choose");
+});
+
+it("holds a reviewed request after checkout until Start job is chosen", async () => {
+  const id = "pr_reviewabc123def456";
+  backend.kept.mockResolvedValue({ pending: { ...pending, id }, needsPlan: null });
+  const { loadAldoConversation, resumeAldoKept, useAldoAssistant } = await page(
+    `?resume=${id}&session_id=cs_test_review`,
+  );
+  await loadAldoConversation();
+  await vi.waitFor(() => expect(useAldoAssistant.getState().planPick?.stage).toBe("review"));
+  expect(backend.resume).not.toHaveBeenCalled();
+  backend.resume.mockResolvedValue(sent);
+  await resumeAldoKept();
+  expect(backend.resume).toHaveBeenCalledWith(id, null, "cs_test_review", true);
+  expect(useAldoAssistant.getState().planPick?.stage).toBe("on");
+});
+
+it("keeps a second request in the composer until the saved request is explicitly discarded", async () => {
+  const id = "pr_reviewabc123def456";
+  backend.kept.mockResolvedValue({
+    pending: { ...pending, id },
+    needsPlan: { ...needsPlan, requestId: id },
+  });
+  const { loadAldoConversation, sendText, discardAldoKept, useAldoAssistant } = await page();
+  await loadAldoConversation();
+  await vi.waitFor(() => expect(useAldoAssistant.getState().planPick?.stage).toBe("choose"));
+  sendText("Instead, research suppliers");
+  expect(backend.send).not.toHaveBeenCalled();
+  expect(useAldoAssistant.getState().unsent).toBe("Instead, research suppliers");
+  backend.discard.mockResolvedValue(true);
+  await discardAldoKept();
+  expect(backend.discard).toHaveBeenCalledWith(id);
+  expect(useAldoAssistant.getState().planPick).toBeNull();
+  expect(useAldoAssistant.getState().unsent).toBe("Instead, research suppliers");
+});
+
+it("never confirms an unread reviewed request after checkout", async () => {
+  backend.kept.mockResolvedValue(null);
+  const { loadAldoConversation, useAldoAssistant } = await page(
+    "?resume=pr_reviewabc123def456&session_id=cs_test_review",
+  );
+  await loadAldoConversation();
+  await vi.waitFor(() => expect(useAldoAssistant.getState().error).toContain("Reload to review"));
+  expect(backend.resume).not.toHaveBeenCalled();
+});
+
+it("restores a second request when a saved-request conflict arrives before the picker loaded", async () => {
+  const id = "pr_reviewabc123def456";
+  const { loadAldoConversation, sendText, useAldoAssistant } = await page();
+  await loadAldoConversation();
+  backend.kept.mockResolvedValue({
+    pending: { ...pending, id },
+    needsPlan: { ...needsPlan, requestId: id },
+  });
+  backend.send.mockRejectedValue(
+    new aldoApiMock.AldoApiError(409, "Review or discard your saved request first."),
+  );
+  sendText("Instead, research suppliers");
+  await vi.waitFor(() => expect(useAldoAssistant.getState().planPick?.requestId).toBe(id));
+  expect(useAldoAssistant.getState().unsent).toBe("Instead, research suppliers");
+  expect(backend.send).toHaveBeenCalledTimes(1);
 });

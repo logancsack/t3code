@@ -6,9 +6,7 @@
 // cards to answer in place (a plan to start, AldoPlanCard.tsx; the rest,
 // AldoUpNext.tsx), so nothing needs a view of its own. At its end, Needs you.
 // Then the composer.
-// Before anything's been said, the page is Aldo’s mark, one question and the
-// composer under it, which glides down to its place with the first message
-// (the same composer: what's typed and focus stay). Scrolled up, what arrives
+// The empty conversation invites the user’s work above the persistent composer. Scrolled up, what arrives
 // waits behind "New from Aldo". A thread tapped anywhere in it opens: the
 // thread itself, where its agent is. Setup, and what's wrong with it, come
 // first.
@@ -157,48 +155,6 @@ function useStickToBottom(
     };
   }, [ref, enabled]);
   return { below: below && enabled, jumped: jumped && enabled };
-}
-
-/**
- * The empty page splits the room around its question and composer by a fixed
- * share, a little above the middle, so the first run's starters under it
- * scrolled (by 6px at 820px tall, half a row at 720) with the space over the
- * question standing empty. Short of their share, their box takes what they
- * need instead, the space over the question the rest down to its least, and
- * it gives way first when the page runs short (the composer grows, the window
- * shrinks), so the question keeps its place. Decided again a frame after a
- * change: a size set as the observer reports one is a loop it reports as an
- * error, which the splash takes for a failed start.
- */
-function useStartersRoom(enabled: boolean): {
-  readonly above: RefObject<HTMLDivElement | null>;
-  readonly below: RefObject<HTMLDivElement | null>;
-} {
-  const above = useRef<HTMLDivElement>(null);
-  const below = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const spacer = above.current;
-    const box = below.current;
-    const starters = box?.firstElementChild;
-    if (!enabled || !spacer || !box || !starters) return;
-    const fit = () => {
-      box.style.flex = "";
-      if (box.scrollHeight > box.clientHeight) box.style.flex = "0 1000 auto";
-    };
-    fit();
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(fit);
-    });
-    for (const element of [spacer, box, starters]) observer.observe(element);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-      box.style.flex = "";
-    };
-  }, [enabled]);
-  return { above, below };
 }
 
 export function AldoConversationPage(props: {
@@ -397,9 +353,6 @@ export function AldoConversationPage(props: {
   }, [loaded, home]);
   const { below, jumped } = useStickToBottom(scroller, !loading && !fresh);
   const dock = useRef<HTMLDivElement>(null);
-  const { above: roomAboveRef, below: startersRef } = useStartersRoom(
-    fresh && Boolean(props.welcome),
-  );
   // A thread tapped in the conversation opens: the thread itself, growing out of what was tapped.
   const openThread = useCallback(
     (target: AldoHomeTarget, from?: HTMLElement | null) => {
@@ -448,7 +401,14 @@ export function AldoConversationPage(props: {
           <div className="group/page flex min-h-0 min-w-0 flex-1 flex-col">
             {/* Centered, clear of the sidebar's button, which floats at the top left on a phone. */}
             <header className="relative flex min-h-14 shrink-0 flex-col items-center justify-center px-4 pt-2 pb-1 sm:px-6">
-              {fresh ? null : <AldoPresence home={home} now={now} unread={unread} />}
+              {fresh ? (
+                <>
+                  <AldoFrame size={38} aware />
+                  <p className="mt-1 text-sm text-muted-foreground">Ready when you are</p>
+                </>
+              ) : (
+                <AldoPresence home={home} now={now} unread={unread} />
+              )}
               {props.actions ? (
                 <div className="absolute end-3 top-2.5 hidden md:block">{props.actions}</div>
               ) : null}
@@ -456,15 +416,14 @@ export function AldoConversationPage(props: {
                 <div className="absolute end-2 top-1.5 md:hidden">{props.mobileAccount}</div>
               ) : null}
             </header>
-            {/* The empty page centers its question and composer, a little above the middle; then it's the conversation over the composer. */}
-            {fresh ? <div ref={roomAboveRef} aria-hidden className="min-h-4 flex-[1_1_0]" /> : null}
+            {/* The composer keeps its place while the conversation fills. */}
             <div
               ref={scroller}
               aria-busy={loading}
               className={cn(
                 // Never sideways: what's too wide for the column wraps or scrolls inside its own box.
                 fresh
-                  ? "min-h-0 shrink overflow-x-hidden overflow-y-auto"
+                  ? "min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
                   : "relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto [mask-image:linear-gradient(to_bottom,transparent,black_12px,black_calc(100%-12px),transparent)]",
               )}
             >
@@ -476,17 +435,9 @@ export function AldoConversationPage(props: {
                   Loading conversation…
                 </div>
               ) : fresh ? (
-                <div className={cn(column, "flex flex-col gap-6")}>
+                <div className={cn(column, "flex min-h-full flex-col justify-end gap-4 pt-6 pb-4")}>
                   <HealthStrip issues={props.issues} />
-                  <div className="flex flex-col items-center text-center">
-                    <AldoFrame size={48} aware />
-                    <h1 className="mt-5 font-semibold text-[24px] leading-[30px] tracking-[-0.02em] sm:text-[28px] sm:leading-[34px]">
-                      What should we get done?
-                    </h1>
-                    <p className="mt-2 max-w-md text-balance text-[14px] text-muted-foreground leading-5">
-                      Tell me what you need. I'll get it moving and keep you posted.
-                    </p>
-                  </div>
+                  {props.welcome}
                 </div>
               ) : (
                 <div
@@ -546,7 +497,7 @@ export function AldoConversationPage(props: {
                   column,
                   "flex flex-col items-center gap-2",
                   fresh
-                    ? "pt-6"
+                    ? "pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
                     : props.tabs
                       ? "pt-1"
                       : "pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
@@ -562,17 +513,6 @@ export function AldoConversationPage(props: {
                 />
               </div>
             </div>
-            {fresh ? (
-              <div
-                ref={startersRef}
-                className={cn(
-                  "flex min-h-6 flex-[1.4_1_0] flex-col overflow-y-auto",
-                  props.tabs ? "pb-8" : "pb-[max(1.5rem,env(safe-area-inset-bottom))]",
-                )}
-              >
-                {props.welcome ? <div className={cn(column, "pt-4")}>{props.welcome}</div> : null}
-              </div>
-            ) : null}
             {props.tabs ? (
               <div className="shrink-0 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 {props.tabs}
