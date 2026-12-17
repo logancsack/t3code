@@ -44,6 +44,7 @@ it("leaves a draft untouched until the person chooses to add an optional idea", 
     expect(container.querySelector("textarea")!.value).toBe("My existing request");
     await act(async () => button("Add to draft").click());
     expect(seed).toHaveBeenCalledTimes(1);
+    expect(seed).toHaveBeenCalledWith(expect.stringContaining("Make this reply shorter"), "append");
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -34,7 +34,7 @@ vi.mock("./firstView", () => ({ useAldoFirstViewHold: vi.fn() }));
 vi.mock("./arrive", () => ({ useAldoArrive: () => ({}), useAldoArrived: () => true }));
 
 import { AldoComposer, AldoConversation } from "./AldoAssistant";
-import { useAldoAssistant } from "./assistantSession";
+import { seedAldoComposer, useAldoAssistant } from "./assistantSession";
 import { useAldoHomeDraft } from "./homeDraft";
 
 let root: Root;
@@ -354,8 +354,21 @@ it("replaces composer text only when editing explicitly requests replacement", a
   await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
   await type("A different request");
   await act(async () =>
-    useAldoAssistant.setState({ unsent: "Original saved request", replaceUnsent: true }),
+    useAldoAssistant.setState({ unsent: "Original saved request", unsentMode: "replace" }),
   );
   expect(container.querySelector("textarea")!.value).toBe("Original saved request");
-  expect(useAldoAssistant.getState().replaceUnsent).toBe(false);
+  expect(useAldoAssistant.getState().unsentMode).toBeNull();
+});
+
+it("appends a confirmed idea even when the first idea is still untouched", async () => {
+  await act(async () => root.render(<AldoComposer chips={[]} onChip={vi.fn()} />));
+  await act(async () => seedAldoComposer("First idea"));
+  await act(async () => seedAldoComposer("Second idea", "append"));
+  const field = container.querySelector("textarea")!;
+  expect(field.value).toBe("First idea\n\nSecond idea");
+  await type("My edited draft");
+  await act(async () => seedAldoComposer("Third idea", "append"));
+  expect(field.value).toBe("My edited draft\n\nThird idea");
+  await remount();
+  expect(container.querySelector("textarea")!.value).toBe("My edited draft\n\nThird idea");
 });

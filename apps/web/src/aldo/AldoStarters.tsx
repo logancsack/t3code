@@ -91,7 +91,7 @@ export function AldoStarters(props: { readonly sourceReady: boolean }) {
                   type="button"
                   className={action}
                   onClick={() => {
-                    seedAldoComposer(pending);
+                    seedAldoComposer(pending, "append");
                     setPending(null);
                   }}
                 >

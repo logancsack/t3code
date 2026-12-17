@@ -260,7 +260,7 @@ export function AldoComposer(props: {
   const [preparing, setPreparing] = useState(0);
   const phase = useAldoAssistant((s) => s.phase);
   const unsent = useAldoAssistant((s) => s.unsent);
-  const replaceUnsent = useAldoAssistant((s) => s.replaceUnsent === true);
+  const unsentMode = useAldoAssistant((s) => s.unsentMode);
   const unsentImages = useAldoAssistant((s) => s.unsentImages);
   const unsentFiles = useAldoAssistant((s) => s.unsentFiles);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -391,17 +391,19 @@ export function AldoComposer(props: {
     if (unsent === null || useAldoAssistant.getState().unsent !== unsent) return;
     const previousSeed = seeded.current;
     setText((current) => {
-      if (replaceUnsent || !current.trim() || current === previousSeed) return unsent;
+      if (unsentMode === "replace" || !current.trim()) return unsent;
+      if (unsentMode === "append") return `${current}\n\n${unsent}`;
+      if (current === previousSeed) return unsent;
       if (!unsent.trim()) return current;
       return `${unsent} ${current}`;
     });
     seeded.current = unsent;
-    useAldoAssistant.setState({ unsent: null, replaceUnsent: false });
+    useAldoAssistant.setState({ unsent: null, unsentMode: null });
     const field = input.current;
     field?.focus();
     // At the end of what was seeded, to carry on from there.
     requestAnimationFrame(() => field?.setSelectionRange(field.value.length, field.value.length));
-  }, [unsent, replaceUnsent]);
+  }, [unsent, unsentMode]);
   const sendable = text.trim().length > 0 || (canAttach && images.length + files.length > 0);
   // The message waits for its images to be ready and its files uploaded.
   const waiting = preparing > 0 || (canAttach && files.some((file) => file.state !== "ready"));

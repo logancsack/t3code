@@ -194,7 +194,7 @@ interface AldoAssistantState {
   readonly levels: { readonly mic: number; readonly aldo: number };
   /** What the user typed that couldn't be sent (the conversation didn't start), for the composer to give back. */
   readonly unsent: string | null;
-  readonly replaceUnsent?: boolean;
+  readonly unsentMode?: "replace" | "append" | null;
   /** Images that couldn't be sent with it, given back the same way. */
   readonly unsentImages: ReadonlyArray<AldoImageUpload> | null;
   /** And files (uploaded already, so named only). */
@@ -568,7 +568,7 @@ export async function discardAldoKept(edit = false): Promise<void> {
     set({
       planPick: null,
       ...(edit && current.entry.kind === "message"
-        ? { unsent: current.entry.text, replaceUnsent: true }
+        ? { unsent: current.entry.text, unsentMode: "replace" }
         : {}),
       error: null,
     });
@@ -1932,8 +1932,8 @@ export function sendText(
 }
 
 /** Puts words in the composer for the user to finish ("About the checkout fix: "). */
-export function seedAldoComposer(text: string): void {
-  set({ unsent: text });
+export function seedAldoComposer(text: string, mode: "append" | null = null): void {
+  set({ unsent: text, unsentMode: mode });
 }
 
 // ---------------------------------------------------------------------------
