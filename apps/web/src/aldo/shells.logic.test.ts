@@ -62,9 +62,9 @@ describe("aldoShellCandidates", () => {
 describe("planAldoShellSync", () => {
   it("downloads the shells newer than the cache, or missing from it", () => {
     const cached = new Map([
-      ["aldo-behind", { sequence: 4, threadCount: 1 }],
-      ["aldo-current", { sequence: 9, threadCount: 1 }],
-      ["aldo-ahead", { sequence: 12, threadCount: 2 }],
+      ["aldo-behind", { fromDirectory: true, sequence: 4, threadCount: 1 }],
+      ["aldo-current", { fromDirectory: true, sequence: 9, threadCount: 1 }],
+      ["aldo-ahead", { fromDirectory: true, sequence: 12, threadCount: 2 }],
     ]);
     const { download, offer } = planAldoShellSync(
       [
@@ -81,8 +81,8 @@ describe("planAldoShellSync", () => {
 
   it("offers a cached copy with threads for a machine Aldo has no shell for", () => {
     const cached = new Map([
-      ["aldo-threads", { sequence: 40, threadCount: 3 }],
-      ["aldo-empty", { sequence: 2, threadCount: 0 }],
+      ["aldo-threads", { fromDirectory: true, sequence: 40, threadCount: 3 }],
+      ["aldo-empty", { fromDirectory: true, sequence: 2, threadCount: 0 }],
     ]);
     const { download, offer } = planAldoShellSync(
       [machine("aldo-threads", null), machine("aldo-empty", null), machine("aldo-uncached", null)],
@@ -91,4 +91,12 @@ describe("planAldoShellSync", () => {
     expect(offer.map((entry) => entry.environmentId)).toEqual(["aldo-threads"]);
     expect(download).toEqual([]);
   });
+});
+
+it("takes an offline cloud settlement over a larger or equal raw machine cursor", () => {
+  for (const sequence of [1500, 1496]) {
+    const cached = new Map([["aldo-a", { fromDirectory: false, sequence, threadCount: 2 }]]);
+    const offline = machine("aldo-a", 1496);
+    expect(planAldoShellSync([offline], cached).download).toEqual([offline]);
+  }
 });

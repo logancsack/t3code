@@ -44,7 +44,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { Atom } from "effect/reactivity";
 import { isAldoCloud, isAldoConnectionId } from "../aldo/api";
-import { aldoKeepsEnvironmentCache } from "../aldo/directory";
+import { aldoKeepsEnvironmentCache, aldoMachineIsAsleep } from "../aldo/directory";
 import { withAldoTemplate } from "../aldo/serverConfig.logic";
 import { aldoThreadDetail } from "../aldo/threadApi";
 import { m } from "../i18n/messages";
@@ -290,6 +290,7 @@ function writeDatabaseValueOnConnection(
   storeName: string,
   key: IDBValidKey,
   value: unknown,
+  shouldWrite?: (current: unknown) => boolean,
 ) {
   return Effect.callback<void, ConnectionTransientError>((resume) => {
     try {
@@ -305,7 +306,14 @@ function writeDatabaseValueOnConnection(
       transaction.addEventListener("complete", () => {
         resume(Effect.void);
       });
-      transaction.objectStore(storeName).put(value, key);
+      const store = transaction.objectStore(storeName);
+      if (!shouldWrite) store.put(value, key);
+      else {
+        const request = store.get(key);
+        request.addEventListener("success", () => {
+          if (shouldWrite(request.result)) store.put(value, key);
+        });
+      }
     } catch (cause) {
       resume(Effect.fail(catalogError("write", cause)));
     }
@@ -1020,7 +1028,21 @@ export const layer = Layer.effectContext(
             snapshot,
             ...(origin === undefined ? {} : { origin }),
           }).pipe(Effect.mapError((cause) => persistenceError("save-shell", cause)));
-          yield* writeDatabaseValue(database, SHELL_STORE_NAME, environmentId, encoded);
+          // A disconnect flushes one last live snapshot. It must not replace
+          // an already synced sleeping copy, even with a higher machine cursor.
+          if (isAldoCloud && aldoMachineIsAsleep(environmentId)) {
+            yield* withDatabase(database, (opened) =>
+              writeDatabaseValueOnConnection(
+                opened,
+                SHELL_STORE_NAME,
+                environmentId,
+                encoded,
+                (current) => !summarizeStoredShell(current, environmentId)?.fromDirectory,
+              ),
+            );
+          } else {
+            yield* writeDatabaseValue(database, SHELL_STORE_NAME, environmentId, encoded);
+          }
         },
         Effect.mapError((cause) =>
           cause._tag === "ConnectionPersistenceError"
@@ -1365,7 +1387,16 @@ function loadAldoTemplate(database: DatabaseHandle): Promise<void> {
 }
 
 const decodeShellSnapshot = Schema.decodeUnknownEffect(StoredShellSnapshot.fields.snapshot);
-const encodeSeededShellSnapshot = Schema.encodeEffect(StoredShellSnapshotJson);
+// Only Aldo's revisions are comparable to other directory revisions. A live
+// T3 cursor may run ahead of (or behind) the cloud while a machine sleeps.
+const encodeSeededShellSnapshot = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      ...StoredShellSnapshot.fields,
+      fromDirectory: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+);
 const decodeThreadDetailSnapshot = Schema.decodeUnknownEffect(StoredThreadSnapshot.fields.snapshot);
 const decodeServerConfig = Schema.decodeUnknownEffect(ServerConfig);
 const encodeServerConfig = Schema.encodeEffect(ServerConfig);
@@ -1455,6 +1486,7 @@ export function seedEnvironmentCache(input: {
   readonly environmentId: EnvironmentId;
   readonly shell: unknown;
   readonly serverConfig: unknown;
+  readonly fromDirectory?: boolean;
 }): Promise<void> {
   return withOwnDatabase((database) =>
     Effect.gen(function* () {
@@ -1463,9 +1495,31 @@ export function seedEnvironmentCache(input: {
         schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
         environmentId: input.environmentId,
         snapshot,
+        ...(input.fromDirectory ? { fromDirectory: true } : {}),
       });
-      yield* writeDatabaseValueOnConnection(database, SHELL_STORE_NAME, input.environmentId, shell);
-      shellsRead.set(input.environmentId, shell);
+      // Compare in the write transaction: another tab or a local command may
+      // have committed a newer settle/reopen while this download was in flight.
+      let kept = shell;
+      const newer = (current: unknown) => {
+        const cached = summarizeStoredShell(current, input.environmentId);
+        if (
+          cached?.fromDirectory &&
+          cached.sequence >= snapshot.snapshotSequence &&
+          typeof current === "string"
+        ) {
+          kept = current;
+          return false;
+        }
+        return true;
+      };
+      yield* writeDatabaseValueOnConnection(
+        database,
+        SHELL_STORE_NAME,
+        input.environmentId,
+        shell,
+        input.fromDirectory ? newer : undefined,
+      );
+      shellsRead.set(input.environmentId, kept);
       if (input.serverConfig !== null) {
         const config = yield* decodeServerConfig(input.serverConfig);
         const stored = yield* encodeStoredServerConfig({
@@ -1604,6 +1658,7 @@ export function seedMissingServerConfigs(
 
 /** A cached shell as stored, read without decoding it. */
 export interface CachedShellSummary {
+  readonly fromDirectory: boolean;
   readonly sequence: number;
   readonly threadCount: number;
   readonly snapshot: unknown;
@@ -1618,6 +1673,7 @@ function summarizeStoredShell(
     const stored = JSON.parse(raw) as {
       schemaVersion?: unknown;
       environmentId?: unknown;
+      fromDirectory?: unknown;
       snapshot?: { snapshotSequence?: unknown; threads?: unknown };
     };
     const sequence = stored.snapshot?.snapshotSequence;
@@ -1630,7 +1686,12 @@ function summarizeStoredShell(
     ) {
       return null;
     }
-    return { sequence, threadCount: threads.length, snapshot: stored.snapshot };
+    return {
+      sequence,
+      threadCount: threads.length,
+      snapshot: stored.snapshot,
+      fromDirectory: stored.fromDirectory === true,
+    };
   } catch {
     return null;
   }

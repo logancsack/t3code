@@ -1,11 +1,13 @@
 import { Persistence } from "@t3tools/client-runtime/platform";
 import { EnvironmentQueryStore } from "@t3tools/client-runtime/state/query-persistence";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, OrchestrationV2ShellSnapshotJson } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { makeThreadFixture } from "../test-fixtures";
 import { TestClock } from "effect/testing";
 
 import * as ConnectionStorage from "./storage";
@@ -69,4 +71,48 @@ describe("IndexedDB query cache", () => {
       expect(yield* store.load(environmentId, "diff")).toEqual(Option.none());
     }).pipe(Effect.provide(ConnectionStorage.layer)),
   );
+});
+
+const encodeShell = Schema.encodeSync(OrchestrationV2ShellSnapshotJson);
+
+it("retains the newest settlement across out-of-order IndexedDB writes and fresh reads", async () => {
+  const environmentId = EnvironmentId.make("aldo-sleeping-inbox");
+  const save = (sequence: number, settled: boolean, fromDirectory = true) =>
+    ConnectionStorage.seedEnvironmentCache({
+      environmentId,
+      serverConfig: null,
+      fromDirectory,
+      shell: encodeShell({
+        schemaVersion: 1,
+        snapshotSequence: sequence,
+        projects: [],
+        archivedThreads: [],
+        threads: [
+          makeThreadFixture({
+            settledOverride: settled ? "settled" : "active",
+            settledAt: settled ? "2026-12-19T00:00:00Z" : null,
+          }).source,
+        ],
+      }),
+    });
+  const read = async () =>
+    (await ConnectionStorage.readCachedShells([environmentId])).get(environmentId)?.snapshot;
+  await ConnectionStorage.clearEnvironmentCache(environmentId);
+  try {
+    await save(1500, false, false);
+    await save(4, true);
+    await save(3, false);
+    expect(await read()).toMatchObject({
+      snapshotSequence: 4,
+      threads: [{ settledOverride: "settled" }],
+    });
+    await save(5, false);
+    await save(4, true);
+    expect(await read()).toMatchObject({
+      snapshotSequence: 5,
+      threads: [{ settledOverride: "active" }],
+    });
+  } finally {
+    await ConnectionStorage.clearEnvironmentCache(environmentId);
+  }
 });
