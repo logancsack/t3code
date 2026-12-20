@@ -17,7 +17,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "../state/presentation";
 import { environmentShell } from "../state/shell";
 import { AldoApiError, isAldoCloud, isAldoEnvironmentId, threadIdForEnvironment } from "./api";
-import { aldoMachineIsAsleep, aldoMachineIsNew } from "./directory";
+import { aldoMachineIsAsleep, aldoMachineIsNew, aldoStartState } from "./directory";
 import { fetchAldoShells, sendAldoThreadCommand } from "./threadApi";
 import {
   aldoCommandPatch,
@@ -36,12 +36,14 @@ function phaseOf(environmentId: string): string | undefined {
 }
 
 /** Puts the shell in this browser's cache, and shows it if the machine isn't about to send its own. */
-async function show(environmentId: string, shell: CachedShell): Promise<void> {
+async function show(environmentId: string, shell: CachedShell, confirmed = false): Promise<void> {
   await seedEnvironmentCache({
     environmentId: environmentId as EnvironmentId,
     shell,
     serverConfig: null,
+    fromDirectory: confirmed,
   });
+  appAtomRegistry.refresh(environmentShell.cachedStatesAtom);
   const phase = phaseOf(environmentId);
   if (phase !== undefined && phase !== "connecting" && phase !== "reconnecting") {
     appAtomRegistry.refresh(environmentShell.stateAtom(environmentId as EnvironmentId));
@@ -71,7 +73,7 @@ async function cachedShell(environmentId: string): Promise<CachedShell | null> {
 async function takeAldoShell(environmentId: string, base: number): Promise<void> {
   const shells = await fetchAldoShells([threadIdForEnvironment(environmentId)]);
   const shell = shells[threadIdForEnvironment(environmentId)] as CachedShell | undefined;
-  if (shell && shell.snapshotSequence > base) await show(environmentId, shell);
+  if (shell && shell.snapshotSequence > base) await show(environmentId, shell, true);
 }
 
 /**
@@ -88,12 +90,20 @@ export function keepAldoCommand(
     !isAldoCloud ||
     !isAldoEnvironmentId(environmentId) ||
     phaseOf(environmentId) === "connected" ||
-    aldoMachineIsNew(environmentId) ||
     typeof (command as { threadId?: unknown }).threadId !== "string"
   ) {
     return Promise.resolve(null);
   }
-  return serially(environmentId, () => keep(environmentId, command as AldoThreadCommand, true));
+  const change = command as AldoThreadCommand;
+  // A failed first start can leave a real cloud conversation with no machine.
+  // Its owner can still settle or reopen it without retrying the failed start.
+  if (
+    aldoMachineIsNew(environmentId) &&
+    (!(change.type === "thread.settle" || change.type === "thread.unsettle") ||
+      aldoStartState(environmentId, change.threadId)?.state !== "failed")
+  )
+    return Promise.resolve(null);
+  return serially(environmentId, () => keep(environmentId, change, true));
 }
 
 async function keep(
@@ -120,7 +130,10 @@ async function keep(
     threads: applyAldoShellPatch(shell.threads, command.threadId, patch),
     snapshotSequence: shell.snapshotSequence + 1,
   };
-  await show(environmentId, changed);
+  // A guessed revision persisted before the server answers can outlive this
+  // tab and mask a different, real revision with the same sequence on reload.
+  const settlement = command.type === "thread.settle" || command.type === "thread.unsettle";
+  if (!settlement) await show(environmentId, changed);
   try {
     const { sequence } = await sendAldoThreadCommand(
       environmentId,
@@ -128,12 +141,19 @@ async function keep(
       patch,
       shell.snapshotSequence,
     );
+    if (settlement) {
+      if (sequence === changed.snapshotSequence) {
+        await show(environmentId, changed, true).catch(() => undefined);
+      } else {
+        await takeAldoShell(environmentId, shell.snapshotSequence).catch(() => undefined);
+      }
+    }
     // Aldo's copy is ahead of this one: the next directory fetch brings it.
     return { sequence: Math.max(changed.snapshotSequence, sequence ?? 0) };
   } catch (cause) {
     // Just this thread goes back as it was, and the copy to its own sequence.
     const now = await cachedShell(environmentId);
-    if (now) {
+    if (!settlement && now?.snapshotSequence === changed.snapshotSequence) {
       await show(environmentId, {
         ...now,
         threads: thread ? restoreAldoShellThread(now.threads, thread, index) : now.threads,
@@ -143,6 +163,9 @@ async function keep(
     // Aldo has a newer copy than this browser's: made again from Aldo's.
     if (mayRetry && cause instanceof AldoApiError && cause.status === 412) {
       await takeAldoShell(environmentId, shell.snapshotSequence).catch(() => undefined);
+      // Reissuing a stale choice with a fresh timestamp could hide new work
+      // or override the owner's later choice on another device.
+      if (settlement) throw cause;
       return keep(environmentId, command, false);
     }
     // An Aldo without kept commands (404), or older than this client, which

@@ -80,6 +80,11 @@ export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveB
   }
 }
 
+// Aldo can settle or reopen a cloud copy before its machine supplies models.
+function supportsSettlement(id: EnvironmentId): boolean {
+  return (isAldoCloud && isAldoEnvironmentId(id)) || readEnvironmentServerConfigLoaded(id);
+}
+
 export class ThreadSettlementUnsupportedError extends Schema.TaggedError<ThreadSettlementUnsupportedError>()(
   "ThreadSettlementUnsupportedError",
   {
@@ -772,7 +777,7 @@ export function useThreadActions() {
   };
 
   const unsettleThread = async (target: ScopedThreadRef, restoreUnsettledAt?: string | null) => {
-    if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
+    if (!supportsSettlement(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
           new ThreadSettlementUnsupportedError({
@@ -874,7 +879,7 @@ export function useThreadActions() {
   };
 
   const settleThread = async (target: ScopedThreadRef) => {
-    if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
+    if (!supportsSettlement(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
           new ThreadSettlementUnsupportedError({

@@ -15,6 +15,7 @@ import {
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
   resolveSidebarRowStatus,
+  resolveSidebarThreadSection,
   resolveSidebarThreadStatus,
   resolveThreadStatusPill,
   resolveWindowTitleThreadStatus,
@@ -1703,4 +1704,30 @@ describe("shouldCreateNewThreadInCurrentProject", () => {
     expect(shouldCreateNewThreadInCurrentProject(false, 0, 0)).toBe(true);
     expect(shouldCreateNewThreadInCurrentProject(true, 2, 2)).toBe(true);
   });
+});
+
+it("keeps Aldo's cached settled and snoozed rows in their sections before model settings load", () => {
+  const settled = makeThreadFixture({
+    settledAt: "2026-12-12T00:00:00Z",
+    settledOverride: "settled",
+  });
+  for (const configLoaded of [false, true]) {
+    const section = (thread: typeof settled) =>
+      resolveSidebarThreadSection({
+        thread,
+        configLoaded,
+        aldoCloud: true,
+        now: "2026-12-20T00:00:00Z",
+      });
+    expect(section(settled)).toBe("settled");
+    expect(section({ ...settled, settledOverride: "active", settledAt: null })).toBe("active");
+    expect(
+      section({
+        ...settled,
+        settledOverride: null,
+        settledAt: null,
+        snoozedUntil: "2026-12-21T00:00:00Z",
+      }),
+    ).toBe("snoozed");
+  }
 });

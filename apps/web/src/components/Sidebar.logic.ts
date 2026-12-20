@@ -194,13 +194,19 @@ export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
 export type SidebarSection = "pinned" | "active" | "working" | "snoozed" | "settled";
 
 export function resolveSidebarThreadSection(input: {
-  readonly snoozed: boolean;
-  readonly settled: boolean;
-  readonly pinned: boolean;
+  readonly thread: SidebarThreadSummary;
+  readonly now: string;
+  readonly configLoaded: boolean;
+  readonly aldoCloud: boolean;
 }): SidebarSection {
-  if (input.snoozed) return "snoozed";
-  if (input.settled) return "settled";
-  if (input.pinned) return "pinned";
+  // Aldo syncs the account's shell separately from its provider catalog. A
+  // sleeping machine may never supply a config, even after a full reload.
+  const { thread } = input;
+  if (input.aldoCloud || input.configLoaded) {
+    if (effectiveSnoozed(thread, { now: input.now })) return "snoozed";
+    if (thread.settledOverride === "settled") return "settled";
+  }
+  if (thread.pinnedAt != null) return "pinned";
   return "active";
 }
 

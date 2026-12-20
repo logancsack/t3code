@@ -212,6 +212,7 @@ it("refreshes the shared shell cache once per changed batch and leaves dormant r
     environmentId: id,
     shell: { snapshotSequence: 3 },
     serverConfig: null,
+    fromDirectory: true,
   });
   expect(host.refreshed.mock.calls.filter(([atom]) => atom === "cached-shells")).toHaveLength(1);
   expect(host.refreshed).not.toHaveBeenCalledWith(id);
@@ -255,4 +256,57 @@ it("waits for successful cache writes before bulk refresh when another shell fai
   finishWrite();
   await syncing;
   expect(host.refreshed.mock.calls.filter(([atom]) => atom === "cached-shells")).toHaveLength(1);
+});
+
+it("retries a stale response and a failed cache write without needing a newer directory", async () => {
+  const id = EnvironmentId.make("aldo-sleeping");
+  const environment: AldoEnvironment = {
+    environmentId: id,
+    threadId: "sleeping",
+    label: "Sleeping",
+    repo: "",
+    branch: "",
+    state: "stopped",
+    shellSequence: 4,
+  };
+  const settled = { snapshotSequence: 4, threads: [{ id: "one", settledOverride: "settled" }] };
+  host.shells = {
+    sleeping: { snapshotSequence: 3, threads: [{ id: "one", settledOverride: null }] },
+  };
+  (await import("./shells")).installAldoShellSync();
+  await host.sync!([environment]);
+  expect(host.seedShells).not.toHaveBeenCalled();
+  host.shells = { sleeping: settled };
+  host.seedShells.mockRejectedValueOnce(new Error("temporary storage error"));
+  await host.sync!([environment]);
+  await host.sync!([environment]);
+  expect(host.seedShells).toHaveBeenCalledTimes(2);
+  expect(host.seedShells.mock.calls.at(-1)?.[0].shell).toEqual(settled);
+});
+
+it("applies a newer listing received while a sleeping machine's older shell is downloading", async () => {
+  const environment: AldoEnvironment = {
+    environmentId: "aldo-sleeping",
+    threadId: "sleeping",
+    label: "Sleeping",
+    repo: "",
+    branch: "",
+    state: "stopped",
+    shellSequence: 3,
+  };
+  const first = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  host.seedShells.mockImplementationOnce(() => {
+    started.resolve();
+    return first.promise;
+  });
+  (await import("./shells")).installAldoShellSync();
+  host.shells = { sleeping: { snapshotSequence: 3 } };
+  const older = host.sync!([environment]);
+  await started.promise;
+  host.shells = { sleeping: { snapshotSequence: 4 } };
+  const newer = host.sync!([{ ...environment, shellSequence: 4 }]);
+  first.resolve();
+  await Promise.all([older, newer]);
+  expect(host.seedShells.mock.calls.map(([input]) => input.shell.snapshotSequence)).toEqual([3, 4]);
 });

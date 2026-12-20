@@ -22,6 +22,9 @@ export type AldoSidebarOrderInput = Pick<
   | "createdAt"
   | "updatedAt"
   | "latestRun"
+  | "latestUserMessageAt"
+  | "unsettledAt"
+  | "settledOverride"
   | "runtime"
   | "blockedOnThreadWait"
   | "hasPendingApprovals"
@@ -64,22 +67,23 @@ function aldoSidebarTier(thread: AldoSidebarOrderInput, held = false): AldoSideb
     : "done";
 }
 
-/**
- * When its work last ended: its latest run's end, or that run's start for
- * one T3 never saw end. A thread that never ran (a start that failed) goes by
- * its last change, then when it was made.
- */
+/** A rename, a settings change or settling a backlog isn't new work. */
 function aldoThreadFinishedAtMs(thread: AldoSidebarOrderInput): number {
   const run = thread.latestRun;
-  return run
-    ? firstValidTimestampMs(
-        run.completedAt,
-        run.startedAt,
-        run.requestedAt,
-        thread.updatedAt,
-        thread.createdAt,
-      )
-    : firstValidTimestampMs(thread.updatedAt, thread.createdAt);
+  return Math.max(
+    firstValidTimestampMs(run?.completedAt, run?.startedAt, run?.requestedAt, thread.createdAt),
+    firstValidTimestampMs(thread.latestUserMessageAt),
+  );
+}
+
+/** Keep a historical sweep from putting months-old work first in Settled. */
+export function sortAldoSettledThreads<T extends AldoSidebarOrderInput>(
+  threads: readonly T[],
+): T[] {
+  return threads
+    .map((thread) => ({ thread, at: aldoThreadFinishedAtMs(thread) }))
+    .sort((a, b) => b.at - a.at || a.thread.id.localeCompare(b.thread.id))
+    .map(({ thread }) => thread);
 }
 
 /**
@@ -115,6 +119,7 @@ export function sortAldoSidebarThreads<T extends AldoSidebarOrderInput>(
       const tier = aldoSidebarTier(thread, held !== undefined && !held.failed);
       const at = Math.max(
         tier === "working" ? workStartedAtMs(thread) : aldoThreadFinishedAtMs(thread),
+        thread.settledOverride === "active" ? firstValidTimestampMs(thread.unsettledAt) : 0,
         held?.atMs ?? 0,
       );
       return [thread, { rank: TIER_RANK[tier], at }] as const;

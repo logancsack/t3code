@@ -139,6 +139,7 @@ import { startNewThreadFromContext } from "../lib/chatThreadActions";
 import { isAldoCloud } from "../aldo/api";
 import { aldoSupportsGeneralThreads, subscribeAldoEnvironments } from "../aldo/directory";
 import { aldoNewThreadPlace, startAldoThread } from "../aldo/newThread";
+import { sortAldoSettledThreads } from "../aldo/sidebarOrder.logic";
 import { useAldoSidebarOrder } from "../aldo/sidebarOrder";
 import {
   AldoArchivedThreadsLink,
@@ -354,6 +355,10 @@ const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 
 const inboxReturns = createInboxReturnTracker();
 
+function orderedSettled(threads: readonly EnvironmentThreadShell[]) {
+  return isAldoCloud ? sortAldoSettledThreads(threads) : sortSettledThreads(threads);
+}
+
 type SidebarOptimisticDrop = {
   readonly key: string;
   readonly sourceSection: SidebarSection;
@@ -422,7 +427,7 @@ function resolveDraggedOrders(input: {
   const others = (list: readonly EnvironmentThreadShell[]) =>
     list.filter((candidate) => threadShellKey(candidate) !== drag.activeKey);
   return {
-    settledOrder: sortSettledThreads([
+    settledOrder: orderedSettled([
       ...others(settledThreads),
       applySidebarThreadDrop(thread, "settled", drag.occurredAt),
     ]).map(threadShellKey),
@@ -709,9 +714,10 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
       );
     } else {
       const section = resolveSidebarThreadSection({
-        snoozed: configLoaded && effectiveSnoozed(thread, { now: preciseNow }),
-        settled: configLoaded && thread.settledOverride === "settled",
-        pinned: thread.pinnedAt != null,
+        thread,
+        configLoaded,
+        aldoCloud: isAldoCloud,
+        now: preciseNow,
       });
       (section === "snoozed"
         ? snoozed
@@ -759,7 +765,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
         firstValidTimestampMs(left.snoozedUntil ?? null) -
         firstValidTimestampMs(right.snoozedUntil ?? null),
     ),
-    settledThreads: sortSettledThreads(settled),
+    settledThreads: orderedSettled(settled),
     visibleThreads: visible,
     snoozeNow: preciseNow,
   };
@@ -2756,7 +2762,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
               canRename: !fromSearch,
               supports: {
-                settlement: configLoaded,
+                settlement: isAldoCloud || configLoaded,
                 autoSettleOptOut: supportsAutoSettleOptOut,
                 snooze: configLoaded,
                 pinning: configLoaded,
@@ -3491,13 +3497,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
           {isAldoCloud && !isSearchingThreads && !aldoThreadsLoading ? (
             <AldoSidebarTasksHeading
-              count={
-                pinnedThreads.length +
-                activeThreads.length +
-                workingThreads.length +
-                snoozedThreads.length +
-                settledCount
-              }
+              count={pinnedThreads.length + activeThreads.length + workingThreads.length}
             />
           ) : null}
           {!isSearchingThreads ? (

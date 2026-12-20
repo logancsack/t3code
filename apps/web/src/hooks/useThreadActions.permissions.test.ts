@@ -130,8 +130,12 @@ vi.mock("../state/threads", () => ({
 vi.mock("../state/vcs", () => ({
   vcsEnvironment: { removeWorktree: "removeWorktree", refreshStatus: "refreshStatus" },
 }));
+vi.mock("../aldo/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../aldo/api")>()),
+  isAldoCloud: true,
+}));
 vi.mock("../state/entities", () => ({
-  readEnvironmentServerConfigLoaded: () => true,
+  readEnvironmentServerConfigLoaded: (id: string) => id !== "aldo-sleeping",
   readThreadShell: (ref: ScopedThreadRef) =>
     state.threads.find(
       (thread) => thread.environmentId === ref.environmentId && thread.id === ref.threadId,
@@ -292,6 +296,19 @@ beforeEach(() => {
 });
 
 describe("thread action permissions", () => {
+  it("allows offline Aldo settlement without provider settings only with permission", async () => {
+    const environmentId = EnvironmentId.make("aldo-sleeping");
+    const ref = { ...target, environmentId };
+    state.scopes.set(environmentId, new Set());
+    const actions = useThreadActions();
+    expect((await actions.settleThread(ref))._tag).toBe("Failure");
+    expect(state.requests).toEqual([]);
+    state.scopes.get(environmentId)!.add(AuthOrchestrationOperateScope);
+    expect((await actions.settleThread(ref))._tag).toBe("Success");
+    expect((await actions.unsettleThread(ref))._tag).toBe("Success");
+    expect(state.requests.map((r) => r.action)).toEqual(["settle", "unsettle"]);
+  });
+
   it.each(operations)("$name requires the target environment's grant", async ({ run }) => {
     const result = await run(useThreadActions(), target);
     expect(result._tag).toBe("Failure");

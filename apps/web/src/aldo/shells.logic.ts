@@ -12,6 +12,7 @@ export interface AldoShellEntry {
 
 /** A shell in this browser's cache. */
 export interface AldoCachedShell {
+  readonly fromDirectory: boolean;
   readonly sequence: number;
   readonly threadCount: number;
 }
@@ -57,7 +58,7 @@ export function planAldoShellSync<T extends AldoShellEntry>(
     const local = cached.get(environment.environmentId);
     if (environment.shellSequence === null || environment.shellSequence === undefined) {
       if (local && local.threadCount > 0) offer.push(environment);
-    } else if (environment.shellSequence > (local?.sequence ?? -1)) {
+    } else if (!local?.fromDirectory || environment.shellSequence > local.sequence) {
       download.push(environment);
     }
   }

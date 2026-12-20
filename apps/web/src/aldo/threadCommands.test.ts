@@ -5,6 +5,8 @@ type Shell = { snapshotSequence: number; threads: Array<Record<string, unknown>>
 /** This browser's cached shell of the machine, and what Aldo answers a kept command. */
 const device = vi.hoisted(() => ({
   shell: null as Shell | null,
+  newMachine: false,
+  startFailed: false,
   aldo: (): Promise<{ sequence: number | null }> => Promise.resolve({ sequence: null }),
   sent: [] as Array<{ command: unknown; patch: unknown; base: number }>,
 }));
@@ -24,7 +26,8 @@ const aldoApiMock = vi.hoisted(() => {
     isAldoCloud: true,
     isAldoEnvironmentId: (id: string) => id.startsWith("aldo-"),
     aldoMachineIsAsleep: () => true,
-    aldoMachineIsNew: () => false,
+    aldoMachineIsNew: () => device.newMachine,
+    aldoStartState: () => (device.startFailed ? { state: "failed" } : null),
     fetchAldoShells: async () => ({}),
     threadIdForEnvironment: (id: string) => id.slice("aldo-".length),
     sendAldoThreadCommand: async (
@@ -73,6 +76,8 @@ beforeEach(() => {
   device.shell = { snapshotSequence: 7, threads: [original] };
   device.aldo = () => Promise.resolve({ sequence: 8 });
   device.sent = [];
+  device.newMachine = false;
+  device.startFailed = false;
 });
 
 describe("keepAldoCommand", () => {
@@ -105,4 +110,39 @@ describe("keepAldoCommand", () => {
     await expect(keepAldoCommand("aldo-x", reorder)).rejects.toThrow("T3 refused");
     expect(device.shell).toEqual({ snapshotSequence: 7, threads: [original] });
   });
+});
+
+const settle = { type: "thread.settle", commandId: "c1", threadId: "t1" };
+
+it("settles and reopens a failed first start without retrying it or affecting new drafts", async () => {
+  device.newMachine = true;
+  expect(await keepAldoCommand("aldo-x", settle)).toBeNull();
+  device.startFailed = true;
+  expect(await keepAldoCommand("aldo-x", settle)).toEqual({ sequence: 8 });
+  expect(device.shell?.threads[0]?.settledOverride).toBe("settled");
+  device.aldo = async () => ({ sequence: 9 });
+  const reopen = { ...settle, type: "thread.unsettle", commandId: "c2" };
+  await keepAldoCommand("aldo-x", reopen);
+  expect(device.shell?.threads[0]?.settledOverride).toBe("active");
+  expect(await keepAldoCommand("aldo-x", reorder)).toBeNull();
+});
+
+it("does not persist an unconfirmed settlement or undo another device's reopen on refusal", async () => {
+  const other = { snapshotSequence: 8, threads: [{ ...original, settledOverride: "active" }] };
+  device.aldo = async () => {
+    expect(device.shell?.snapshotSequence).toBe(7);
+    device.shell = other;
+    throw new AldoApiError(409, "T3 refused");
+  };
+  await expect(keepAldoCommand("aldo-x", settle)).rejects.toThrow("T3 refused");
+  expect(device.shell).toEqual(other);
+});
+
+it("does not replay an old settle as a new user choice after a conflicting update", async () => {
+  device.aldo = async () => {
+    throw new AldoApiError(412, "Aldo has a newer copy");
+  };
+  await expect(keepAldoCommand("aldo-x", settle)).rejects.toThrow("newer copy");
+  expect(device.sent).toHaveLength(1);
+  expect(device.shell?.threads[0]?.settledOverride).toBeNull();
 });

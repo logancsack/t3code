@@ -91,6 +91,18 @@ function ownShellComing(environmentId: string): boolean {
   return state !== "stopped" && state !== "failed";
 }
 
+/** Dormant machines read the shared cache. Registered ones also hold a local copy. */
+function refreshRegisteredShell(environmentId: string): void {
+  const id = environmentId as EnvironmentId;
+  if (
+    phaseOf(id) !== undefined &&
+    !ownShellComing(id) &&
+    !appAtomRegistry.get(environmentCatalog.dormantEnvironmentIdsAtom).has(id)
+  ) {
+    appAtomRegistry.refresh(environmentShell.stateAtom(id));
+  }
+}
+
 /** Copies these machines' shells from Aldo into the cache. Returns the thread ids Aldo sent. */
 async function download(environments: ReadonlyArray<AldoEnvironment>): Promise<Set<string>> {
   const shells = await fetchAldoShells(environments.map((environment) => environment.threadId));
@@ -101,26 +113,19 @@ async function download(environments: ReadonlyArray<AldoEnvironment>): Promise<S
       const shell = shells[environment.threadId] as { snapshotSequence?: unknown } | undefined;
       // A machine coming up for a thread shown here: its own shell is moments away.
       if (!shell || ownShellComing(environmentId) || aldoShowsStartingThread(environmentId)) return;
-      // One that doesn't decode isn't fetched again until the machine reports another.
-      known.set(environmentId, environment.shellSequence ?? -1);
+      // The directory may have advanced while a different tab's fetch was in flight.
+      const sequence = shell.snapshotSequence;
+      if (typeof sequence !== "number" || sequence < (environment.shellSequence ?? 0)) return;
       await seedEnvironmentCache({
         environmentId: environmentId as EnvironmentId,
         shell,
         serverConfig: null,
+        fromDirectory: true,
       });
+      // A failed write must remain eligible on the next read of this same directory.
+      known.set(environmentId, sequence);
       changed = true;
-      if (typeof shell.snapshotSequence === "number")
-        known.set(environmentId, shell.snapshotSequence);
-      // Already registered: its shell reloads from the cache. (One registering later reads it then.)
-      if (
-        phaseOf(environmentId) !== undefined &&
-        !ownShellComing(environmentId) &&
-        !appAtomRegistry
-          .get(environmentCatalog.dormantEnvironmentIdsAtom)
-          .has(environmentId as EnvironmentId)
-      ) {
-        appAtomRegistry.refresh(environmentShell.stateAtom(environmentId as EnvironmentId));
-      }
+      refreshRegisteredShell(environmentId);
     }),
   );
   if (changed) appAtomRegistry.refresh(environmentShell.cachedStatesAtom);
@@ -252,7 +257,19 @@ async function sync(environments: ReadonlyArray<AldoEnvironment>): Promise<void>
   const cached = await readCachedShells(
     candidates.map((environment) => environment.environmentId as EnvironmentId),
   );
-  for (const [environmentId, shell] of cached) known.set(environmentId, shell.sequence);
+  // Another tab can have saved the directory's version already. No download
+  // is needed, but the rows this tab is showing still have to be replaced.
+  let changed = false;
+  for (const [environmentId, shell] of cached) {
+    if (!shell.fromDirectory) continue;
+    const previous = known.get(environmentId);
+    if (previous !== undefined && shell.sequence > previous) {
+      changed = true;
+      refreshRegisteredShell(environmentId);
+    }
+    known.set(environmentId, shell.sequence);
+  }
+  if (changed) appAtomRegistry.refresh(environmentShell.cachedStatesAtom);
   const plan = planAldoShellSync(candidates, cached);
 
   for (const environment of candidates) {
@@ -304,8 +321,9 @@ function forgetLiveModelsChecked(
 ): void {
   let forgot = false;
   for (const [environmentId, presentation] of presentations) {
-    if (isLivePhase(presentation.connection.phase) && modelsChecked.delete(environmentId)) {
-      forgot = true;
+    if (isLivePhase(presentation.connection.phase)) {
+      known.delete(environmentId);
+      if (modelsChecked.delete(environmentId)) forgot = true;
     }
   }
   if (forgot) keepModelsChecked();
@@ -322,8 +340,14 @@ export function installAldoShellSync(): void {
     directory = environments;
     // Not waited for: a machine that registers first reloads its models once they're in.
     void seedModels(environments);
-    // One at a time: a fetch that comes while one runs (slow Aldo) waits for it.
-    running ??= sync(environments).finally(() => {
+    // Coalesce overlapping listings, but always reconcile the latest one.
+    running ??= (async () => {
+      let current = environments;
+      do {
+        current = directory;
+        await sync(current);
+      } while (current !== directory);
+    })().finally(() => {
       running = null;
       if (synced) return;
       synced = true;
