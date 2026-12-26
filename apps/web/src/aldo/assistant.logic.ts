@@ -50,6 +50,9 @@ export interface AldoAssistantAction {
   readonly failureReason?: string;
   /** Which request a failed call was, so a later try of it replaces this line (`requestOf`). */
   readonly request?: string;
+  /** A message refused as new work, replaced by a start using that thread's workspace. */
+  readonly redirected?: true;
+  readonly redirectAsked?: string;
   readonly open?: AldoOpenTarget;
   /** A page it made or opened (a preview, a pull request), in a new tab. */
   readonly href?: string;
@@ -524,9 +527,27 @@ export function actionFor(call: AldoFunctionCall, outcome: unknown): AldoAssista
     ...(typeof error === "string" ? { detail: error } : {}),
     ...(failureReason ? { failureReason } : {}),
     ...(typeof error === "string" && request ? { request } : {}),
+    ...(typeof error === "string" &&
+    call.name === "message_thread" &&
+    (outcome as { redirected?: unknown } | null)?.redirected === true
+      ? {
+          redirected: true as const,
+          ...(typeof call.arguments.asked === "string"
+            ? { redirectAsked: call.arguments.asked }
+            : {}),
+        }
+      : {}),
     ...(open ? { open } : {}),
     ...(href ? { href } : {}),
   };
+}
+
+/** The source thread whose workspace a start uses. */
+function startSourceOf(call: AldoFunctionCall): DeliveryTarget | undefined {
+  const like = call.arguments.like_thread;
+  if (call.name !== "start_thread" || call.arguments.in !== "same_as_thread") return undefined;
+  const threadId = typeof like === "string" ? like.trim().split(":")[0] : "";
+  return threadId ? { threadId, convPrefix: null } : undefined;
 }
 
 /**
@@ -538,7 +559,8 @@ export function actionFor(call: AldoFunctionCall, outcome: unknown): AldoAssista
  * at a time, so the line of the first try is already there. Only this
  * response's own lines go: those after the user's last words, and from `from`
  * on (the call screen shows the entries from where the call began). A try
- * Aldo didn't run for want of the user's words (`unasked`) is no try.
+ * Aldo didn't run for want of the user's words (`unasked`) is no try. A message
+ * Aldo refused as new work is replaced by its matching start's final outcome.
  */
 export function withoutRetriedFailures<
   T extends {
@@ -546,6 +568,8 @@ export function withoutRetriedFailures<
     readonly role?: string;
     readonly failed?: boolean;
     readonly request?: string;
+    readonly redirected?: true;
+    readonly redirectAsked?: string;
   },
 >(entries: ReadonlyArray<T>, call: AldoFunctionCall, outcome: unknown, from = 0): ReadonlyArray<T> {
   if ((outcome as { unasked?: unknown } | null)?.unasked === true) return entries;
@@ -559,6 +583,7 @@ export function withoutRetriedFailures<
   const deliveryTarget = deliveryTargetOf(call, outcome);
   // A failed delivery call must not wipe an earlier failed delivery call unless it is an explicit start retry.
   if (deliveryTarget && failed) return entries;
+  const instead = startSourceOf(call);
   const spoken = entries.findLastIndex((e) => e.kind === "message" && e.role === "user");
   const start = Math.max(from, spoken + 1);
   const kept = entries.filter(
@@ -567,7 +592,15 @@ export function withoutRetriedFailures<
       !(
         e.kind === "action" &&
         e.failed &&
-        (deliveryTarget ? sameDeliveryRequest(e.request, deliveryTarget) : e.request === request)
+        ((deliveryTarget
+          ? sameDeliveryRequest(e.request, deliveryTarget)
+          : e.request === request) ||
+          (instead &&
+            e.redirected &&
+            sameDeliveryRequest(e.request, instead) &&
+            (e.redirectAsked === undefined ||
+              typeof call.arguments.asked !== "string" ||
+              e.redirectAsked === call.arguments.asked)))
       ),
   );
   return kept.length === entries.length ? entries : kept;
