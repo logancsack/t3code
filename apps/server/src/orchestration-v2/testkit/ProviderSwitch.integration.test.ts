@@ -132,6 +132,7 @@ function makeTestAdapter(input: {
   readonly liveSelection?: boolean;
   readonly nonBlockingStart?: boolean;
   readonly steeredSelections?: Ref.Ref<ReadonlyArray<ModelSelection | undefined>>;
+  readonly runtimePolicies?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterV2RuntimePolicy>>;
   /** A tool call the held turn reports running before it holds. */
   readonly heldRunningToolCall?: {
     readonly id: TurnItemId;
@@ -304,6 +305,11 @@ function makeTestAdapter(input: {
                     input.refusalCause ?? new ClaudeBackgroundWorkBlocksQueryReplacementError(),
                 });
               yield* Effect.yieldNow;
+              if (input.runtimePolicies !== undefined)
+                yield* Ref.update(input.runtimePolicies, (policies) => [
+                  ...policies,
+                  turnInput.runtimePolicy,
+                ]);
               yield* Ref.update(input.capturedTurns, (turns) => [
                 ...turns,
                 {
@@ -3150,7 +3156,7 @@ describe("orchestration v2 provider switching", () => {
       readonly claudeStopsOnInterrupt?: boolean;
       readonly claudeCapabilities?: OrchestrationV2ProviderCapabilities;
       readonly targetModelSelection?: ModelSelection;
-      readonly deliveryIntent?: "auto" | "steer";
+      readonly deliveryIntent?: "auto" | "steer" | "restart";
       readonly liveSelection?: boolean;
     } = {},
   ) {
@@ -3160,6 +3166,9 @@ describe("orchestration v2 provider switching", () => {
     const release = yield* Deferred.make<void>();
     const interruptRequested = yield* Deferred.make<void>();
     const interruptCount = yield* Ref.make(0);
+    const runtimePolicies = yield* Ref.make<
+      ReadonlyArray<ProviderAdapter.ProviderAdapterV2RuntimePolicy>
+    >([]);
     const steeredSelections = yield* Ref.make<ReadonlyArray<ModelSelection | undefined>>([]);
     const threadId = ThreadId.make(`thread:steer-provider-switch:${key}`);
     const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
@@ -3175,6 +3184,7 @@ describe("orchestration v2 provider switching", () => {
         interruptRequested,
         interruptCount,
         steeredSelections,
+        runtimePolicies,
         nonBlockingStart: options.claudeStopsOnInterrupt === true || options.liveSelection === true,
         ...(options.liveSelection === undefined ? {} : { liveSelection: options.liveSelection }),
         ...(options.claudeStopsOnInterrupt ? { interruptedRunOrdinals: new Set([1]) } : {}),
@@ -3194,7 +3204,6 @@ describe("orchestration v2 provider switching", () => {
         name: `steer-provider-switch-${key}`,
         runtimePolicyOverride: {
           cwd,
-          approvalPolicy: "never",
           sandboxPolicy: {
             type: "readOnly",
             access: { type: "fullAccess" },
@@ -3288,6 +3297,7 @@ describe("orchestration v2 provider switching", () => {
       interruptRequested,
       interruptCount,
       steeredSelections,
+      runtimePolicies,
       capturedTurns,
       layer,
       startClaudeTurn,
@@ -3346,7 +3356,11 @@ describe("orchestration v2 provider switching", () => {
           const queued = afterSteer.runs.at(-1);
           assert.equal(queued?.status, "queued");
           assert.equal(queued?.providerInstanceId, CODEX_MODEL_SELECTION.instanceId);
-          assert.isUndefined(queued?.steerWhenReadyRunId);
+          if (phase === "has no provider session yet") {
+            assert.equal(queued?.steerWhenReadyRunId, afterSteer.runs[0]?.id);
+          } else {
+            assert.isUndefined(queued?.steerWhenReadyRunId);
+          }
           assert.isFalse(
             afterSteer.turnItems.some((item) => item.type === "run_interrupt_request"),
           );
@@ -3373,6 +3387,171 @@ describe("orchestration v2 provider switching", () => {
           assert.include(codexTurn.text, "Continue with Codex");
           assert.include(codexTurn.text, "Current Claude turn");
           assert.include(codexTurn.text, "Claude finished the current turn");
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.live("keeps an explicitly queued message behind a turn that starts afterward", () =>
+    Effect.gen(function* () {
+      const sessionGate = yield* Deferred.make<void>();
+      const harness = yield* steerProviderSwitchHarness("explicit-startup-queue", sessionGate);
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        yield* harness.startClaudeTurn;
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("explicit-queue"),
+          threadId: harness.threadId,
+          messageId: MessageId.make("message:explicit-queue"),
+          text: "Do this after the current work",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const pending = yield* orchestrator.getThreadProjection(harness.threadId);
+        assert.isUndefined(pending.runs[1]?.steerWhenReadyRunId);
+        yield* Deferred.succeed(sessionGate, undefined);
+        yield* Deferred.await(harness.started);
+        yield* harness.markClaudeTurnRunning;
+        assert.lengthOf(yield* Ref.get(harness.capturedTurns), 1);
+        assert.equal(yield* Ref.get(harness.interruptCount), 0);
+        yield* Deferred.succeed(harness.release, undefined);
+        yield* orchestrator.streamStoredEvents.pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.threadId === harness.threadId &&
+              event.payload.ordinal === 2 &&
+              event.payload.status === "completed",
+          ),
+          Stream.runHead,
+          Effect.andThen(worker.drain()),
+        );
+        assert.lengthOf(yield* Ref.get(harness.capturedTurns), 2);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.live.each(
+    (["preparing", "starting"] as const).flatMap((phase) =>
+      (["model", "access"] as const).map((change) => ({ phase, change })),
+    ),
+  )(
+    "applies a $change change received while $phase at the first running boundary",
+    ({ phase, change }) =>
+      Effect.gen(function* () {
+        const sessionGate = yield* Deferred.make<void>();
+        const harness = yield* steerProviderSwitchHarness(
+          `startup-boundary-${phase}-${change}`,
+          sessionGate,
+          {
+            claudeStopsOnInterrupt: true,
+            deliveryIntent: change === "access" ? "restart" : "auto",
+            targetModelSelection:
+              change === "access" ? CLAUDE_MODEL_SELECTION : CODEX_MODEL_SELECTION,
+          },
+        );
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          yield* harness.startClaudeTurn;
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(harness.threadId)).thread.runtimeMode,
+            "full-access",
+          );
+          if (phase === "preparing") {
+            const before = yield* orchestrator.getThreadProjection(harness.threadId);
+            const sink = yield* EventSink.EventSinkV2;
+            yield* sink.write({
+              events: [
+                {
+                  id: EventId.make(`event:preparing:${harness.threadId}`),
+                  type: "run.updated",
+                  threadId: harness.threadId,
+                  runId: before.runs[0]!.id,
+                  providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+                  occurredAt: yield* DateTime.now,
+                  payload: { ...before.runs[0]!, status: "preparing" },
+                },
+              ],
+            });
+          }
+          if (change === "access") {
+            yield* orchestrator.dispatch({
+              type: "thread.runtime-mode.set",
+              commandId: CommandId.make(`access:${harness.threadId}`),
+              threadId: harness.threadId,
+              runtimeMode: "approval-required",
+            });
+          }
+          yield* harness.steerToCodex;
+          yield* harness.steerToCodex;
+          const pending = yield* orchestrator.getThreadProjection(harness.threadId);
+          assert.equal(pending.runs[1]?.steerWhenReadyRunId, pending.runs[0]?.id);
+          if (phase === "preparing") {
+            const sink = yield* EventSink.EventSinkV2;
+            yield* sink.write({
+              events: [
+                {
+                  id: EventId.make(`event:prepared:${harness.threadId}`),
+                  type: "run.updated",
+                  threadId: harness.threadId,
+                  runId: pending.runs[0]!.id,
+                  providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+                  occurredAt: yield* DateTime.now,
+                  payload: { ...pending.runs[0]!, status: "starting" },
+                },
+              ],
+            });
+          }
+          yield* Deferred.succeed(sessionGate, undefined);
+          yield* Deferred.await(harness.started);
+          yield* worker.drain();
+          yield* harness.markClaudeTurnRunning;
+          yield* Deferred.await(harness.interruptRequested);
+          yield* Deferred.succeed(harness.release, undefined);
+          yield* orchestrator.streamStoredEvents.pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "run.updated" &&
+                event.threadId === harness.threadId &&
+                event.payload.ordinal === 3 &&
+                event.payload.status === "completed",
+            ),
+            Stream.runHead,
+            Effect.andThen(worker.drain()),
+          );
+          const projection = yield* orchestrator.getThreadProjection(harness.threadId);
+          assert.deepEqual(
+            projection.runs.map((run) => run.status),
+            ["interrupted", "cancelled", "completed"],
+          );
+          assert.equal(projection.runs[2]?.userMessageId, pending.runs[1]?.userMessageId);
+          assert.lengthOf(
+            projection.messages.filter((message) => message.id === pending.runs[1]?.userMessageId),
+            1,
+          );
+          assert.equal(yield* Ref.get(harness.interruptCount), 1);
+          const turns = yield* Ref.get(harness.capturedTurns);
+          assert.lengthOf(turns, 2);
+          assert.deepEqual(
+            turns[1]?.modelSelection,
+            change === "access" ? CLAUDE_MODEL_SELECTION : CODEX_MODEL_SELECTION,
+          );
+          if (change === "access") {
+            assert.equal(projection.thread.runtimeMode, "approval-required");
+            const policies = yield* Ref.get(harness.runtimePolicies);
+            assert.deepEqual(
+              policies.map((policy) => policy.runtimeMode),
+              ["approval-required", "approval-required"],
+            );
+            assert.equal(turns[0]?.providerThreadId, turns[1]?.providerThreadId);
+          } else {
+            assert.include(turns[1]!.text, "Current Claude turn");
+          }
+          assert.include(turns[1]!.text, "Continue with Codex");
         }).pipe(Effect.provide(harness.layer));
       }),
   );
@@ -3404,6 +3583,61 @@ describe("orchestration v2 provider switching", () => {
         yield* Deferred.succeed(harness.release, undefined);
       }).pipe(Effect.provide(harness.layer));
     }),
+  );
+
+  it.live(
+    "resumes once with reduced permissions when the mode change stops the active session",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* steerProviderSwitchHarness("active-access-change", undefined, {
+          claudeStopsOnInterrupt: true,
+          targetModelSelection: CLAUDE_MODEL_SELECTION,
+          deliveryIntent: "restart",
+        });
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          yield* harness.startClaudeTurn;
+          yield* Deferred.await(harness.started);
+          yield* worker.drain();
+          yield* harness.markClaudeTurnRunning;
+          assert.deepEqual(
+            (yield* Ref.get(harness.runtimePolicies)).map((policy) => policy.runtimeMode),
+            ["full-access"],
+          );
+          yield* orchestrator.dispatch({
+            type: "thread.runtime-mode.set",
+            commandId: CommandId.make(`access:${harness.threadId}`),
+            threadId: harness.threadId,
+            runtimeMode: "approval-required",
+          });
+          yield* harness.steerToCodex;
+          yield* harness.steerToCodex;
+          yield* Deferred.succeed(harness.release, undefined);
+          yield* orchestrator.streamStoredEvents.pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "run.updated" &&
+                event.threadId === harness.threadId &&
+                event.payload.ordinal === 2 &&
+                event.payload.status === "completed",
+            ),
+            Stream.runHead,
+            Effect.andThen(worker.drain()),
+          );
+          const projection = yield* orchestrator.getThreadProjection(harness.threadId);
+          assert.deepEqual(
+            projection.runs.map((run) => run.status),
+            ["interrupted", "completed"],
+          );
+          assert.equal(projection.runs[0]?.providerThreadId, projection.runs[1]?.providerThreadId);
+          assert.deepEqual(
+            (yield* Ref.get(harness.runtimePolicies)).map((policy) => policy.runtimeMode),
+            ["full-access", "approval-required"],
+          );
+          assert.lengthOf(yield* Ref.get(harness.capturedTurns), 2);
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 
   it.live.each(["provider", "model"] as const)(

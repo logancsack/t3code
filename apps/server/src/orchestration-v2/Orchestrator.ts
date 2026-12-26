@@ -7469,6 +7469,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = applyToProjection(projection, event);
     }
     let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
+    let restartWhenReady = false;
     let dispatchMode = resolveMessageDispatchIntent(
       projection,
       command.dispatchMode,
@@ -7481,9 +7482,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.providerTurns.filter((candidate) => candidate.nodeId === target?.rootNodeId),
         target?.activeAttemptId,
       );
+      const targetMessage = projection.messages.find(
+        (message) => message.id === target?.userMessageId,
+      );
       // The client may still show a running turn while its completion is being
       // projected. Preserve the submission as a new turn when steering is too late.
-      if (
+      if (targetMessage !== undefined && isNativeMaintenanceCommand(targetMessage)) {
+        dispatchMode = { type: "queue_after_active" };
+      } else if (
         target !== undefined &&
         (target.status === "completed" ||
           (dispatchMode.type === "restart_active" && !isActiveRun(target)) ||
@@ -7495,6 +7501,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 turn.status !== "running"))))
       ) {
         dispatchMode = { type: "start_immediately" };
+      } else if (
+        dispatchMode.type === "restart_active" &&
+        target !== undefined &&
+        (target.status === "preparing" ||
+          target.status === "starting" ||
+          (target.status === "running" && (turn === undefined || turn.status === "pending")))
+      ) {
+        restartWhenReady = true;
+        dispatchMode = { type: "steer_active", targetRunId };
       }
     }
     // Stop leaves the run reading as running until its provider stops. A plain
@@ -7726,11 +7741,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (dispatchMode.type === "restart_active" && !isNativeMaintenanceCommand(command)) {
       const targetRunId = dispatchMode.targetRunId;
       const target = projection.runs.find((run) => run.id === targetRunId);
-      const providerSessionId = projection.providerThreads.find(
-        (candidate) => candidate.id === target?.providerThreadId,
-      )?.providerSessionId;
-      const turns = projection.providerSessions.find((session) => session.id === providerSessionId)
-        ?.capabilities.turns;
+      const turns =
+        target === undefined
+          ? undefined
+          : (providerTurnCapabilities(projection, target) ??
+            (yield* providerAdapters.get(target.providerInstanceId).pipe(
+              Effect.flatMap((adapter) => adapter.getCapabilities()),
+              mapDispatchError(command),
+            )).turns);
       const targetMessage = projection.messages.find(
         (message) => message.id === target?.userMessageId,
       );
@@ -7865,6 +7883,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             payload: { ...sourcePlan, status: "completed" },
           });
 
+    const startingRun = projection.runs.findLast(
+      (run) => run.status === "preparing" || run.status === "starting",
+    );
+    if (
+      dispatchMode.type === "queue_after_active" &&
+      personMessage &&
+      command.deliveryIntent !== undefined &&
+      !freshContext &&
+      goalCommand === null &&
+      startingRun !== undefined &&
+      !projection.messages.some(
+        (message) =>
+          message.id === startingRun.userMessageId && isNativeMaintenanceCommand(message),
+      ) &&
+      !(yield* stopReachedRun(command, command.threadId, startingRun.id))
+    ) {
+      const capabilities = yield* providerAdapters.get(startingRun.providerInstanceId).pipe(
+        Effect.flatMap((adapter) => adapter.getCapabilities()),
+        mapDispatchError(command),
+      );
+      if (
+        capabilities.turns.supportsActiveSteering ||
+        (capabilities.turns.supportsInterrupt &&
+          capabilities.turns.supportsSteeringByInterruptRestart)
+      ) {
+        dispatchMode = { type: "steer_active", targetRunId: startingRun.id };
+      }
+    }
     let steerWhenReadyRunId: RunId | undefined;
     if (dispatchMode.type === "steer_active") {
       const targetRunId = dispatchMode.targetRunId;
@@ -8195,7 +8241,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: modelSelection.instanceId,
         providerThreadId: queuedProviderThread.id,
         providerTurnId: null,
-        reason: "initial",
+        reason:
+          restartWhenReady && steerWhenReadyRunId !== undefined ? "steering_restart" : "initial",
         status: "pending",
         startedAt: null,
         completedAt: null,
@@ -12074,13 +12121,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       },
     });
 
-    yield* dispatchSteerIntoRun({
-      command,
-      events,
-      effects,
-      projection,
+    const message = {
       modelSelection,
-      targetRunId: command.targetRunId,
       messageId: queuedMessage.id,
       text: queuedMessage.text,
       attachments: queuedMessage.attachments,
@@ -12099,6 +12141,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(queuedMessage.idleCompaction === undefined
         ? {}
         : { idleCompaction: queuedMessage.idleCompaction }),
+    };
+    if (
+      queuedMessage.createdBy === "user" &&
+      queuedMessage.scheduledTaskId === undefined &&
+      target !== undefined &&
+      (queuedAttempt.reason === "steering_restart" ||
+        !modelSelectionsEqual(target.modelSelection, modelSelection))
+    ) {
+      return yield* dispatchMessage(
+        {
+          ...message,
+          type: "message.dispatch",
+          commandId: command.commandId,
+          threadId: command.threadId,
+          deliveryIntent: queuedAttempt.reason === "steering_restart" ? "restart" : "steer",
+          ...(queuedRun.sourcePlanRef === undefined
+            ? {}
+            : { sourcePlanRef: queuedRun.sourcePlanRef }),
+          ...(queuedRun.manualContinuationOfRunId === undefined
+            ? {}
+            : { manualContinuationOfRunId: queuedRun.manualContinuationOfRunId }),
+          dispatchMode: { type: "steer_active", targetRunId: command.targetRunId },
+        },
+        events,
+        effects,
+      );
+    }
+    yield* dispatchSteerIntoRun({
+      ...message,
+      command,
+      events,
+      effects,
+      projection,
+      targetRunId: command.targetRunId,
       forceRestart: false,
     });
   });

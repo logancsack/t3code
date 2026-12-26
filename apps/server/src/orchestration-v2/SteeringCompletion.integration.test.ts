@@ -1221,6 +1221,63 @@ it.effect("keeps a message queued when send now races with a running turn", () =
   }),
 );
 
+it.effect.each(
+  (["/compact", "/logout"] as const).flatMap((maintenance) =>
+    (["auto", "restart"] as const).map((deliveryIntent) => ({ maintenance, deliveryIntent })),
+  ),
+)("queues $deliveryIntent input behind active $maintenance", ({ maintenance, deliveryIntent }) =>
+  Effect.gen(function* () {
+    const { started, steered, interrupted, layer, startFirstTurn } =
+      yield* nextTurnSelectionHarness(
+        `maintenance-${maintenance.slice(1)}-${deliveryIntent}`,
+        true,
+        false,
+      );
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const threadId = yield* startFirstTurn;
+      const before = yield* orchestrator.getThreadProjection(threadId);
+      const message = before.messages.find(
+        (message) => message.id === before.runs[0]?.userMessageId,
+      )!;
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make(`maintenance:${threadId}`),
+            type: "message.updated",
+            threadId,
+            runId: before.runs[0]!.id,
+            occurredAt: yield* DateTime.now,
+            payload: { ...message, text: maintenance },
+          },
+        ],
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("follow-up"),
+        threadId,
+        messageId: MessageId.make("message:follow-up"),
+        text: "Continue with the new instructions",
+        attachments: [],
+        deliveryIntent,
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(after.runs[0]?.status, "running");
+      assert.equal(after.runs[1]?.status, "queued");
+      assert.isUndefined(after.runs[1]?.steerWhenReadyRunId);
+      assert.lengthOf(started, 1);
+      assert.deepEqual(interrupted, []);
+      assert.deepEqual(steered, []);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
 // regression: #19210 a provider that can restart the turn must still steer, since restarting ends its native subagents
 it.effect(
   "steers a changed turn-scoped selection into a running turn the provider could restart",
