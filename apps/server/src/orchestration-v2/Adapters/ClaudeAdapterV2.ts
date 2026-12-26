@@ -14382,6 +14382,22 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               message: { ...turnInput.message, text: "/compact" },
             }),
           steerTurn,
+          canApplySelectionLive: Effect.fn("ClaudeAdapterV2.canApplySelectionLive")(
+            function* (modelSelection) {
+              const existing = yield* Ref.get(queryContext);
+              const current = yield* Ref.get(activeTurn);
+              if (existing === null || current === null) return false;
+              const next = compileClaudeModelSelection(
+                modelSelection,
+                yield* routedCatalogFor(existing),
+              );
+              return (
+                canApplyClaudeSelectionLive(existing.selection, next) &&
+                (existing.selection.apiModelId === next.apiModelId ||
+                  existing.openedPermissionMode === current.queryPolicy.permissionMode)
+              );
+            },
+          ),
           mcpApps: {
             listTools: Effect.fn("ClaudeAdapterV2.listMcpTools")(function* ({
               providerThread,

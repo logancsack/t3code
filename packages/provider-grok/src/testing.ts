@@ -1,5 +1,6 @@
 export {
   GROK_DEFAULT_INSTANCE_ID,
+  GrokProviderCapabilitiesV2,
   GROK_PROVIDER,
   grokLaunchRuntimeMode,
   makeGrokAcpAdapterFlavor,

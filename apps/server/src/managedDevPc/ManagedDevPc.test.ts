@@ -45,6 +45,7 @@ const existingThread = {
 const layerWith = (input: {
   readonly shell?: OrchestrationV2ThreadShell | null;
   readonly captured: OrchestrationV2ServerCommand[];
+  readonly receipts?: ReadonlySet<string>;
   readonly dispatch?: (
     command: OrchestrationV2ServerCommand,
   ) => ReturnType<ThreadManagementService.ThreadManagementService["Service"]["dispatch"]>;
@@ -55,7 +56,7 @@ const layerWith = (input: {
       Layer.mock(ThreadManagementService.ThreadManagementService)({
         getThreadShell: () =>
           Effect.succeed(input.shell === undefined ? existingThread : input.shell),
-        hasReceipt: () => Effect.succeed(false),
+        hasReceipt: (commandId) => Effect.succeed(input.receipts?.has(commandId) ?? false),
         dispatch: (command) => {
           input.captured.push(command);
           return (
@@ -121,9 +122,9 @@ it.effect("starts work on an approved plan with one command: leaves plan mode, t
   }).pipe(Effect.provide(layerWith({ captured })));
 });
 
-it.effect(
-  "hands a running turn the message to steer or queue, and continues a settled one by id",
-  () => {
+it.effect.each(["ordinary", "access change", "replayed access change"] as const)(
+  "delivers %s to a running turn and continues a settled one by id",
+  (scenario) => {
     const captured: OrchestrationV2ServerCommand[] = [];
     return Effect.gen(function* () {
       yield* dispatch({
@@ -132,12 +133,13 @@ it.effect(
         threadId,
         message: { messageId: "msg-2", role: "user", text: "Carry on", attachments: [] },
         continuation: { turnId: "run-0" },
+        ...(scenario === "ordinary" ? {} : { runtimeMode: "full-access" }),
       });
-      expect(captured).toMatchObject([
+      expect(captured.filter((command) => command.type === "message.dispatch")).toMatchObject([
         {
           type: "message.dispatch",
           manualContinuationOfRunId: RunId.make("run-0"),
-          deliveryIntent: "auto",
+          deliveryIntent: scenario === "ordinary" ? "auto" : "restart",
           dispatchMode: { type: "queue_after_active" },
         },
       ]);
@@ -145,10 +147,14 @@ it.effect(
       Effect.provide(
         layerWith({
           captured,
+          ...(scenario === "replayed access change"
+            ? { receipts: new Set(["cmd-2:runtime-mode"]) }
+            : {}),
           shell: {
             ...existingThread,
             status: "running",
             activeRunId: RunId.make("run-1"),
+            runtimeMode: scenario === "access change" ? "approval-required" : "full-access",
             interactionMode: "default",
           },
         }),

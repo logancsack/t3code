@@ -7898,6 +7898,12 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         modelSelection: opus,
       });
       yield* harness.runtime.startTurn(input);
+      assert.isTrue(
+        yield* harness.runtime.canApplySelectionLive!({ ...opus, model: "claude-sonnet-4-6" }),
+      );
+      assert.isFalse(
+        yield* harness.runtime.canApplySelectionLive!(CLAUDE_TEST_RESTART_MODEL_SELECTION),
+      );
       yield* harness.runtime.steerTurn({
         threadId: harness.threadId,
         runId: input.runId,

@@ -3,7 +3,7 @@
  *
  * @module provider-fx/testing
  */
-export { FX_DRIVER_KIND, makeFxAdapterV2 } from "./server/adapter.ts";
+export { FxProviderCapabilitiesV2, FX_DRIVER_KIND, makeFxAdapterV2 } from "./server/adapter.ts";
 export {
   FX_ACP_CANCEL_BEHAVIOR,
   FX_SUPPORTED_RUNTIME_MODES,
