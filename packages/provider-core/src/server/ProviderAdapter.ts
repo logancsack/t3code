@@ -755,6 +755,10 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly steerTurn: (
     input: ProviderAdapterV2SteerInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
+  /** Whether steering can apply this selection without replacing the running turn. */
+  readonly canApplySelectionLive?: (
+    modelSelection: ModelSelection,
+  ) => Effect.Effect<boolean, ProviderAdapterV2Error>;
   /** Applies a thread's new selection to its running process where the provider can; otherwise it waits for the next turn. */
   readonly applyModelSelection?: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;

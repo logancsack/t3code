@@ -107,13 +107,18 @@ export function resolveMessageDispatchIntent(
   deliveryIntent?: "auto" | "steer" | "restart",
 ): MessageDispatchMode {
   const mode = resolveDeliveryIntent(projection, requestedMode, deliveryIntent);
-  if (mode.type !== "steer_active") return mode;
+  if (
+    (mode.type !== "steer_active" && mode.type !== "restart_active") ||
+    deliveryIntent === "restart"
+  )
+    return mode;
   // Compaction and sign-out cannot accept steers; queue follow-ups.
   const target = projection.runs.find((run) => run.id === mode.targetRunId);
   const targetMessage = projection.messages.find((message) => message.id === target?.userMessageId);
   if (targetMessage !== undefined && isNativeMaintenanceCommand(targetMessage)) {
     return { type: "queue_after_active" };
   }
+  if (mode.type === "restart_active") return mode;
   // A provider that can neither steer nor restart its turn takes the message after the turn.
   const turns =
     target === undefined || !isActiveRun(target)
@@ -158,13 +163,28 @@ export function followUpOwnerRun(
 }
 
 /** A provider that cannot restart its turn for new input runs a provider switch after the turn. */
-export function providerSwitchWaitsForTurn(
-  turns: OrchestrationV2ProviderCapabilities["turns"],
-): boolean {
+function providerSwitchWaitsForTurn(turns: OrchestrationV2ProviderCapabilities["turns"]): boolean {
   return (
     turns.supportsQueuedMessages &&
     !(turns.supportsInterrupt && turns.supportsSteeringByInterruptRestart)
   );
+}
+
+/**
+ * How a person's steer that switches provider reaches a turn that is running. A provider that
+ * restarts its turn for new input does so in place. One that can only be stopped is stopped and
+ * the switch runs next, first in the queue; one that cannot be stopped, a run still starting
+ * and any message not sent by a person take it after the turn.
+ */
+export function providerSwitchSteerMode(input: {
+  readonly turns: OrchestrationV2ProviderCapabilities["turns"];
+  readonly runStatus: OrchestrationV2Run["status"];
+  readonly sentByPerson: boolean;
+}): "steer_active" | "restart_active" | "queue_after_active" {
+  if (!providerSwitchWaitsForTurn(input.turns)) return "steer_active";
+  return input.sentByPerson && input.runStatus === "running" && input.turns.supportsInterrupt
+    ? "restart_active"
+    : "queue_after_active";
 }
 
 export function providerTurnCapabilities(
@@ -214,10 +234,7 @@ function resolveDeliveryIntent(
   if (capabilities?.supportsActiveSteering === true) {
     return { type: "steer_active", targetRunId: activeRun.id };
   }
-  if (capabilities?.supportsQueuedMessages === true) {
-    return { type: "queue_after_active" };
-  }
-  if (capabilities?.supportsSteeringByInterruptRestart === true) {
+  if (capabilities?.supportsInterrupt === true && capabilities.supportsSteeringByInterruptRestart) {
     return { type: "restart_active", targetRunId: activeRun.id };
   }
   return { type: "queue_after_active" };

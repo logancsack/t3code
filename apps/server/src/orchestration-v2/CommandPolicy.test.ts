@@ -15,8 +15,18 @@ import * as Effect from "effect/Effect";
 
 import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { AcpProviderCapabilitiesV2 } from "@t3tools/provider-acp/server/adapter";
 import { CursorProviderCapabilitiesV2 } from "@t3tools/provider-cursor/testing";
-import { makeGrokAcpAdapterFlavor } from "@t3tools/provider-grok/testing";
+import {
+  GrokProviderCapabilitiesV2,
+  makeGrokAcpAdapterFlavor,
+} from "@t3tools/provider-grok/testing";
+import { MuseProviderCapabilitiesV2 } from "@t3tools/provider-muse/testing";
+import { OpenCode2ProviderCapabilities } from "@t3tools/provider-opencode/testing";
+import { PiProviderCapabilitiesV2 } from "@t3tools/provider-pi/testing";
+import { KiroProviderCapabilitiesV2 } from "@t3tools/provider-kiro/testing";
+import { FxProviderCapabilitiesV2 } from "@t3tools/provider-fx/testing";
+import { AntigravityProviderCapabilitiesV2 } from "./Adapters/AntigravityAdapterV2.ts";
 import * as CommandPolicy from "./CommandPolicy.ts";
 
 const commandId = CommandId.make("command-policy-test");
@@ -98,7 +108,7 @@ it("resolves automatic message delivery from authoritative provider capabilities
       { type: "start_immediately" },
       "auto",
     ),
-    { type: "queue_after_active" },
+    { type: "restart_active", targetRunId: activeRunId },
   );
   assert.deepEqual(
     CommandPolicy.resolveMessageDispatchIntent(
@@ -282,6 +292,127 @@ it.each(["/compact", " /LOGOUT "])("queues a steer sent while %s runs", (text) =
       "restart",
     ),
     { type: "restart_active", targetRunId: activeRunId },
+  );
+});
+
+// What a person's correction and provider switch do to a running turn, per real provider profile.
+// A correction steers where the provider steers; a switch restarts the turn in place where the
+// provider can, stops the turn and runs next where it can only be stopped, and waits otherwise.
+const runningTurnProfiles = [
+  {
+    name: "claudeAgent",
+    capabilities: ClaudeProviderCapabilitiesV2,
+    correction: "steer_active",
+    switch: "restart_active",
+  },
+  {
+    name: "codex",
+    capabilities: CodexProviderCapabilitiesV2,
+    correction: "steer_active",
+    switch: "steer_active",
+  },
+  {
+    name: "opencode",
+    capabilities: OpenCode2ProviderCapabilities,
+    correction: "steer_active",
+    switch: "steer_active",
+  },
+  {
+    name: "cursor",
+    capabilities: CursorProviderCapabilitiesV2,
+    correction: "steer_active",
+    switch: "steer_active",
+  },
+  {
+    name: "grok",
+    capabilities: GrokProviderCapabilitiesV2,
+    correction: "steer_active",
+    switch: "restart_active",
+  },
+  {
+    name: "muse",
+    capabilities: MuseProviderCapabilitiesV2,
+    correction: "steer_active",
+    switch: "restart_active",
+  },
+  {
+    name: "pi",
+    capabilities: PiProviderCapabilitiesV2,
+    correction: "steer_active",
+    switch: "restart_active",
+  },
+  {
+    name: "kiro",
+    capabilities: KiroProviderCapabilitiesV2,
+    correction: "steer_active",
+    switch: "steer_active",
+  },
+  {
+    name: "fx",
+    capabilities: FxProviderCapabilitiesV2,
+    correction: "restart_active",
+    switch: "steer_active",
+  },
+  // The base profile of an ACP provider; a live session that steers with a prompt overrides it.
+  {
+    name: "acp",
+    capabilities: AcpProviderCapabilitiesV2,
+    correction: "restart_active",
+    switch: "steer_active",
+  },
+  {
+    name: "antigravity",
+    capabilities: AntigravityProviderCapabilitiesV2,
+    correction: "restart_active",
+    switch: "steer_active",
+  },
+] as const;
+
+it.each(runningTurnProfiles)(
+  "delivers a correction and a provider switch into a running $name turn",
+  ({ capabilities, correction, switch: switchMode }) => {
+    assert.deepEqual(
+      CommandPolicy.resolveMessageDispatchIntent(
+        dispatchProjection(capabilities),
+        { type: "queue_after_active" },
+        "auto",
+      ),
+      { type: correction, targetRunId: activeRunId },
+    );
+    assert.equal(
+      CommandPolicy.providerSwitchSteerMode({
+        turns: capabilities.turns,
+        runStatus: "running",
+        sentByPerson: true,
+      }),
+      switchMode,
+    );
+    // Only a person's switch into a turn that is running stops it; anything else waits for the turn.
+    if (switchMode === "restart_active") {
+      for (const [runStatus, sentByPerson] of [
+        ["running", false],
+        ["preparing", true],
+        ["starting", true],
+        ["waiting", true],
+      ] as const) {
+        assert.equal(
+          CommandPolicy.providerSwitchSteerMode({
+            turns: capabilities.turns,
+            runStatus,
+            sentByPerson,
+          }),
+          "queue_after_active",
+        );
+      }
+    }
+  },
+);
+
+it("queues a provider switch for a provider that can neither restart nor be stopped", () => {
+  const turns = { ...ClaudeProviderCapabilitiesV2.turns, supportsInterrupt: false };
+  assert.equal(
+    CommandPolicy.providerSwitchSteerMode({ turns, runStatus: "running", sentByPerson: true }),
+    "queue_after_active",
   );
 });
 

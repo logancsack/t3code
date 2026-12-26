@@ -503,6 +503,10 @@ const make = Effect.gen(function* () {
       return { sequence: launched.sequence ?? 0 };
     }
 
+    const runtimeModeChanged =
+      command.runtimeMode !== undefined &&
+      (command.runtimeMode !== shell.runtimeMode ||
+        (yield* threads.hasReceipt(CommandId.make(`${command.commandId}:runtime-mode`))));
     // As a client changes them before a turn. A replay leaves the thread as it now is.
     if (!(yield* threads.hasReceipt(command.commandId))) {
       if (command.runtimeMode !== undefined && command.runtimeMode !== shell.runtimeMode) {
@@ -542,9 +546,9 @@ const make = Effect.gen(function* () {
       ...(command.continuation === undefined
         ? {}
         : { manualContinuationOfRunId: command.continuation.turnId }),
-      // As the first model did, a running turn takes the message in where its provider steers
-      // (under that turn's id); where it cannot, the message waits for the turn to end.
-      ...(shell.activeRunId === null ? {} : { deliveryIntent: "auto" as const }),
+      ...(shell.activeRunId === null
+        ? {}
+        : { deliveryIntent: runtimeModeChanged ? ("restart" as const) : ("auto" as const) }),
       dispatchMode: { type: busy ? "queue_after_active" : "start_immediately" },
       createdBy: "user",
       creationSource: "web",
