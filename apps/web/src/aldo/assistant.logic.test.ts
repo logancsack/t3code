@@ -699,7 +699,15 @@ describe("withoutRetriedFailures", () => {
     failureReason: "Choose the project, then retry your saved request.",
   };
   const started = { result: { ref: "k3j9x0a1b2", thread } };
-  type Shown = { kind: string; role?: string; failed?: boolean; request?: string; id?: string };
+  type Shown = {
+    kind: string;
+    role?: string;
+    failed?: boolean;
+    request?: string;
+    redirected?: true;
+    redirectAsked?: string;
+    id?: string;
+  };
   const said: Shown = { kind: "message", role: "user" };
   // What the conversation shows of calls that come one at a time, as a call's do.
   const shown = (
@@ -941,6 +949,134 @@ describe("withoutRetriedFailures", () => {
       ["a1", true],
       ["s1", true],
     ]);
+  });
+
+  describe("a message Aldo refused as new work", () => {
+    const tell: AldoFunctionCall = {
+      callId: "m1",
+      name: "message_thread",
+      arguments: { thread: "aaaaaaaaaa", text: "Redo the layout.", asked: "redo the layout" },
+    };
+    const refusal = {
+      error: `That's new work, not part of "Synthetic research", so it wasn't sent. Start it in a new thread…`,
+      redirected: true,
+    };
+    const startLike = (like: string, callId = "c2", extra: Record<string, unknown> = {}) =>
+      start(callId, {
+        asked: tell.arguments.asked,
+        in: "same_as_thread",
+        like_thread: like,
+        ...extra,
+      });
+
+    it("is marked on its line, and only for the message that was refused so", () => {
+      expect(actionFor(tell, refusal)).toMatchObject({ failed: true, redirected: true });
+      expect(actionFor(tell, { error: refusal.error })?.redirected).toBeUndefined();
+      expect(actionFor(start("s"), { ...refusal })?.redirected).toBeUndefined();
+      expect(
+        actionFor(tell, { result: { status: "queued", delivered: false } })?.redirected,
+      ).toBeUndefined();
+    });
+
+    it("shows only the thread once it was started in the same workspace, by its ref or its conversation's", () => {
+      for (const like of ["aaaaaaaaaa", "aaaaaaaaaa:conv0001"]) {
+        expect(
+          ids(
+            shown([
+              [tell, refusal],
+              [startLike(like), started],
+            ]),
+          ),
+        ).toEqual([["c2", false]]);
+      }
+      const withStop = shown([
+        [tell, refusal],
+        [startLike("aaaaaaaaaa"), started],
+        [
+          {
+            callId: "c3",
+            name: "interrupt_thread",
+            arguments: { thread: "aaaaaaaaaa", asked: "stop it" },
+          },
+          { result: { ref: "aaaaaaaaaa" } },
+        ],
+      ]);
+      expect(withStop.map((e) => e.id)).toEqual(["c2", "c3"]);
+    });
+
+    it("stays when nothing followed it, or the start was for another thread or elsewhere", () => {
+      expect(ids(shown([[tell, refusal]]))).toEqual([["m1", true]]);
+      for (const [later, outcome] of [
+        [startLike("bbbbbbbbbb"), started],
+        [startLike("aaaaaaaaaa", "c2", { asked: "start a separate task" }), started],
+        [start("c2", { in: "no_repository" }), started],
+        [startLike("aaaaaaaaaa"), { error: "Not run without the user's words.", unasked: true }],
+      ] as const) {
+        expect(
+          shown([
+            [tell, refusal],
+            [later, outcome],
+          ]).map((e) => e.id),
+        ).toContain("m1");
+      }
+    });
+
+    it("shows the final start failure when the replacement thread couldn't be started", () => {
+      for (const outcome of [
+        { error: "Couldn't reach the repository." },
+        { result: { status: "failed", error: "No capacity." } },
+        { result: { status: "canceled" } },
+      ]) {
+        const entries = shown([
+          [tell, refusal],
+          [startLike("aaaaaaaaaa"), outcome],
+        ]);
+        expect(ids(entries)).toEqual([["c2", true]]);
+      }
+      expect(
+        ids(
+          shown([
+            [tell, refusal],
+            [startLike("aaaaaaaaaa", "c2"), { error: "No capacity." }],
+            [startLike("aaaaaaaaaa", "c3"), started],
+          ]),
+        ),
+      ).toEqual([["c3", false]]);
+    });
+
+    it("stays when it wasn't marked: a message that failed another way isn't a step to a thread", () => {
+      const failed = {
+        result: { status: "failed", delivered: false, error: "The machine is stopped." },
+      };
+      expect(
+        ids(
+          shown([
+            [tell, failed],
+            [startLike("aaaaaaaaaa"), started],
+          ]),
+        ),
+      ).toEqual([
+        ["m1", true],
+        ["c2", false],
+      ]);
+      expect(
+        ids(
+          shown([
+            [tell, { error: refusal.error }],
+            [startLike("aaaaaaaaaa"), started],
+          ]),
+        ),
+      ).toEqual([
+        ["m1", true],
+        ["c2", false],
+      ]);
+    });
+
+    it("is left in an earlier response, once the user has spoken again", () => {
+      const earlier = { kind: "action", ...actionFor(tell, refusal)! };
+      const entries = shown([[startLike("aaaaaaaaaa"), started]], [earlier, said]);
+      expect(entries.map((e) => e.id)).toEqual(["m1", undefined, "c2"]);
+    });
   });
 });
 
