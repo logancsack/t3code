@@ -56,11 +56,12 @@ export function simpleRailShows(input: {
   return input.cloud && input.on && !input.settings && input.assistant !== false;
 }
 
-/** The place the page shows: one on the home screen, none on a thread or another page. */
+/** The standalone Library stays selected when switching from the full sidebar. */
 export function currentSimplePlace(
   pathname: string,
   place: AldoSimplePlace,
 ): AldoSimplePlace | null {
+  if (pathname === "/library") return "library";
   return pathname === "/" ? place : null;
 }
 

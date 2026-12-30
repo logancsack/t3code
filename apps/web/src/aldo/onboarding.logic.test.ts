@@ -10,7 +10,7 @@ import {
   aldoWelcomeShows,
 } from "./onboarding.logic";
 import { ALDO_SETTINGS_NAV, aldoSettingsNav } from "./settings.logic";
-import { simpleModeFrom } from "./simpleMode.logic";
+import { currentSimplePlace, simpleModeFrom } from "./simpleMode.logic";
 import { aldoSurfacesForWork } from "./surfaces";
 
 const account = {
@@ -91,6 +91,12 @@ describe("the account read", () => {
 });
 
 describe("simple mode", () => {
+  it("keeps Library selected when switching views from its standalone page", () => {
+    expect(currentSimplePlace("/library", "aldo")).toBe("library");
+    expect(currentSimplePlace("/", "needs")).toBe("needs");
+    expect(currentSimplePlace("/routines", "library")).toBeNull();
+  });
+
   it("follows the welcome's answer until the user sets it", () => {
     expect(simpleModeFrom(null, ["business", "media"])).toBe(true);
     expect(simpleModeFrom(null, [])).toBe(true);

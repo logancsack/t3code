@@ -1029,6 +1029,8 @@ function TableCellValue(props: {
   );
 }
 
+const FIRST_DATA_ROW = "bg-blue-50 font-semibold dark:bg-blue-950";
+
 /** A whole table in the sheet: only it scrolls, its header and first column stay put, and it saves as CSV. */
 function FullTable(
   props: Omit<AldoTableArtifact, "kind"> & { readonly chart?: AldoChartArtifact },
@@ -1041,8 +1043,9 @@ function FullTable(
       {props.chart ? <ChartBody chart={props.chart} all /> : null}
       <div className="flex justify-end">
         <Button
-          size="sm"
+          size="lg"
           variant="outline"
+          className="max-w-full"
           onClick={() =>
             saveText(
               fileNameOf(props.title ?? "", "csv"),
@@ -1052,11 +1055,13 @@ function FullTable(
           }
         >
           <DownloadIcon />
-          Download CSV
+          <span className="min-w-0 truncate font-semibold text-primary dark:text-blue-300">
+            {props.title?.trim() ? `Download ${props.title.trim()} as CSV` : "Download CSV"}
+          </span>
         </Button>
       </div>
       <div className="max-h-[calc(100dvh-9rem)] overflow-auto rounded-xl border border-border/60">
-        <table className="min-w-full border-separate border-spacing-0 text-[14px]">
+        <table className="min-w-full border-separate border-spacing-0 text-[15px]">
           <thead>
             <tr>
               {props.columns.map((column, i) => (
@@ -1065,7 +1070,7 @@ function FullTable(
                   key={i}
                   scope="col"
                   className={cn(
-                    "sticky top-0 z-10 whitespace-nowrap border-border/60 border-b bg-muted px-3 py-2 text-left font-medium",
+                    "sticky top-0 z-10 whitespace-nowrap border-border/60 border-b bg-muted px-3.5 py-[13px] text-left font-medium dark:bg-card",
                     i === 0 && "left-0 z-20",
                     numeric[i] && "text-right",
                   )}
@@ -1085,8 +1090,9 @@ function FullTable(
                     key={c}
                     data-numeric={isNumberCell(cell) || undefined}
                     className={cn(
-                      "max-w-80 border-border/40 border-b px-3 py-2 align-top tabular-nums",
+                      "max-w-80 border-border/40 border-b px-3.5 py-[13px] align-top tabular-nums",
                       c === 0 && "sticky left-0 bg-background font-medium",
+                      r === 0 && !props.chart && FIRST_DATA_ROW,
                       numeric[c] && "whitespace-nowrap text-right",
                     )}
                   >
@@ -1139,8 +1145,11 @@ function Table(props: { readonly table: AldoTableArtifact }) {
           className="flex flex-col divide-y divide-border/50 sm:hidden"
         >
           {rows.map((row, r) => (
-            // oxlint-disable-next-line react/no-array-index-key -- Rows are fixed once said.
-            <div key={r} className="flex flex-col gap-1.5 py-2.5 first:pt-0.5 last:pb-0.5">
+            <div
+              // oxlint-disable-next-line react/no-array-index-key -- Rows are fixed once said.
+              key={r}
+              className={cn("flex flex-col gap-1.5 px-3 py-3 last:pb-1", r === 0 && FIRST_DATA_ROW)}
+            >
               <div className="font-semibold text-[14px] leading-5 text-foreground break-words">
                 <TableCellValue text={row[0] ?? ""} links={table.cellLinks?.[`${r}:0`]} compact />
               </div>
@@ -1155,7 +1164,7 @@ function Table(props: { readonly table: AldoTableArtifact }) {
                         data-numeric={isNumberCell(value) || undefined}
                         className={cn(
                           "min-w-0 break-words text-left text-foreground",
-                          numeric[colIndex] && "tabular-nums",
+                          numeric[colIndex] && "text-right tabular-nums",
                         )}
                       >
                         <TableCellValue
@@ -1173,7 +1182,7 @@ function Table(props: { readonly table: AldoTableArtifact }) {
         </div>
       ) : null}
       <div className={cn("min-w-0 overflow-x-auto", stackOnMobile && "hidden sm:block")}>
-        <table className="w-full border-collapse text-[14px] leading-5">
+        <table className="w-full border-collapse text-[15px] leading-5">
           <thead>
             <tr>
               {columns.map((column, i) => (
@@ -1182,7 +1191,7 @@ function Table(props: { readonly table: AldoTableArtifact }) {
                   key={i}
                   scope="col"
                   className={cn(
-                    "border-border/60 border-b pe-3 pb-1.5 align-bottom font-medium text-[12.5px] leading-4 text-muted-foreground last:pe-0",
+                    "border-border/60 border-b px-3.5 py-[13px] align-bottom font-medium text-muted-foreground",
                     column.length <= 14 ? "whitespace-nowrap" : "break-normal",
                     numeric[i] ? "text-right" : "text-left",
                   )}
@@ -1202,7 +1211,8 @@ function Table(props: { readonly table: AldoTableArtifact }) {
                     key={c}
                     data-numeric={isNumberCell(cell) || undefined}
                     className={cn(
-                      "border-border/40 border-b py-1.5 pe-3 align-top last:pe-0",
+                      "border-border/40 border-b px-3.5 py-[13px] align-top",
+                      r === 0 && FIRST_DATA_ROW,
                       numeric[c]
                         ? "whitespace-nowrap text-right tabular-nums"
                         : cell.length <= 14

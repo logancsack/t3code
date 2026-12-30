@@ -93,14 +93,15 @@ export function StateDot(props: {
         "size-2 shrink-0 rounded-full",
         queuedComputer(c)
           ? "bg-muted-foreground/50"
-          : kind === "failed" || c.progress?.verification === "failed"
+          : kind === "failed" || (c.state === "done" && c.progress?.issue === "mismatch")
             ? "bg-destructive"
             : kind || isStuck(c, props.now)
               ? "bg-warning"
               : isWorkingNow(c)
                 ? "animate-pulse bg-primary"
                 : c.state === "done"
-                  ? c.progress?.verification === "unverified"
+                  ? c.progress?.verification === "unverified" ||
+                    c.progress?.verification === "failed"
                     ? "bg-muted-foreground/50"
                     : "bg-success"
                   : "bg-muted-foreground/50",
@@ -310,7 +311,10 @@ export function AldoThreadCard(props: {
   const pullRequests = pullRequestsOf(home, c.thread, now);
   // What it asks has its own card where it came up (AldoUpNext.tsx): this one says so in its line.
   const answeredThere = kind !== null && kind !== "paused";
-  const asks = view.tone !== "quiet" && !answeredThere;
+  const check =
+    (c.progress?.verification === "failed" && ["scheduled", "done"].includes(c.state)) ||
+    c.progress?.recheck === "running";
+  const asks = (check || view.tone !== "quiet") && !answeredThere;
   const text = view.body ?? c.summary;
   const toWhatItAsks =
     kind === "plan"
@@ -382,7 +386,7 @@ export function AldoThreadCard(props: {
             {line && live ? (
               <LiveLine work={live} />
             ) : (
-              <span className="block truncate">{view.status}</span>
+              <span className={check ? "break-words" : "block truncate"}>{view.status}</span>
             )}
           </span>
         </span>
@@ -425,7 +429,7 @@ export function AldoThreadCard(props: {
             <p
               className={cn(
                 "break-words text-[14px] text-muted-foreground leading-5 dark:text-foreground/70",
-                opened ? "line-clamp-4" : "line-clamp-2",
+                !check && (opened ? "line-clamp-4" : "line-clamp-2"),
               )}
             >
               {text}

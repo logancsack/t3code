@@ -16,13 +16,13 @@ export function AldoWelcome(props: { readonly sourceReady: boolean }) {
   return (
     <div className="flex flex-col items-start gap-4">
       <section aria-labelledby="aldo-welcome-title" className={`${SURFACE} max-w-[94%] p-4 sm:p-5`}>
-        <h1 id="aldo-welcome-title" className="font-semibold text-base leading-6">
-          What would you like me to take on?
+        <h1
+          id="aldo-welcome-title"
+          className="text-[1.1875rem] leading-6 font-semibold tracking-tight"
+        >
+          What are you working on?
         </h1>
-        <p className="mt-2 text-[15px] leading-6">
-          Ask a quick question or hand me a whole project. Tell me what you want done, and I’ll ask
-          if I need anything else.
-        </p>
+        <p className="mt-2 text-[15px] leading-6">Ask a question, or tell me what you want done.</p>
       </section>
       <div className={`${SURFACE} max-w-[94%] p-4 text-sm leading-5 sm:p-5`}>
         {usage ? (
@@ -36,9 +36,9 @@ export function AldoWelcome(props: { readonly sourceReady: boolean }) {
               </Link>
             </>
           ) : usage.plan && usage.period?.status === "active" && !usage.billing?.pastDue ? (
-            <p>{usage.plan.name} is active. You can type, speak or attach a file.</p>
+            <p>{usage.plan.name} is active. Type, talk or attach a file.</p>
           ) : usage.configured && !usage.metered ? (
-            <p>Your account has included access. You can type, speak or attach a file.</p>
+            <p>Your account includes access. Type, talk or attach a file.</p>
           ) : (
             <>
               <p>

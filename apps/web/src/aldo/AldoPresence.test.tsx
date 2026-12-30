@@ -14,8 +14,9 @@ const restore = vi.hoisted(() => vi.fn(async () => undefined));
 const remove = vi.hoisted(() => vi.fn(async (_ids: ReadonlyArray<string>) => undefined));
 
 vi.mock("./assistantSession", () => ({
-  useAldoAssistant: (select: (s: { phase: string; replying: boolean }) => unknown) =>
-    select({ phase: "idle", replying: false }),
+  useAldoAssistant: (
+    select: (s: { phase: string; replying: boolean; entries: never[] }) => unknown,
+  ) => select({ phase: "idle", replying: false, entries: [] }),
 }));
 vi.mock("./receipts", () => ({
   useAldoReceipts: (select: (s: { receipts: never[] }) => unknown) => select({ receipts: [] }),

@@ -4,6 +4,7 @@ import {
   EMPTY_ROUTINE_FORM,
   routineLastResult,
   routineRequest,
+  routineScheduleLabel,
   routineStatus,
 } from "./routines.logic";
 
@@ -57,6 +58,42 @@ describe("routineRequest", () => {
     expect(routineRequest({ ...form, frequency: "month", dayOfMonth: 32 })).toMatchObject({
       ok: false,
     });
+  });
+});
+
+describe("routineScheduleLabel", () => {
+  const routine = {
+    schedule: { every: "weekdays", at: ["07:00"] },
+    timeZone: "America/New_York",
+    when: "Weekdays at 07:00 (America/New_York)",
+  } as const;
+
+  it("uses the saved wall clock, even on a device in a different time zone", () => {
+    expect(routineScheduleLabel(routine, true)).toBe("Weekdays · 7 AM New York time");
+    expect(routineScheduleLabel(routine, false)).toBe("Weekdays · 07:00 New York time");
+    for (const [time, label] of [
+      ["00:30", "12:30 AM"],
+      ["12:00", "12 PM"],
+      ["19:15", "7:15 PM"],
+    ] as const) {
+      expect(
+        routineScheduleLabel(
+          {
+            ...routine,
+            schedule: { every: "day", at: [time] },
+            when: `Every day at ${time} (America/New_York)`,
+          },
+          true,
+        ),
+      ).toBe(`Every day · ${label} New York time`);
+    }
+  });
+
+  it("keeps multiple run times and webhook conditions intact", () => {
+    const when =
+      "Weekdays at 07:00 and 11:00 (America/New_York), and when its webhook is called with priority high";
+    expect(routineScheduleLabel({ ...routine, when }, true)).toBe(when);
+    expect(routineScheduleLabel({ ...routine, when, schedule: null }, true)).toBe(when);
   });
 });
 

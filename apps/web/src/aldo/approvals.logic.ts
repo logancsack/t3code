@@ -139,12 +139,16 @@ export function approvalChoices(
       { decision: "discard", label: "Don't allow", detail: "The agent carries on without it" },
     ];
   }
+  const to = field("To");
   const once: ApprovalChoice =
     a.kind === "email"
       ? {
           decision: "approve",
-          label: a.approveLabel,
-          detail: "Sends it now, exactly as shown",
+          label: a.approveLabel === "Send" ? "Send email" : a.approveLabel,
+          detail:
+            to && to !== "(no one)" && to.length <= 60 && !field("Cc") && !field("Bcc")
+              ? `Send this version to ${to} now`
+              : "Send this version now to everyone listed",
           primary: true,
         }
       : a.kind === "event"
@@ -170,7 +174,7 @@ export function approvalChoices(
     label: a.discardLabel,
     detail:
       a.kind === "email"
-        ? "Deletes the draft. Nothing is sent"
+        ? "Delete this draft without sending"
         : a.kind === "event"
           ? "Nothing is added to your calendar"
           : "Nothing starts",

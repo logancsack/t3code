@@ -96,7 +96,7 @@ export function AldoAgentsPage() {
           rule="onProviderLimit"
           setting="aldo-provider-limit"
           policy={policy}
-          description="What happens if your active subscription hits its usage limit mid-task: switch automatically to another available model, or pause until the limit resets."
+          description="If a subscription reaches its limit during a task, Aldo can switch to another available model or pause until the limit resets."
         />
         <AldoPolicyRuleRow
           rule="paidFallback"

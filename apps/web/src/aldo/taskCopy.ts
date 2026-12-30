@@ -4,6 +4,7 @@
  */
 export const ALDO_TASK_COPY = {
   chat: "Chat",
+  brandChat: "Aldo Chat",
   task: "Task",
   tasks: "Tasks",
   newTask: "New task",
@@ -50,7 +51,9 @@ export const ALDO_TASK_COPY = {
   taskId: "Task ID",
   archivedTaskActionFailed: "Archived task action failed",
   loadingArchivedTasks: "Loading archived tasks",
-  couldNotLoadArchivedTasks: "Could not load archived tasks",
+  reloadArchive: "Try again",
+  justNow: "Just now",
+  couldNotLoadArchivedTasks: "Archived tasks unavailable",
   noArchivedTasks: "No archived tasks",
   cannotChangeTasks: "This connection cannot change tasks.",
   failedToCopyTaskId: "Failed to copy task ID",
@@ -74,6 +77,7 @@ export const ALDO_TASK_COPY = {
   deleteTaskWarning: "This permanently clears conversation history for this task.",
   failedToDeleteTask: "Failed to delete task",
   chooseProjectToStartTask: "Choose a project above to start a task",
-  taskPlaceholder: "Message this task. Aldo will answer here.",
-  taskPlaceholderCollapsed: "Message this task…",
+  loadingHistory: "Loading task history…",
+  taskPlaceholder: "Add a detail or change the request…",
+  taskPlaceholderCollapsed: "Add a detail or change the request…",
 } as const;

@@ -1,3 +1,5 @@
+import { ALDO_TASK_COPY } from "~/aldo/taskCopy";
+import { isAldoCloud } from "~/aldo/api";
 import { RefreshCwIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -63,7 +65,9 @@ function ThreadSyncLine({ phase }: { readonly phase: ThreadSyncPhase }) {
   return (
     <div className={lineClassName} role="status" data-composer-sync-status={phase}>
       <RefreshCwIcon aria-hidden />
-      <span className="truncate">{threadSyncLabel(phase, m)}</span>
+      <span className="truncate">
+        {isAldoCloud ? ALDO_TASK_COPY.loadingHistory : threadSyncLabel(phase, m)}
+      </span>
     </div>
   );
 }

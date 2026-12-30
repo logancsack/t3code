@@ -22,7 +22,7 @@ import { HealthStrip, Section } from "./AldoHomeBoard";
 import { ThreadLink } from "./AldoHomeInbox";
 import { DecisionCard, PausedCard } from "./AldoUpNext";
 import { AldoHandedToYou } from "./AldoHandedToYou";
-import { AldoSharedFiles } from "./AldoLibrary";
+import { AldoLibraryIntro, AldoSharedFiles } from "./AldoLibrary";
 import { AldoPaymentWaiting } from "./AldoPaymentCard";
 import { waitingApprovals } from "./approvals.logic";
 import { seedAldoComposer, useAldoAssistant } from "./assistantSession";
@@ -87,7 +87,7 @@ function PlacePage(props: {
           )}
         >
           <header className="flex min-h-11 flex-wrap items-center gap-2">
-            <h1 className="font-semibold text-lg leading-10">
+            <h1 className="font-semibold text-base leading-10 tracking-tight">
               {props.title}
               {props.count ? (
                 <span className="ms-2 font-normal text-muted-foreground text-sm">
@@ -276,7 +276,7 @@ export function AldoSimpleNeedsYou(props: {
       ) : null}
       {nothing ? (
         <div className="rounded-xl border border-border/60 border-dashed px-5 py-8 text-center">
-          <p className="font-medium text-sm">Nothing needs you</p>
+          <p className="font-medium text-sm">No decisions waiting.</p>
           <p className="mt-1 text-muted-foreground text-xs">
             When an agent has a question, wants your OK, or needs you on a site, it shows here, and
             you can answer it right here.
@@ -315,10 +315,7 @@ function MergeRow(props: { readonly decision: Extract<AldoDecision, { kind: "mer
 export function AldoSimpleLibrary(props: { readonly tabs: ReactNode }) {
   return (
     <PlacePage title="Library" tabs={props.tabs}>
-      <p className="text-muted-foreground text-sm">
-        Pages and files your agents shared by link, newest first, with any you pin above them. Open
-        one, copy its link, or stop sharing it.
-      </p>
+      <AldoLibraryIntro />
       {/* The list lines up with the page; it's inset for settings. */}
       <div className="-mx-3 flex flex-col gap-2 sm:-mx-4">
         <AldoHandedToYou />

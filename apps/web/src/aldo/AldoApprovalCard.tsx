@@ -164,7 +164,13 @@ export function ApprovalCard(props: ApprovalCardProps) {
               {fields.map((f) => (
                 <div key={f.label} className="contents">
                   <dt className="text-muted-foreground">{f.label}</dt>
-                  <dd className="min-w-0 break-words">
+                  <dd
+                    className={
+                      a.kind === "email" && f.label === "To"
+                        ? "min-w-0 text-primary dark:text-blue-300"
+                        : "min-w-0 break-words"
+                    }
+                  >
                     <FieldValue approval={a} field={f} />
                   </dd>
                 </div>

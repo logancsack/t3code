@@ -422,6 +422,38 @@ export function withoutShownLinks(text: string, artifacts: ReadonlyArray<AldoArt
     .trimEnd();
 }
 
+/** Keep code literal. A link in a snippet is part of what gets copied, even if a file also shows it. */
+export function replyBlocks(text: string, artifacts: ReadonlyArray<AldoArtifact>) {
+  const blocks: { at: number; text: string; code: string | null }[] = [];
+  if (!text.includes("```") && !text.includes("~~~")) {
+    const prose = withoutShownLinks(text, artifacts);
+    return prose ? [{ at: 0, text: prose, code: null }] : [];
+  }
+  const lines = text.split(/\r?\n/);
+  let start = 0;
+  const prose = (end: number) => {
+    const body = withoutShownLinks(lines.slice(start, end).join("\n"), artifacts).trim();
+    if (body) blocks.push({ at: start, text: body, code: null });
+  };
+  let open: { at: number; fence: string } | undefined;
+  for (const [at, line] of lines.entries()) {
+    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!match) continue;
+    const fence = match[1]!;
+    if (!open) {
+      open = { at, fence };
+    } else if (fence.startsWith(open.fence) && !match[2]!.trim()) {
+      prose(open.at);
+      const code = lines.slice(open.at + 1, at).join("\n");
+      if (code) blocks.push({ at: open.at, text: lines.slice(open.at, at + 1).join("\n"), code });
+      start = at + 1;
+      open = undefined;
+    }
+  }
+  prose(lines.length);
+  return blocks;
+}
+
 /** A link a thread's result lists, as a row under it: what it is, and in a word what kind. */
 export type AldoLinkKind = "thread" | "github" | "web" | "email" | "file" | "payment";
 

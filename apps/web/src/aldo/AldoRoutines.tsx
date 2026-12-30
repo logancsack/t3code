@@ -35,6 +35,8 @@ import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { toastManager } from "../components/ui/toast";
 import { requestConfirmDialog } from "../confirmDialog";
+import { useClientSettings } from "../hooks/useSettings";
+import { resolveHour12 } from "../timestampFormat";
 import { cn } from "~/lib/utils";
 import { Section } from "./AldoHomeBoard";
 import { ThreadLink } from "./AldoHomeInbox";
@@ -53,11 +55,13 @@ import {
   ROUTINE_FREQUENCIES,
   routineLastResult,
   routineRequest,
+  routineScheduleLabel,
   routineStatus,
   type RoutineForm,
   type RoutineFrequency,
 } from "./routines.logic";
 
+const webhookWarning = "Anyone with this private link can trigger a run with their own input.";
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function RoutinesSection(props: {
@@ -65,6 +69,7 @@ export function RoutinesSection(props: {
   readonly now: number;
   readonly onChanged: () => void;
 }) {
+  const hour12 = useClientSettings((s) => resolveHour12(s.timestampFormat));
   const [creating, setCreating] = useState(false);
   /** A routine is being set up: the form stays open until Aldo answers, whichever way it's dismissed. */
   const [saving, setSaving] = useState(false);
@@ -134,13 +139,7 @@ export function RoutinesSection(props: {
         ? {
             count: props.routines.length,
             action: (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="min-h-10 sm:min-h-8"
-                onClick={() => setCreating(true)}
-              >
+              <Button type="button" size="lg" variant="outline" onClick={() => setCreating(true)}>
                 <PlusIcon className="size-3.5" /> New routine
               </Button>
             ),
@@ -150,17 +149,10 @@ export function RoutinesSection(props: {
       {props.routines.length === 0 ? (
         <div className="space-y-3 rounded-xl border border-border/60 border-dashed px-4 py-4">
           <p className="text-muted-foreground text-sm">
-            Things to have done regularly, or whenever something happens: a morning briefing from
-            your inbox and calendar, a weekly check on your subscriptions, triaging what a form
-            sends. Each runs in a thread of its own, and you hear when it’s done.
+            Schedule a morning briefing, check subscriptions each week or review new form responses.
+            Each routine runs in its own thread.
           </p>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="min-h-10 sm:min-h-8"
-            onClick={() => setCreating(true)}
-          >
+          <Button type="button" size="lg" variant="outline" onClick={() => setCreating(true)}>
             <PlusIcon className="size-3.5" /> New routine
           </Button>
         </div>
@@ -183,7 +175,10 @@ export function RoutinesSection(props: {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                       <span
-                        className={cn("font-medium", !routine.enabled && "text-muted-foreground")}
+                        className={cn(
+                          "text-base font-semibold wrap-anywhere",
+                          !routine.enabled && "text-muted-foreground",
+                        )}
                       >
                         {routine.title}
                       </span>
@@ -191,7 +186,9 @@ export function RoutinesSection(props: {
                         {routineStatus(routine, (iso) => dueIn(iso, props.now))}
                       </Badge>
                     </div>
-                    <p className="mt-0.5 truncate text-muted-foreground text-xs">{routine.when}</p>
+                    <p className="mt-0.5 text-[0.8125rem] text-foreground/75 leading-5 wrap-anywhere">
+                      {routineScheduleLabel(routine, hour12)}
+                    </p>
                     {last ? (
                       <p
                         className={cn(
@@ -215,7 +212,7 @@ export function RoutinesSection(props: {
                 <div className="flex shrink-0 items-center gap-1 pl-6 sm:pl-0">
                   {routine.webhook ? (
                     <Button
-                      size="icon-sm"
+                      size="icon-lg"
                       variant="ghost"
                       aria-label="Copy the link that runs it"
                       title="Copy the link that runs it"
@@ -225,7 +222,7 @@ export function RoutinesSection(props: {
                     </Button>
                   ) : null}
                   <Button
-                    size="icon-sm"
+                    size="icon-lg"
                     variant="ghost"
                     aria-label={routine.enabled ? "Pause" : "Resume"}
                     title={routine.enabled ? "Pause" : "Resume"}
@@ -239,15 +236,17 @@ export function RoutinesSection(props: {
                     )}
                   </Button>
                   <Button
-                    size="sm"
+                    size="lg"
                     variant="outline"
                     disabled={busy !== null}
                     onClick={() => void act(routine, "run")}
                   >
-                    Run now
+                    <span className="font-semibold text-primary dark:text-info-foreground">
+                      Run now
+                    </span>
                   </Button>
                   <Button
-                    size="icon-sm"
+                    size="icon-lg"
                     variant="ghost"
                     aria-label="Remove"
                     title="Remove"
@@ -324,14 +323,15 @@ function NewRoutine(props: {
       <DialogHeader>
         <DialogTitle>New routine</DialogTitle>
         <DialogDescription>
-          Its instruction runs in a thread of its own, on a cloud computer with a browser and the
-          accounts you connected, at your local time. You get a notification when each run is done.
+          {timed ? "Runs in its own thread at your local time." : "Runs in its own thread."} You’ll
+          get a notification after each run.
         </DialogDescription>
       </DialogHeader>
       <form onSubmit={save} className="flex flex-col gap-4 overflow-y-auto px-4 pb-5 sm:px-6">
         <label className="flex flex-col gap-1.5">
           <span className="font-medium text-sm">Name</span>
           <Input
+            size="lg"
             autoFocus
             placeholder="e.g. Morning briefing"
             value={form.title}
@@ -349,8 +349,8 @@ function NewRoutine(props: {
             onChange={(event) => set({ instruction: event.currentTarget.value })}
           />
           <span className="text-muted-foreground text-xs">
-            Each run knows only this and its thread, so say it all. It drafts rather than sends,
-            buys or deletes unless you say to.
+            Include the source and expected result. Sends, purchases and deletions still follow your
+            permissions.
           </span>
         </label>
         <div className="flex flex-wrap items-end gap-3">
@@ -378,6 +378,7 @@ function NewRoutine(props: {
             <label className="flex w-24 flex-col gap-1.5">
               <span className="font-medium text-sm">Day</span>
               <Input
+                size="lg"
                 type="number"
                 min={1}
                 max={31}
@@ -391,6 +392,7 @@ function NewRoutine(props: {
             <label className="flex w-28 flex-col gap-1.5">
               <span className="font-medium text-sm">Hours apart</span>
               <Input
+                size="lg"
                 type="number"
                 min={1}
                 max={24}
@@ -404,6 +406,7 @@ function NewRoutine(props: {
             <label className="flex w-32 flex-col gap-1.5">
               <span className="font-medium text-sm">At</span>
               <Input
+                size="lg"
                 type="time"
                 value={form.time}
                 disabled={saving}
@@ -426,7 +429,7 @@ function NewRoutine(props: {
                     set({ days: on ? form.days.filter((d) => d !== day) : [...form.days, day] })
                   }
                   className={cn(
-                    "h-8 rounded-md border px-2.5 text-xs transition-colors",
+                    "h-9 min-w-9 rounded-md border px-2.5 text-sm transition-colors pointer-coarse:h-11 pointer-coarse:min-w-11",
                     on
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border text-muted-foreground hover:text-foreground",
@@ -438,16 +441,15 @@ function NewRoutine(props: {
             })}
           </div>
         ) : null}
-        {form.frequency !== "webhook" ? (
+        {form.frequency === "webhook" ? (
+          <p className="text-muted-foreground text-sm">{webhookWarning}</p>
+        ) : (
           <label className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2.5">
             <span className="flex items-start gap-2">
               <WebhookIcon className="mt-0.5 size-4 text-muted-foreground" />
               <span className="flex flex-col">
                 <span className="font-medium text-sm">Also run it from a link</span>
-                <span className="text-muted-foreground text-xs">
-                  A private link that runs it with whatever is sent to it: an alert, a form, another
-                  app.
-                </span>
+                <span className="text-muted-foreground text-xs">{webhookWarning}</span>
               </span>
             </span>
             <Switch
@@ -456,22 +458,27 @@ function NewRoutine(props: {
               onCheckedChange={(checked) => set({ webhook: checked })}
             />
           </label>
+        )}
+        {error ? (
+          <p role="alert" className="text-destructive-foreground text-sm">
+            {error}
+          </p>
         ) : null}
-        {error ? <p className="text-destructive-foreground text-sm">{error}</p> : null}
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {!request.ok && (form.title || form.instruction) ? (
             <span className="mr-auto text-muted-foreground text-xs">{request.reason}</span>
           ) : null}
           <Button
             disabled={saving}
+            size="lg"
             type="button"
             variant="ghost"
             onClick={() => props.onDone(false)}
           >
             Cancel
           </Button>
-          <Button type="submit" disabled={!request.ok || saving}>
-            Set it up
+          <Button size="lg" type="submit" disabled={!request.ok || saving}>
+            {saving ? "Creating…" : "Create routine"}
           </Button>
         </div>
       </form>

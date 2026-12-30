@@ -191,7 +191,7 @@ it("opens a listed table full screen, with its data to save", async () => {
   expect(row.textContent).toBe("CostsTable · 9 rows");
   await act(async () => (row as HTMLButtonElement).click());
   const sheet = document.body.querySelector('[role="dialog"]')!;
-  expect(sheet.textContent).toContain("Download CSV");
+  expect(sheet.textContent).toContain("Download Costs as CSV");
   expect(sheet.textContent).toContain("Fix 8");
 });
 
@@ -291,7 +291,7 @@ it("draws a chart from its data, a few bars in place and all of them full screen
       .click();
   });
   const sheet = document.body.querySelector('[role="dialog"]')!;
-  expect(sheet.textContent).toContain("Download CSV");
+  expect(sheet.textContent).toContain("Download Machine hours as CSV");
   expect(sheet.textContent).toContain("Day 12");
 });
 

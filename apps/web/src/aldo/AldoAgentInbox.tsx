@@ -33,7 +33,7 @@ import {
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 const AGENT_INBOX_DESCRIPTION =
-  "Your agents’ own email address, shared by all your tasks: for signing up for things, getting codes and links, and writing to people for a task. It isn’t your mail.";
+  "Agents share this address across tasks for email and sign-in codes. Your personal inbox stays separate.";
 
 /** Picking the agents' address: a handle at Aldo's mail domain, checked as it's typed, claimed for good. */
 function ClaimAgentAddress(props: {
@@ -88,7 +88,7 @@ function ClaimAgentAddress(props: {
     }
   };
   const status = !handle ? (
-    "Pick a handle, like one on a social site. It’s yours for good: an address can’t be changed or given up, so mail meant for it never reaches someone else."
+    "Choose a handle carefully. Once you claim an address, you can’t change it or give it up."
   ) : problem ? (
     <span className="text-warning-foreground">{problem}</span>
   ) : !current && unchecked === handle ? (
@@ -217,7 +217,7 @@ function AgentSenderNameRow(props: {
   return (
     <SettingsRow
       title="Sender name"
-      description="What people see beside your agents’ address in the mail they send, for every thread. Change it whenever you like; the address stays."
+      description="People see this name beside your agents’ address on every email. Changing it keeps the same address."
       status={
         problem ? (
           <span className="text-warning-foreground">{problem}</span>

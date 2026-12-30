@@ -143,7 +143,7 @@ it("a phone's app bar goes back to Chat with a Chat › Title breadcrumb and tas
   await click("Back to Chat");
   expect(host.close).toHaveBeenCalledOnce();
 
-  await click(`About this task: ${title}`);
+  await click(`Chat › ${title} Aldo · Working, about this task`);
   await vi.waitFor(() =>
     expect(document.querySelector('[data-slot="popover-popup"]')?.textContent).toContain(
       "Tasks in Aldo",

@@ -222,20 +222,35 @@ describe("approvalChoices", () => {
     const email = approvalChoices(
       approval({
         kind: "email",
+        fields: [{ label: "To", value: "dana@example.com" }],
         approveLabel: "Send",
         discardLabel: "Discard",
         always: "Agents can send email to dana@example.com without asking",
       }),
     );
     expect(email.map((c) => [c.decision, c.label, c.detail])).toEqual([
-      ["approve", "Send", "Sends it now, exactly as shown"],
+      ["approve", "Send email", "Send this version to dana@example.com now"],
       [
         "always",
         "Always allow",
         "Agents can send email to dana@example.com without asking. You can change it in Settings → Permissions",
       ],
-      ["discard", "Discard", "Deletes the draft. Nothing is sent"],
+      ["discard", "Discard", "Delete this draft without sending"],
     ]);
+    const copied = approvalChoices(
+      approval({
+        kind: "email",
+        approveLabel: "Reply all",
+        fields: [
+          { label: "To", value: "dana@example.com" },
+          { label: "Cc", value: "pat@example.com" },
+        ],
+      }),
+    );
+    expect(copied[0]).toMatchObject({
+      label: "Reply all",
+      detail: "Send this version now to everyone listed",
+    });
     const event = approvalChoices(
       approval({
         kind: "event",

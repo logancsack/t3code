@@ -338,13 +338,51 @@ it("distinguishes verified, reported-unverified, and verification-failed complet
     },
   });
   expect(threadCardOf(homeWith(), failed, now)).toMatchObject({
-    tone: "problem",
-    dot: "problem",
-    status: "Verification failed",
-    action: "continue",
+    tone: "quiet",
+    dot: "quiet",
+    status: "Result unconfirmed",
+    action: null,
   });
   expect(boardFor([verified, unverified, failed], now)).toMatchObject({
     unfinished: [failed],
     done: [verified, unverified],
   });
+});
+
+it("shows the unresolved check without offering to repeat work or hiding the remaining issue", () => {
+  const progress = {
+    execution: "replied",
+    verdict: "finished",
+    verification: "failed",
+    issue: "incomplete",
+    recheck: "scheduled",
+    next: { owner: "aldo", kind: "delivery" },
+    label: "Check pending",
+    detail: "Checking the missing receipt again.",
+  } as const;
+  const c = conversation({ state: "scheduled", progress });
+  expect(threadCardOf(homeWith(), c, now)).toMatchObject({
+    tone: "quiet",
+    action: null,
+    status: progress.label,
+    body: progress.detail,
+  });
+  expect(boardFor([c], now).done).toEqual([]);
+  expect(
+    threadCardOf(
+      homeWith(),
+      conversation({
+        state: "working",
+        progress: {
+          execution: "working",
+          verdict: "unknown",
+          recheck: "running",
+          next: { owner: "aldo", kind: "working" },
+          label: "Rechecking",
+          detail: "Reading the receipt.",
+        },
+      }),
+      now,
+    ),
+  ).toMatchObject({ dot: "working", status: "Rechecking", action: null });
 });

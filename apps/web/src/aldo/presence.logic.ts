@@ -261,8 +261,8 @@ export function presenceBoard(
           (c.summary && !/agent reports|task is unfinished/i.test(c.summary)
             ? c.summary
             : "The last attempt left work incomplete. Continue to try again.")),
-    retry: c,
-    tone: c.progress?.verification === "failed" ? "bad" : "quiet",
+    ...(c.state === "done" ? {} : { retry: c }),
+    tone: c.progress?.issue === "mismatch" ? "bad" : "quiet",
     target: c.thread,
   }));
   const live = tasks.working;
@@ -411,6 +411,9 @@ export function presenceLine(input: {
   readonly working: ReadonlyArray<Pick<AldoHomeConversation, "title" | "browsing">>;
   readonly stuck: number;
   readonly unfinished?: number;
+  readonly unconfirmed?: number;
+  readonly awaitingChoice?: boolean;
+  readonly scheduledChecks?: number;
   readonly waiting: number;
   /** Moved since they last looked. */
   readonly moved: number;
@@ -434,10 +437,10 @@ export function presenceLine(input: {
   if (phase === "speaking") return { text: "Talking", state: "speaking", ...none };
   if (phase === "connecting") return { text: "Connecting…", state: "connecting", ...none };
   if (phase === "thinking" || input.replying)
-    return { text: "Working on your request…", state: "thinking", ...none };
+    return { text: "Working…", state: "thinking", ...none };
   if (phase === "error") return { text: "Tap to talk again", state: "error", ...none };
   if (input.unread) return { text: "Couldn't check on your agents", state: "error", ...none };
-  const { waiting, stuck, unfinished = 0 } = input;
+  const { waiting, stuck, unfinished = 0, unconfirmed = 0 } = input;
   const live = input.working.length;
   const [first] = input.working;
   const dot = waiting > 0 ? "needs-you" : null;
@@ -445,6 +448,7 @@ export function presenceLine(input: {
   const tiers = [
     waiting > 0 ? `${waiting} need${waiting === 1 ? "s" : ""} you` : null,
     unfinished > 0 ? `${unfinished} stopped` : null,
+    unconfirmed > 0 ? `${unconfirmed} unconfirmed` : null,
     live > 0 ? `${live} working` : null,
     stuck > 0 ? `${stuck} with no word` : null,
   ].filter((tier) => tier !== null);
@@ -458,6 +462,7 @@ export function presenceLine(input: {
       dot,
     };
   if (unfinished > 0) return { text: `${plural(unfinished, "job", "jobs")} stopped`, state, dot };
+  if (unconfirmed) return { text: `${unconfirmed} unconfirmed`, state, dot };
   if (live > 1) return { text: `${live} working`, state, dot };
   if (live === 1 && first)
     return {
@@ -466,6 +471,10 @@ export function presenceLine(input: {
       dot,
     };
   if (stuck > 0) return { text: `${stuck} with no word`, state, dot };
+  if (input.awaitingChoice && input.fresh)
+    return { text: "Waiting for your reply", state: "needs-you", dot: "needs-you" };
+  if (input.scheduledChecks)
+    return { text: `${plural(input.scheduledChecks, "check", "checks")} pending`, state, dot };
   if (input.upcoming) return { text: `${input.upcoming} scheduled`, state, dot };
   return input.fresh
     ? { text: "All caught up", state: "idle", dot: null }

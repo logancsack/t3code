@@ -560,7 +560,11 @@ export function DecisionCard(props: {
             </dl>
           ) : null}
           {a.body ? (
-            <Quoted lines={4} className="whitespace-pre-wrap text-foreground/85 leading-6">
+            <Quoted
+              lines={4}
+              defaultExpanded={a.kind === "email"}
+              className="whitespace-pre-wrap text-foreground/85 leading-6"
+            >
               <ApprovalText approval={a} />
             </Quoted>
           ) : null}

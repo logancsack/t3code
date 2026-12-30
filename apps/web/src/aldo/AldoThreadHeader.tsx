@@ -58,7 +58,7 @@ function AldoThreadAppBar(props: ThreadProps) {
             render={
               <button
                 type="button"
-                aria-label={`About this task: ${props.title}`}
+                aria-label={`Chat › ${props.title}${subtitle ? ` ${subtitle}` : ""}, about this task`}
                 className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col justify-center rounded-lg px-1.5 text-left outline-none hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               />
             }

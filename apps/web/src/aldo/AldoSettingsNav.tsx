@@ -90,9 +90,16 @@ export function AldoSettingsAccountCard(props: {
       )}
       onClick={props.onOpen}
     >
-      <AldoAvatar profile={profile} />
+      <AldoAvatar profile={profile} readInitials />
       <span className="flex min-w-0 flex-1 flex-col leading-tight">
-        <span className="truncate font-medium text-sidebar-foreground text-sm">
+        <span
+          className={cn(
+            "truncate text-sm",
+            props.active
+              ? "font-semibold text-primary dark:text-info-foreground"
+              : "font-medium text-sidebar-foreground",
+          )}
+        >
           {profileName(profile)}
         </span>
         <span className="truncate text-[11px] text-sidebar-muted-foreground">
@@ -136,10 +143,11 @@ export function AldoSettingsNav(props: {
     <div className="flex flex-col gap-3">
       {nav.map((group) => (
         <div key={group.group} className="flex flex-col gap-0.5">
-          <p className="px-2 pb-0.5 text-sidebar-muted-foreground/70 text-xs">{group.group}</p>
+          <p className="px-2 pb-0.5 text-sidebar-muted-foreground text-xs">{group.group}</p>
           <SidebarMenu>
             {group.items.map((item) => {
               const Icon = ALDO_SETTINGS_ICONS[item.to] ?? SlidersHorizontalIcon;
+              const active = aldoSettingsNavActive(item, props.pathname);
               const attention =
                 item.to === "/settings/connections" && connections?.broken
                   ? connections.text
@@ -149,11 +157,21 @@ export function AldoSettingsNav(props: {
                   <SidebarMenuButton
                     onMouseEnter={() => warmRoute(item.to)}
                     onFocus={() => warmRoute(item.to)}
-                    isActive={aldoSettingsNavActive(item, props.pathname)}
+                    isActive={active}
+                    aria-current={active ? "page" : undefined}
                     onClick={() => props.onNavigate(item.to)}
                   >
                     <Icon />
-                    <span className="flex-1 truncate">{item.label}</span>
+                    <span
+                      className={cn(
+                        "flex-1 truncate",
+                        active
+                          ? "font-semibold text-primary dark:text-info-foreground"
+                          : "text-sidebar-foreground/75",
+                      )}
+                    >
+                      {item.label}
+                    </span>
                     {attention ? (
                       <span
                         role="img"
@@ -173,7 +191,7 @@ export function AldoSettingsNav(props: {
           <SidebarMenuItem>
             <SidebarMenuButton onClick={() => void navigate({ to: "/routines" })}>
               <RepeatIcon />
-              <span className="flex-1 truncate">Routines</span>
+              <span className="flex-1 truncate text-sidebar-foreground/75">Routines</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

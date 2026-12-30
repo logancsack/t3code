@@ -27,6 +27,7 @@ import { Button } from "../components/ui/button";
 import { ScrollArea } from "../components/ui/scroll-area";
 import { toastManager } from "../components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { cn } from "../lib/utils";
 import { useRightPanelStore } from "../rightPanelStore";
 import type { WorkLogEntry } from "../session-logic";
@@ -50,6 +51,7 @@ import {
 } from "./library.logic";
 import { ALDO_MADE_KIND_LABEL } from "./made.logic";
 import { formatMailSize } from "./mail.logic";
+import { FOCUS } from "./surface";
 import { aldoSharesByTurn } from "./workLabels.logic";
 
 /** Aldo lists this many shares at most. */
@@ -67,22 +69,23 @@ const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : 
  */
 function useAldoShares(key: string) {
   const [shares, setShares] = useState<ReadonlyArray<AldoShareView> | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   // Only the latest read's answer shows.
   const latest = useRef(0);
   // Whether a read has answered yet.
   const read = useRef(false);
   const refresh = useCallback(() => {
     const request = ++latest.current;
+    setStatus("loading");
     fetchAldoShares()
       .then((next) => {
         if (request !== latest.current) return;
         read.current = true;
         setShares(next);
-        setError(null);
+        setStatus("ready");
       })
-      .catch((cause: unknown) => {
-        if (request === latest.current) setError(messageOf(cause));
+      .catch(() => {
+        if (request === latest.current) setStatus("error");
       });
   }, []);
   useEffect(() => {
@@ -95,6 +98,7 @@ function useAldoShares(key: string) {
   const removed = useCallback((id: string) => {
     // A read already on its way may predate the removal.
     latest.current += 1;
+    setStatus("ready");
     setShares((current) => (current ? current.filter((share) => share.id !== id) : current));
   }, []);
   // Pinned or unpinned, here or in the viewer.
@@ -107,6 +111,7 @@ function useAldoShares(key: string) {
           return;
         }
         latest.current += 1;
+        setStatus("ready");
         setShares((current) =>
           current
             ? current.map((share) => (share.id === changed.id ? { ...share, ...changed } : share))
@@ -115,7 +120,36 @@ function useAldoShares(key: string) {
       }),
     [refresh],
   );
-  return { shares, error, refresh, removed };
+  return { shares, status, refresh, removed };
+}
+
+export function AldoLibraryIntro() {
+  return (
+    <p className="max-w-[64ch] text-pretty text-muted-foreground text-sm leading-normal">
+      Pinned files come first. “Only you” requires your sign-in. Anyone with a public link can open
+      it. Stop sharing turns off the link immediately.
+    </p>
+  );
+}
+
+function LoadingShares() {
+  return (
+    <p role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
+      <LoaderCircleIcon aria-hidden className="size-4 motion-safe:animate-spin" />
+      Loading shared files…
+    </p>
+  );
+}
+
+function ReloadShares({ refresh }: { readonly refresh: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px]">
+      <p className="font-medium text-destructive-foreground">I couldn’t load your shared files.</p>
+      <Button size="lg" variant="outline" onClick={refresh}>
+        Reload Library
+      </Button>
+    </div>
+  );
 }
 
 function AudienceBadge(props: { readonly share: AldoShareView }) {
@@ -127,10 +161,10 @@ function AudienceBadge(props: { readonly share: AldoShareView }) {
         render={
           <span
             className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 font-medium text-[11px]",
+              "inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 font-semibold text-[11px]",
               props.share.public
-                ? "bg-sky-500/10 text-sky-600 dark:text-sky-400"
-                : "bg-muted text-muted-foreground",
+                ? "bg-sky-500/10 text-sky-800 dark:text-sky-300"
+                : "bg-blue-50 text-blue-900 dark:bg-blue-400/15 dark:text-blue-200",
             )}
           />
         }
@@ -144,20 +178,17 @@ function AudienceBadge(props: { readonly share: AldoShareView }) {
 }
 
 function CopyLinkButton(props: { readonly url: string; readonly className: string }) {
-  const [copied, setCopied] = useState(false);
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    onError: () => toastManager.add({ type: "error", title: "Couldn’t copy the link" }),
+  });
   return (
     <button
       type="button"
       className={cn(props.className, "inline-flex items-center gap-1")}
-      onClick={() => {
-        void navigator.clipboard?.writeText(props.url).then(() => {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1500);
-        });
-      }}
+      onClick={() => copyToClipboard(props.url)}
     >
-      {copied ? <CheckIcon className="size-3.5" /> : <LinkIcon className="size-3.5" />}
-      {copied ? "Copied" : "Copy link"}
+      {isCopied ? <CheckIcon className="size-3.5" /> : <LinkIcon className="size-3.5" />}
+      {isCopied ? "Copied" : "Copy link"}
     </button>
   );
 }
@@ -238,17 +269,20 @@ function LibraryRow(props: {
   ]
     .filter(Boolean)
     .join(" · ");
-  const action = "rounded-md px-1.5 py-0.5 font-medium text-primary hover:bg-accent";
+  const action = `${FOCUS} min-h-10 rounded-md px-2.5 py-1.5 font-medium text-sm hover:bg-accent pointer-coarse:min-h-11`;
   return (
     <li className="rounded-xl border border-border/60 bg-card/30 p-2">
       <div className="flex min-w-0 items-center gap-2.5">
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-left disabled:cursor-default"
+          className={cn(
+            FOCUS,
+            "flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left disabled:cursor-default",
+          )}
           disabled={!canOpen}
           onClick={open}
-          aria-label={canOpen ? `Open ${item.name}` : undefined}
         >
+          {canOpen ? <span className="sr-only">Open </span> : null}
           <AldoMadeThumb
             kind={item.kind}
             path={item.path}
@@ -256,7 +290,7 @@ function LibraryRow(props: {
             workspaceRoot={props.workspaceRoot}
           />
           <span className="min-w-0">
-            <span className="flex min-w-0 items-center gap-1 font-medium text-sm">
+            <span className="flex min-w-0 items-center gap-1 font-semibold text-base">
               {share?.pinned ? (
                 <PinIcon aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground" />
               ) : null}
@@ -268,20 +302,34 @@ function LibraryRow(props: {
         {share ? <AudienceBadge share={share} /> : null}
       </div>
       {confirming && share ? (
-        <div className="mt-2 flex flex-wrap items-center justify-end gap-2 text-xs">
-          <span className="me-auto text-muted-foreground">Its link stops working at once.</span>
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={stopping}
-            onClick={() => setConfirming(false)}
-          >
-            Keep
-          </Button>
-          <Button size="xs" variant="destructive" disabled={stopping} onClick={() => void stop()}>
-            {stopping ? <LoaderCircleIcon className="animate-spin" /> : null}
-            Stop sharing
-          </Button>
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+          <span role="status" className="me-auto text-muted-foreground text-sm">
+            This link will stop working immediately.
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              size="lg"
+              variant="ghost"
+              disabled={stopping}
+              onClick={() => setConfirming(false)}
+            >
+              Keep
+            </Button>
+            <button
+              type="button"
+              className={cn(
+                action,
+                "inline-flex items-center gap-2 bg-rose-800 text-white hover:bg-rose-900 disabled:opacity-60",
+              )}
+              disabled={stopping}
+              onClick={() => void stop()}
+            >
+              {stopping ? (
+                <LoaderCircleIcon aria-hidden className="size-4 motion-safe:animate-spin" />
+              ) : null}
+              Stop sharing
+            </button>
+          </div>
         </div>
       ) : url || (threadRef && item.path && !item.shared) || place ? (
         <div className="mt-1 flex flex-wrap items-center gap-0.5 ps-12 text-xs">
@@ -305,15 +353,18 @@ function LibraryRow(props: {
           ) : null}
           {url ? (
             <>
-              <CopyLinkButton url={url} className={action} />
+              <CopyLinkButton url={url} className={cn(action, "text-muted-foreground")} />
               <a
                 href={url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={cn(action, "inline-flex items-center gap-1")}
+                className={cn(
+                  action,
+                  "inline-flex items-center gap-1 font-semibold text-primary dark:text-blue-300",
+                )}
               >
                 <ExternalLinkIcon className="size-3.5" />
-                Open link
+                {item.kind === "page" ? "Open page" : "Open file"}
               </a>
             </>
           ) : threadRef && item.path && !item.shared ? (
@@ -334,7 +385,7 @@ function LibraryRow(props: {
           {share ? (
             <button
               type="button"
-              className="rounded-md px-1.5 py-0.5 font-medium text-muted-foreground hover:bg-accent hover:text-destructive-foreground"
+              className={cn(action, "text-destructive-foreground hover:bg-destructive/10")}
               onClick={() => setConfirming(true)}
             >
               Stop sharing
@@ -417,7 +468,7 @@ export function AldoLibraryPanel(props: {
   );
   const recorded = [...sharesByTurn.values()].reduce((sum, list) => sum + list.length, 0);
   // A turn that ends, or a share made, is worth reading Aldo's list again.
-  const { shares, error, refresh, removed } = useAldoShares(`${checkpoints.length}:${recorded}`);
+  const { shares, status, refresh, removed } = useAldoShares(`${checkpoints.length}:${recorded}`);
   const library = useMemo(
     () =>
       aldoThreadLibrary({
@@ -434,14 +485,14 @@ export function AldoLibraryPanel(props: {
     [library.elsewhere],
   );
   const empty = library.items.length === 0 && elsewhere.length === 0;
-  if (empty && shares === undefined && !error) {
+  if (empty && status === "loading") {
     return (
       <div className="flex h-full items-center justify-center">
-        <LoaderCircleIcon className="size-4 animate-spin text-muted-foreground" />
+        <LoadingShares />
       </div>
     );
   }
-  if (empty && !error) {
+  if (empty && status === "ready") {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
         <LibraryBigIcon aria-hidden className="size-6 text-muted-foreground/60" />
@@ -457,14 +508,7 @@ export function AldoLibraryPanel(props: {
   return (
     <ScrollArea className="h-full min-h-0">
       <div className="flex flex-col gap-4 p-3">
-        {error && shares === undefined ? (
-          <p className="px-1 text-muted-foreground text-xs">
-            Couldn't read what's shared: {error}{" "}
-            <button type="button" className="font-medium text-primary" onClick={refresh}>
-              Try again
-            </button>
-          </p>
-        ) : null}
+        {status === "error" ? <ReloadShares refresh={refresh} /> : null}
         <LibraryGroups
           items={library.items}
           threadRef={props.threadRef}
@@ -526,7 +570,7 @@ function useThreadOf(): (environmentId: string | undefined) => {
 
 /** Everything the user's agents shared, by when, and where from where Aldo says. */
 export function AldoSharedFiles() {
-  const { shares, error, removed } = useAldoShares("");
+  const { shares, status, refresh, removed } = useAldoShares("");
   const threadOf = useThreadOf();
   const [project, setProject] = useState<string | null>(null);
   const projects = useMemo(() => {
@@ -537,12 +581,13 @@ export function AldoSharedFiles() {
     }
     return [...byKey].map(([key, label]) => ({ key, label }));
   }, [shares]);
+  const filter = projects.length > 1 && projects.some((p) => p.key === project) ? project : null;
   const items = useMemo(
     () =>
       (shares ?? [])
-        .filter((share) => project === null || aldoShareProject(share.repos)?.key === project)
+        .filter((share) => filter === null || aldoShareProject(share.repos)?.key === filter)
         .map(aldoShareItem),
-    [shares, project],
+    [shares, filter],
   );
   const placeOf = useCallback(
     (item: AldoLibraryItem) => {
@@ -555,18 +600,25 @@ export function AldoSharedFiles() {
   );
   return (
     <>
-      {shares === null ? (
+      {shares === null && status === "ready" ? (
         <p className="px-3 text-muted-foreground text-sm sm:px-4">
           This Aldo server doesn't list shared files yet.
         </p>
       ) : null}
-      {error ? <p className="px-3 text-destructive-foreground text-sm sm:px-4">{error}</p> : null}
-      {shares === undefined && !error ? (
-        <LoaderCircleIcon className="mx-4 size-4 animate-spin text-muted-foreground" />
+      {status === "error" ? (
+        <div className="px-3 sm:px-4">
+          <ReloadShares refresh={refresh} />
+        </div>
       ) : null}
-      {shares && shares.length === 0 ? (
-        <p className="px-3 text-muted-foreground text-sm sm:px-4">
-          Nothing shared yet. When an agent shares a page or a file by link, it shows up here.
+      {status === "loading" && !shares?.length ? (
+        <div className="px-3 sm:px-4">
+          <LoadingShares />
+        </div>
+      ) : null}
+      {status === "ready" && shares?.length === 0 ? (
+        <p className="max-w-[64ch] px-3 text-pretty text-sm sm:px-4">
+          <strong className="block font-semibold text-base">No shared files yet.</strong>
+          Files and pages shared in chat will appear here.
         </p>
       ) : null}
       {projects.length > 1 ? (
@@ -579,8 +631,8 @@ export function AldoSharedFiles() {
             <Button
               key={entry.key ?? "all"}
               size="xs"
-              variant={project === entry.key ? "outline" : "ghost-muted"}
-              aria-pressed={project === entry.key}
+              variant={filter === entry.key ? "outline" : "ghost-muted"}
+              aria-pressed={filter === entry.key}
               onClick={() => setProject(entry.key)}
             >
               {entry.label}

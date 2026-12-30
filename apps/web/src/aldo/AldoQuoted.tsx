@@ -43,21 +43,25 @@ const CLAMP = { 3: "max-h-[3lh]", 4: "max-h-[4lh]", 6: "max-h-[6lh]", 10: "max-h
  */
 export function Quoted(props: {
   readonly lines: keyof typeof CLAMP;
+  readonly defaultExpanded?: boolean;
   readonly className?: string;
   readonly children: ReactNode;
 }) {
   const text = useRef<HTMLDivElement>(null);
-  const [whole, setWhole] = useState(false);
+  const [whole, setWhole] = useState(props.defaultExpanded ?? false);
   const [long, setLong] = useState(false);
   useEffect(() => {
     const element = text.current;
-    if (!element || whole) return;
-    const observer = new ResizeObserver(() =>
-      setLong(element.scrollHeight > element.clientHeight + 1),
-    );
+    if (!element || (whole && !props.defaultExpanded)) return;
+    const observer = new ResizeObserver(() => {
+      const limit = whole
+        ? Number.parseFloat(getComputedStyle(element).lineHeight) * props.lines
+        : element.clientHeight;
+      setLong(element.scrollHeight > limit + 1);
+    });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [whole]);
+  }, [whole, props.defaultExpanded, props.lines]);
   return (
     <>
       <div

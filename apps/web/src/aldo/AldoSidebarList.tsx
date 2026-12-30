@@ -82,7 +82,7 @@ export function AldoArchivedThreadsLink() {
   return (
     <Link
       to="/settings/archived"
-      className="mt-1 flex h-8 items-center gap-2.5 rounded-md px-2.5 text-xs text-sidebar-muted-foreground/70 outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      className="mt-1 flex h-9 pointer-coarse:h-11 items-center gap-2.5 rounded-md px-2.5 text-xs text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       <ArchiveIcon aria-hidden className="size-3.5 shrink-0" />
       Archived tasks

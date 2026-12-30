@@ -24,7 +24,7 @@ export function AldoPersonalizationPage(props: { readonly children: ReactNode })
             key={tab.to}
             to={tab.to}
             replace
-            className="inline-flex h-11 items-center justify-center rounded-md px-3 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-background/55 hover:text-foreground data-[status=active]:bg-background data-[status=active]:text-foreground data-[status=active]:shadow-xs/10 sm:h-7 sm:px-3.5 sm:text-sm dark:hover:bg-input/32 dark:data-[status=active]:bg-input/72"
+            className="inline-flex h-11 items-center justify-center rounded-md px-3 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-background/55 hover:text-foreground data-[status=active]:bg-background data-[status=active]:font-semibold data-[status=active]:text-primary dark:data-[status=active]:text-info-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-[status=active]:shadow-xs/10 md:h-9 sm:px-3.5 sm:text-sm dark:hover:bg-input/32 dark:data-[status=active]:bg-input/72"
           >
             {tab.label}
           </Link>

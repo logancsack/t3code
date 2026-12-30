@@ -643,8 +643,7 @@ export function AldoVaultPanel() {
           </div>
         ) : items && logins.length === 0 && !login ? (
           <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
-            No logins yet. Save sign-ins for dashboards, portals or tools your agents open in the
-            browser.
+            No saved logins. Add a site your agents can use.
           </p>
         ) : null}
         {logins.map((item) => (

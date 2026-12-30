@@ -264,7 +264,7 @@ export function AldoSkillsPanel() {
       }
     >
       <p className="px-3 pt-3 pb-1 text-xs text-muted-foreground sm:px-4">
-        Saved step-by-step playbooks your agents load whenever a matching task comes up.
+        Agents use saved instructions when a task matches.
       </p>
       {unsupported ? (
         <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">

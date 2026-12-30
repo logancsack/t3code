@@ -282,7 +282,7 @@ it("an email's rule is saved in one tap from its row, which names it", async () 
   });
   const approval: AldoApproval = email;
   await show(approval);
-  expect(labels()).toEqual(["Send", "Always allow", "Discard"]);
+  expect(labels()).toEqual(["Send email", "Always allow", "Discard"]);
   expect(detailOf("Always allow")).toBe(
     "Agents can send email to dana@example.com without asking. You can change it in Settings → Permissions",
   );

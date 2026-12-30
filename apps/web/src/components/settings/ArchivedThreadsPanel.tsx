@@ -224,6 +224,13 @@ export function ArchivedThreadsPanel() {
           title={searchableSetting("archive").title}
         >
           <SettingsRow
+            control={
+              isAldoCloud && archiveError && !isLoadingArchive ? (
+                <Button size="sm" variant="outline" onClick={refreshArchivedThreads}>
+                  {ALDO_TASK_COPY.reloadArchive}
+                </Button>
+              ) : undefined
+            }
             title={
               <span className="inline-flex items-center gap-2">
                 {isLoadingArchive ? (
@@ -247,8 +254,11 @@ export function ArchivedThreadsPanel() {
             description={
               isLoadingArchive
                 ? gt("Checking connected environments.")
-                : (archiveError ??
-                  (isAldoCloud ? ALDO_ARCHIVE_EMPTY : gt("Archived threads will appear here.")))
+                : isAldoCloud
+                  ? archiveError
+                    ? undefined
+                    : ALDO_ARCHIVE_EMPTY
+                  : (archiveError ?? gt("Archived threads will appear here."))
             }
           />
         </SettingsSection>

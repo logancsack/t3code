@@ -14,6 +14,7 @@ import {
   linkRows,
   matchedChoice,
   niceMax,
+  replyBlocks,
   withoutShownLinks,
   type AldoArtifact,
   type AldoChoicesArtifact,
@@ -273,6 +274,24 @@ it("drops the lines that only link to what's shown, and keeps every other word",
 it("drops a shown file's line when its label has a colon too", () => {
   const text = "Ready.\n\nChart: returns since April: https://aldo.example/s/abcdefghijklmnop1234";
   expect(withoutShownLinks(text, [file(SHARE)])).toBe("Ready.");
+});
+
+it("keeps only the literal code in each copy target, even with file links inside it", () => {
+  const link = "Shared link: https://aldo.example/s/abcdefghijklmnop1234";
+  const source = "def latest(rows):\n    return rows\n\n\n" + link;
+  const message = ["Here you go.", "```python", source, "```", link, "~~~sh", "echo ok", "~~~"];
+  const blocks = replyBlocks(message.join("\n"), [file(SHARE)]);
+  expect(blocks.map((block) => block.code)).toEqual([null, source, "echo ok"]);
+  expect(blocks.map((block) => block.text)).toEqual([
+    "Here you go.",
+    ["```python", source, "```"].join("\n"),
+    "~~~sh\necho ok\n~~~",
+  ]);
+  const incomplete = "```python\n    print('still writing')";
+  expect(replyBlocks(incomplete, [])[0]).toMatchObject({ text: incomplete, code: null });
+  expect(replyBlocks("````py\r\n  foo\r\n```\r\n````", [])[0]).toMatchObject({
+    code: "  foo\n```",
+  });
 });
 
 describe("linkRows", () => {

@@ -54,10 +54,10 @@ export function AldoStarters(props: { readonly sourceReady: boolean }) {
         type="button"
         aria-expanded={open}
         aria-controls={id}
-        className={cn(action, "inline-flex min-h-11 items-center gap-2")}
+        className={cn(action, "inline-flex min-h-11 items-center gap-2 font-semibold")}
         onClick={() => setOpen(!open)}
       >
-        Show me a few ideas
+        See examples
         <ChevronDownIcon aria-hidden className={cn("size-4", open && "rotate-180")} />
       </button>
       {open ? (
@@ -66,7 +66,7 @@ export function AldoStarters(props: { readonly sourceReady: boolean }) {
           aria-label="Optional ideas"
           className="mt-2 rounded-2xl border border-border bg-card p-4"
         >
-          <h2 className="text-sm font-semibold">Choose an idea or write your own</h2>
+          <h2 className="text-base font-semibold tracking-tight">Try a starting point</h2>
           <ul className="mt-2 divide-y divide-border">
             {ideas.map((idea) => (
               <li key={idea.id}>
@@ -81,7 +81,7 @@ export function AldoStarters(props: { readonly sourceReady: boolean }) {
             ))}
           </ul>
           <p className="mt-2 text-sm text-muted-foreground">
-            Choose one to edit it. Nothing starts yet.
+            Edit before sending. Nothing starts until you send.
           </p>
           {pending ? (
             <div role="status" className="mt-3 border-t border-border pt-3 text-sm">
@@ -89,7 +89,7 @@ export function AldoStarters(props: { readonly sourceReady: boolean }) {
               <div className="mt-2 flex gap-4">
                 <button
                   type="button"
-                  className={action}
+                  className={cn(action, "min-h-11")}
                   onClick={() => {
                     seedAldoComposer(pending, "append");
                     setPending(null);
@@ -97,7 +97,11 @@ export function AldoStarters(props: { readonly sourceReady: boolean }) {
                 >
                   Add to draft
                 </button>
-                <button type="button" className={action} onClick={() => setPending(null)}>
+                <button
+                  type="button"
+                  className={cn(action, "min-h-11")}
+                  onClick={() => setPending(null)}
+                >
                   Keep my draft
                 </button>
               </div>

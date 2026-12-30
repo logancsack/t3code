@@ -197,12 +197,28 @@ export function AldoPresence(props: {
     change(false);
     return true;
   };
+  const awaitingChoice = useAldoAssistant((s) => {
+    const last = s.entries.at(-1);
+    return (
+      last?.kind === "message" &&
+      last.role === "assistant" &&
+      !!last.artifacts?.some((a) => a.kind === "choices")
+    );
+  });
+  const unconfirmed = board?.unfinished.rows.filter((row) => !row.retry).length ?? 0;
+  const unfinishedTitle = unconfirmed ? "Unfinished" : TITLES.unfinished;
+  const scheduledChecks =
+    home?.conversations.filter((c) => c.progress?.recheck === "scheduled" && !c.settled).length ??
+    0;
   const line = presenceLine({
+    scheduledChecks,
+    awaitingChoice,
+    unconfirmed,
     phase,
     replying,
     working,
     stuck: board?.stuck ?? 0,
-    unfinished: board?.unfinished.rows.length ?? 0,
+    unfinished: (board?.unfinished.rows.length ?? 0) - unconfirmed,
     waiting: board?.needsYou.rows.length ?? 0,
     moved: board?.moved.rows.length ?? 0,
     upcoming: board?.coming.rows.length ?? 0,
@@ -228,7 +244,16 @@ export function AldoPresence(props: {
             )}
           />
         ) : null}
-        <span className="truncate">{line.text}</span>
+        <span className="truncate" aria-live="polite" aria-atomic="true">
+          {line.state === "working" &&
+          working.length === 1 &&
+          working[0] &&
+          !board?.unfinished.rows.length ? (
+            <LiveDetail target={working[0].thread} fallback={line.text} />
+          ) : (
+            line.text
+          )}
+        </span>
         {board ? (
           <ChevronDownIcon aria-hidden className="size-3 shrink-0 opacity-60" strokeWidth={2} />
         ) : null}
@@ -283,7 +308,6 @@ export function AldoPresence(props: {
           layout,
           "transition-colors hover:bg-foreground/[0.04] focus-visible:ring-2 focus-visible:ring-ring",
         )}
-        aria-label={`Aldo: ${line.text}`}
         data-aldo-presence=""
       >
         {mark}
@@ -314,7 +338,7 @@ export function AldoPresence(props: {
                   {board.unfinished.rows.length > 0 ? (
                     <IndexRow
                       tone="quiet"
-                      title={TITLES.unfinished}
+                      title={unfinishedTitle}
                       section={board.unfinished}
                       onOpen={() => setView("unfinished")}
                     />
@@ -357,7 +381,9 @@ export function AldoPresence(props: {
                 >
                   <ChevronLeftIcon aria-hidden className="size-4" />
                 </button>
-                <h3 className="min-w-0 flex-1 truncate font-semibold text-sm">{TITLES[view]}</h3>
+                <h3 className="min-w-0 flex-1 truncate font-semibold text-sm">
+                  {view === "unfinished" ? unfinishedTitle : TITLES[view]}
+                </h3>
                 {sections[view].rows.length > 0 ? (
                   <span className="pe-3 text-[12px] text-muted-foreground tabular-nums">
                     {sections[view].rows.length}
