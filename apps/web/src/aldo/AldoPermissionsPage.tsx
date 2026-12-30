@@ -355,9 +355,9 @@ export function AldoPermissionsPage() {
           }
           inline
           control={
-            <span className="inline-flex items-center gap-1.5 text-muted-foreground text-xs">
-              <LockIcon aria-hidden="true" className="size-3.5" />
-              Always asks you
+            <span className="inline-flex items-center gap-1.5 text-xs text-primary font-semibold dark:text-info-foreground">
+              <LockIcon aria-hidden="true" className="size-3.5 shrink-0" />
+              Approval required
             </span>
           }
         />

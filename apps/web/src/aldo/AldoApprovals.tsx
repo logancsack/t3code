@@ -214,6 +214,7 @@ export function ApprovalBody(props: {
     <>
       <Quoted
         lines={props.lines}
+        defaultExpanded={a.kind === "email"}
         className={cn(!markdown && "whitespace-pre-wrap", props.className)}
       >
         {markdown ? (
@@ -276,13 +277,18 @@ export function FieldValue(props: {
   readonly field: AldoApproval["fields"][number];
 }) {
   const before = props.approval.previous?.fields;
-  return (
+  const value = (
     <Revised
       before={
         before?.find((f) => f.label === props.field.label)?.value ?? (before ? "" : undefined)
       }
       after={props.field.value}
     />
+  );
+  return props.approval.kind === "email" && ["To", "Cc", "Bcc"].includes(props.field.label) ? (
+    <span className="font-semibold text-[15px] wrap-anywhere">{value}</span>
+  ) : (
+    value
   );
 }
 

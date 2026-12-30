@@ -49,7 +49,7 @@ export function AldoSettingsPhoneBar(props: { readonly pathname: string }) {
           </Button>
         )}
       </div>
-      <h1 className="min-w-0 truncate text-center font-semibold text-foreground text-sm">
+      <h1 className="min-w-0 truncate text-center font-semibold tracking-tight text-foreground text-sm">
         {title}
       </h1>
       <div className="flex justify-end">

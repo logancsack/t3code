@@ -16,11 +16,11 @@ export type WorkstreamState = "needs" | "working" | "done" | "reported" | "faile
  * the same, as the board has it.
  */
 export function workstreamState(c: AldoHomeConversation, now: number): WorkstreamState | null {
-  if (c.progress?.verification === "failed") return "failed";
   if (c.settled || (c.snoozedUntil && Date.parse(c.snoozedUntil) > now && !c.pending))
     return "later";
   if (needsYouKind(c)) return "needs";
   if (isWorkingNow(c)) return "working";
+  if (c.progress?.verification === "failed") return "failed";
   if (c.state === "done") return c.progress?.verification === "unverified" ? "reported" : "done";
   return null;
 }
@@ -31,7 +31,7 @@ export const WORKSTREAM_WORDS: Record<WorkstreamState, string> = {
   working: "Working",
   done: "Verified complete",
   reported: "Reported complete, not checked",
-  failed: "Verification failed",
+  failed: "Result unconfirmed",
   later: "Put off",
 };
 
@@ -52,7 +52,7 @@ export function workstreamMeta(
       : "put away";
   const since = c.stateAt ?? c.at;
   if (state === "needs") return `waiting ${elapsed(since, now)}`;
-  if (state === "failed") return `verification failed ${relativeTime(since, now)}`;
+  if (state === "failed") return `unconfirmed ${relativeTime(since, now)}`;
   if (state === "reported") return `reported ${relativeTime(since, now)}`;
   if (state === "done") return `finished ${relativeTime(since, now)}`;
   return isStuck(c, now) ? `no word for ${elapsed(c.at, now)}` : `for ${elapsed(since, now)}`;

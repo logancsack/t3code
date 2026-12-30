@@ -645,6 +645,18 @@ it("keeps verified, reported-unverified, and verification-failed moves visually 
   ]);
   expect(b.moved.preview).toBe("1 verification failed · 1 done · 1 updated");
   expect(b.unfinished.rows.map((r) => [r.title, r.tone, r.detail])).toEqual([
-    ["Publish CSV", "bad", "Disagreed"],
+    ["Publish CSV", "quiet", "Disagreed"],
   ]);
+});
+
+it("keeps missing evidence distinct from stops and does not bury decisions", () => {
+  expect(presenceLine({ ...quiet, scheduledChecks: 1, upcoming: 1 }).text).toBe("1 check pending");
+  expect(presenceLine({ ...quiet, unconfirmed: 1 }).text).toBe("1 unconfirmed");
+  expect(presenceLine({ ...quiet, unconfirmed: 1, unfinished: 1 }).text).toBe(
+    "1 stopped · 1 unconfirmed",
+  );
+  expect(presenceLine({ ...quiet, awaitingChoice: true }).text).toBe("Waiting for your reply");
+  expect(presenceLine({ ...quiet, waiting: 1, awaitingChoice: true }).text).toBe(
+    "1 thing needs you",
+  );
 });

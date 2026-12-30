@@ -6,7 +6,7 @@ import { clearAldoHomeDraft } from "./homeDraft";
 // agents' mail (plus Goals when present and Admin for owners), Theme and View
 // toggles, and signing out.
 
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ChevronRightIcon,
   ChevronsUpDownIcon,
@@ -79,6 +79,7 @@ function initials(profile: AldoProfile | null | undefined): string {
 
 export function AldoAvatar(props: {
   readonly profile: AldoProfile | null | undefined;
+  readonly readInitials?: boolean;
   readonly className?: string;
 }) {
   const [broken, setBroken] = useState(false);
@@ -93,7 +94,7 @@ export function AldoAvatar(props: {
     />
   ) : (
     <span
-      aria-hidden
+      aria-hidden={!props.readInitials || !props.profile}
       className={cn(
         "flex size-8 shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground text-xs",
         props.className,
@@ -113,16 +114,21 @@ function creditsLine(usage: AldoHomeUsage | null): string | null {
 }
 
 const ITEM =
-  "flex min-h-9 w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 max-md:min-h-11 max-md:text-[15px]";
+  "flex min-h-10 w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent/60 active:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:font-semibold aria-[current=page]:text-primary dark:aria-[current=page]:text-info-foreground max-md:min-h-11 max-md:text-[15px]";
 
 function MenuItem(props: {
   readonly icon: ComponentType<{ className?: string }>;
   readonly label: string;
   readonly onClick: () => void;
-  readonly className?: string;
+  readonly current?: boolean;
 }) {
   return (
-    <button type="button" className={cn(ITEM, props.className)} onClick={props.onClick}>
+    <button
+      type="button"
+      aria-current={props.current ? "page" : undefined}
+      className={ITEM}
+      onClick={props.onClick}
+    >
       <props.icon className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">{props.label}</span>
     </button>
@@ -145,6 +151,7 @@ function AccountMenu(props: {
   readonly onClose: () => void;
 }) {
   const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
   const simple = useAldoSimpleMode();
   const { profile, usage } = props;
@@ -158,7 +165,10 @@ function AccountMenu(props: {
   const share = credits && credits.included > 0 ? Math.min(1, credits.used / credits.included) : 0;
   const adminUrl = profile?.adminUrl ?? null;
   return (
-    <div className="flex flex-col" data-aldo-account="">
+    <div
+      className="flex min-h-0 flex-col overflow-y-auto [&_[data-slot=toggle]:not([data-pressed])]:text-foreground/75"
+      data-aldo-account=""
+    >
       <div className="flex items-center gap-2.5 px-2 pt-1 pb-2.5">
         <AldoAvatar profile={profile} className="size-9" />
         <div className="min-w-0 flex-1 leading-tight">
@@ -170,7 +180,7 @@ function AccountMenu(props: {
       </div>
       <button
         type="button"
-        className="mb-1.5 flex flex-col gap-1.5 rounded-lg border border-border/70 bg-card/40 p-2.5 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
+        className="mb-1.5 flex flex-col gap-1.5 rounded-lg border border-border/70 bg-card/40 p-2.5 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={() => go("/settings/account")}
       >
         <span className="flex items-center gap-2 text-sm">
@@ -194,18 +204,43 @@ function AccountMenu(props: {
             <span className="tabular-nums text-muted-foreground text-xs">{creditsLine(usage)}</span>
           </>
         ) : (
-          <span className="text-muted-foreground text-xs">Choose a plan and see what’s used</span>
+          <span className="text-muted-foreground text-xs">Plan and usage</span>
         )}
       </button>
       <MenuGroup>
-        <MenuItem icon={SettingsIcon} label="Settings" onClick={() => go("/settings")} />
-        <MenuItem icon={RepeatIcon} label="Routines" onClick={() => go("/routines")} />
+        <MenuItem
+          icon={SettingsIcon}
+          label="Settings"
+          current={pathname.startsWith("/settings")}
+          onClick={() => go("/settings")}
+        />
+        <MenuItem
+          icon={RepeatIcon}
+          label="Routines"
+          current={pathname === "/routines"}
+          onClick={() => go("/routines")}
+        />
         {!simple ? (
-          <MenuItem icon={LibraryBigIcon} label="Library" onClick={() => go("/library")} />
+          <MenuItem
+            icon={LibraryBigIcon}
+            label="Library"
+            current={pathname === "/library"}
+            onClick={() => go("/library")}
+          />
         ) : null}
-        <MenuItem icon={InboxIcon} label="Your agents’ mail" onClick={() => go("/mail")} />
+        <MenuItem
+          icon={InboxIcon}
+          label="Agent inbox"
+          current={pathname === "/mail"}
+          onClick={() => go("/mail")}
+        />
         {props.hasGoals ? (
-          <MenuItem icon={TargetIcon} label="Goals" onClick={() => go("/goals")} />
+          <MenuItem
+            icon={TargetIcon}
+            label="Goals"
+            current={pathname === "/goals"}
+            onClick={() => go("/goals")}
+          />
         ) : null}
         {adminUrl ? (
           <MenuItem
@@ -270,7 +305,6 @@ export function AldoMobileAccountButton(props: { readonly className?: string }) 
       </Suspense>
       <button
         type="button"
-        aria-label="Account and settings"
         data-aldo-mobile-account=""
         className={cn(
           "inline-flex size-11 shrink-0 items-center justify-center rounded-full outline-none transition-colors hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
@@ -278,7 +312,8 @@ export function AldoMobileAccountButton(props: { readonly className?: string }) 
         )}
         onClick={() => setOpen(true)}
       >
-        <AldoAvatar profile={profile} className="size-8 ring-1 ring-border/70" />
+        <span className="sr-only">Account and settings</span>
+        <AldoAvatar profile={profile} readInitials className="size-8 ring-1 ring-border/70" />
       </button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetPopup
@@ -323,10 +358,10 @@ export function AldoProfileButton(props: {
         "flex size-10 items-center justify-center rounded-full outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-sidebar-row-hover",
         props.className,
       )}
-      aria-label="Your account"
       data-aldo-profile=""
     >
-      <AldoAvatar profile={profile} className="size-8 ring-1 ring-sidebar-border/80" />
+      <span className="sr-only">Your account</span>
+      <AldoAvatar profile={profile} readInitials className="size-8 ring-1 ring-sidebar-border/80" />
     </button>
   ) : (
     <button
@@ -335,10 +370,10 @@ export function AldoProfileButton(props: {
         "flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-sidebar-row-hover",
         props.className,
       )}
-      aria-label="Your account"
       data-aldo-profile=""
     >
-      <AldoAvatar profile={profile} />
+      {profile ? <span className="sr-only">Your account</span> : null}
+      <AldoAvatar profile={profile} readInitials />
       <span className="flex min-w-0 flex-1 flex-col leading-tight">
         <span className="truncate font-medium text-sidebar-foreground text-sm">
           {profileName(profile)}

@@ -290,8 +290,7 @@ export function AldoInstructionsPanel() {
         }
       >
         <p className="px-3 pt-3 pb-1 text-xs text-muted-foreground sm:px-4">
-          Standing rules every agent reads before starting. Changes apply the next time a thread’s
-          computer starts or wakes.
+          Changes take effect when a task’s computer starts or wakes.
         </p>
         {unsupported ? (
           <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">

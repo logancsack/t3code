@@ -71,11 +71,6 @@ function PlaceIcon(props: { readonly place: AldoSimplePlace }) {
   return <LibraryBigIcon className="size-[18px]" />;
 }
 
-/** "Needs you, 2 waiting" for a screen reader, where the number shows on its own. */
-function placeLabel(label: string, waiting: number): string {
-  return waiting > 0 ? `${label}, ${waiting} waiting` : label;
-}
-
 function fullView(): void {
   setAldoSimpleMode(false);
   toastManager.add({
@@ -105,7 +100,6 @@ function Rail() {
           <RailButton
             key={place}
             label={label}
-            aria-label={placeLabel(label, count)}
             current={current === place}
             badge={count}
             icon={<PlaceIcon place={place} />}
@@ -115,7 +109,7 @@ function Rail() {
       })}
       <span className="flex-1" />
       <RailButton
-        label="Full view"
+        label="Show task sidebar"
         icon={<PanelLeftOpenIcon className="size-[18px]" />}
         onClick={fullView}
       />
@@ -126,7 +120,6 @@ function Rail() {
 
 function RailButton(props: {
   readonly label: string;
-  readonly "aria-label"?: string;
   readonly icon: ReactNode;
   readonly current?: boolean;
   readonly badge?: number;
@@ -137,11 +130,10 @@ function RailButton(props: {
     <button
       type="button"
       aria-current={props.current ? "page" : undefined}
-      aria-label={props["aria-label"]}
       className={cn(
         "group flex w-full flex-col items-center gap-1 rounded-lg py-1 text-[11px] leading-tight outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
         props.current
-          ? "text-sidebar-foreground"
+          ? "bg-primary/[0.07] text-primary dark:bg-info/15 dark:text-info-foreground"
           : "text-sidebar-muted-foreground hover:text-sidebar-foreground",
       )}
       onClick={props.onClick}
@@ -149,7 +141,7 @@ function RailButton(props: {
       <span
         className={cn(
           "relative flex h-8 w-12 items-center justify-center rounded-full transition-colors",
-          props.current ? "bg-sidebar-row-active" : "group-hover:bg-sidebar-row-hover",
+          !props.current && "group-hover:bg-sidebar-row-hover",
         )}
       >
         {props.icon}
@@ -162,7 +154,8 @@ function RailButton(props: {
           </span>
         ) : null}
       </span>
-      <span className="font-medium">{props.label}</span>
+      <span className={props.current ? "font-semibold" : "font-medium"}>{props.label}</span>
+      {badge > 0 ? <span className="sr-only">{badge} waiting</span> : null}
     </button>
   );
 }
@@ -174,7 +167,7 @@ function PhoneSheet() {
   const current = useCurrentPlace();
   const waiting = useAldoAttentionCount();
   const row =
-    "flex h-11 w-full items-center gap-3 rounded-lg px-2.5 text-left font-medium text-[15px] transition-colors";
+    "flex h-11 w-full items-center gap-3 rounded-lg px-2.5 text-left font-medium text-[15px] transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring outline-none";
   return (
     <Sheet open={openMobile} onOpenChange={setOpenMobile}>
       <SheetPopup
@@ -199,7 +192,9 @@ function PhoneSheet() {
                 aria-current={current === place ? "page" : undefined}
                 className={cn(
                   row,
-                  current === place ? "bg-sidebar-row-active" : "hover:bg-sidebar-row-hover",
+                  current === place
+                    ? "bg-primary/[0.07] font-semibold text-primary dark:bg-info/15 dark:text-info-foreground"
+                    : "hover:bg-sidebar-row-hover",
                 )}
                 onClick={() => {
                   setOpenMobile(false);
@@ -213,6 +208,7 @@ function PhoneSheet() {
                 {count > 0 ? (
                   <span className="rounded-full bg-warning/15 px-2 font-semibold text-warning-foreground text-xs leading-5">
                     {count}
+                    <span className="sr-only"> waiting</span>
                   </span>
                 ) : null}
               </button>
@@ -230,7 +226,7 @@ function PhoneSheet() {
             <span className="flex size-6 items-center justify-center">
               <PanelLeftOpenIcon className="size-[18px]" />
             </span>
-            Full view
+            Show task sidebar
           </button>
           <AldoProfileButton />
         </nav>
@@ -259,17 +255,17 @@ export function AldoSimpleTabs() {
               key={option.place}
               type="button"
               aria-current={current ? "page" : undefined}
-              aria-label={placeLabel(option.label, count)}
               className={cn(
                 "flex h-10 items-center gap-1.5 rounded-full px-2.5 font-medium text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 min-[360px]:px-3.5 min-[360px]:text-[14px]",
                 current
-                  ? "bg-foreground/[0.06] text-foreground dark:bg-white/[0.08]"
+                  ? "bg-primary/[0.07] font-semibold text-primary dark:bg-info/15 dark:text-info-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
               onClick={() => setAldoSimplePlace(option.place)}
             >
               <PlaceIcon place={option.place} />
-              {option.label}
+              <span>{option.label}</span>
+              {count > 0 ? <span className="sr-only">{count} waiting</span> : null}
               {option.place === "needs" ? (
                 <span
                   aria-hidden

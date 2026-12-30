@@ -238,7 +238,7 @@ it("no thread waiting on Home is left with only a text box", async () => {
 });
 
 it.each([
-  ["email", "Send"],
+  ["email", "Send email"],
   ["event", "Add to calendar"],
 ] as const)("%s uses the saved approval and waits for the server result", async (kind, label) => {
   await mount("aldo-approval", kind);
@@ -448,10 +448,10 @@ it("keeps an approval open when a successful HTTP response says the effect is st
     }),
   );
   await mount("aldo-approval", "email");
-  await act(async () => button("Send").click());
+  await act(async () => button("Send email").click());
   expect(el.querySelector('[role="alert"]')?.textContent).toContain("could not be sent");
   expect(useAldoReceipts.getState().receipts).toHaveLength(0);
-  expect(button("Send").disabled).toBe(false);
+  expect(button("Send email").disabled).toBe(false);
 });
 it("a handoff whose details have not arrived still has a direct way into the request", async () => {
   await mount("handoff");

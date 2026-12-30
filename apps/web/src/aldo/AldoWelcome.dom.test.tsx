@@ -38,7 +38,7 @@ it("leaves a draft untouched until the person chooses to add an optional idea", 
     expect(seed).not.toHaveBeenCalled();
     const button = (label: string) =>
       [...container.querySelectorAll("button")].find((b) => b.textContent === label)!;
-    await act(async () => button("Show me a few ideas").click());
+    await act(async () => button("See examples").click());
     await act(async () => button("Make this reply shorter").click());
     expect(seed).not.toHaveBeenCalled();
     expect(container.querySelector("textarea")!.value).toBe("My existing request");

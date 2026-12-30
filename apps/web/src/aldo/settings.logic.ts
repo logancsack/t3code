@@ -85,7 +85,7 @@ export const ALDO_SETTINGS_NAV: ReadonlyArray<{
 
 const ABOUT_YOU = {
   title: "About you",
-  intro: "What agents know about you, the rules they follow and the playbooks you’ve saved.",
+  intro: "Facts, instructions and saved skills for your agents.",
 } as const;
 
 /**
@@ -98,7 +98,7 @@ const ALDO_SETTINGS_PAGES: Readonly<
 > = {
   "/settings/account": {
     title: "Account & billing",
-    intro: "Your profile, plan, credits, extra usage cap and computers.",
+    intro: "Manage your plan, usage limits and computers.",
   },
   "/settings/organization": {
     title: "Organization",
@@ -124,39 +124,38 @@ const ALDO_SETTINGS_PAGES: Readonly<
   },
   "/settings/agents": {
     title: "Models",
-    intro: "Which AI runs your agents, your connected plans and what happens when limits run out.",
+    intro: "Connect a plan, choose a model and set what happens at its limit.",
   },
   "/settings/permissions": {
     title: "Permissions",
-    intro: "Spending limits, what agents may do in your name and what they can run.",
+    intro: "Choose what needs your approval and how much agents can spend.",
   },
   "/settings/instructions": ABOUT_YOU,
   "/settings/memory": ABOUT_YOU,
   "/settings/skills": ABOUT_YOU,
   "/settings/connections": {
     title: "Connections",
-    intro: "Accounts, work apps, agent email, payments and media tools your agents can use.",
+    intro: "Manage agent email, connected apps, payments and media tools.",
   },
   "/settings/vault": {
     title: "Vault",
-    intro: "Website logins and API keys your agents use without ever reading the values back.",
+    intro: "Agents can use these credentials without seeing their values.",
   },
   "/settings/notifications": {
     title: "Notifications & phone",
-    intro:
-      "Quiet hours, push alerts, texting or calling Aldo, fallback emails and proactive updates.",
+    intro: "Choose when and how Aldo can reach you.",
   },
   "/settings/general": {
     title: "Preferences",
-    intro: "How Aldo looks and behaves on this device.",
+    intro: "Appearance, text size and controls on this device.",
   },
   "/settings/code": {
     title: "Code",
-    intro: "Pull request rules, ready-to-go environments, diffs and code display.",
+    intro: "Choose how to handle pull requests and show code changes.",
   },
   "/settings/keybindings": {
     title: "Keyboard shortcuts",
-    intro: "Every shortcut Aldo supports on this device.",
+    intro: "Find a shortcut and see where it works.",
   },
   "/settings/open-source-licenses": {
     title: "Licenses",
@@ -164,7 +163,7 @@ const ALDO_SETTINGS_PAGES: Readonly<
   },
   "/settings/archived": {
     title: "Archived tasks",
-    intro: "Tasks you archived, with their files. Restore one to put it back in your list.",
+    intro: "Restore a task with its files and history.",
   },
   "/settings/projects": {
     title: "Projects",
@@ -412,6 +411,7 @@ const ALDO_MOVED_SETTINGS_ROWS: ReadonlyMap<
     readonly description?: string;
   }
 >([
+  ["archive", { to: "/settings/archived", title: "Archived tasks" }],
   [
     "project-defaults",
     { to: "/settings/agents", description: "Default model and permissions for new tasks" },

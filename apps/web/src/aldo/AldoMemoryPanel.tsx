@@ -593,8 +593,9 @@ export function AldoMemoryPanel() {
       >
         <div className="space-y-4 px-3 py-3 sm:px-4">
           <p className="text-xs text-muted-foreground">
-            Facts Aldo remembers across conversations.
-            {page.modern ? " Retired items stay here for you to edit or restore." : ""}
+            {page.modern
+              ? "Shared across chats. Retire a note to stop using it, or restore it later."
+              : "Facts Aldo remembers across chats."}
           </p>
           {page.modern ? (
             <div className="flex gap-1" role="group" aria-label="Memory view">
@@ -626,7 +627,7 @@ export function AldoMemoryPanel() {
                 type="search"
                 aria-label="Search memory"
                 value={search}
-                placeholder="Search notes and lessons"
+                placeholder="Notes and lessons"
                 onChange={(event) => setSearch(event.target.value)}
               />
               <Button size="sm" type="submit" variant="outline">

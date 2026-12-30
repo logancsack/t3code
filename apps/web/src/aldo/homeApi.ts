@@ -83,6 +83,8 @@ export interface AldoHomeConversation {
     readonly execution: "working" | "replied" | "failed" | "stopped" | "unknown";
     readonly verdict: "finished" | "unfinished" | "blocked" | "unknown";
     /** Independent verification status for a reported completion; absent on older servers. */
+    readonly issue?: "incomplete" | "mismatch";
+    readonly recheck?: "scheduled" | "running";
     readonly verification?: "verified" | "failed" | "unverified";
     readonly next: {
       readonly owner: "aldo" | "you" | "none";
@@ -697,6 +699,19 @@ export async function fetchAldoHome(
 
 /** The additive server status never requires a simultaneous client release. */
 export function adaptTaskProgress(c: AldoHomeConversation): AldoHomeConversation {
+  // An accepted new turn supersedes the prior report. Never carry its action
+  // or failure into the new request while a second read catches up.
+  if (
+    ["working", "starting", "retrying", "queued"].includes(c.state) &&
+    c.progress?.verification === "failed" &&
+    c.progress.next.owner === "none" &&
+    !c.pending &&
+    !c.plan &&
+    !c.computers?.some((one) => one.status === "asked")
+  ) {
+    const { progress: _oldCheck, resultState: _oldState, ...current } = c;
+    return current;
+  }
   if (c.state === "stopped" || c.progress?.execution === "stopped")
     return { ...c, state: "stopped" };
   if (c.progress?.next.owner === "you") return { ...c, state: "waiting" };

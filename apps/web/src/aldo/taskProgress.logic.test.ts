@@ -71,3 +71,26 @@ it("uses the shared need even when an older progress hint says Aldo owns the nex
     needsYouKind({ ...base, state: "waiting", activity: { working: false, needsYou: false } }),
   ).toBeNull();
 });
+
+it("retires the previous warning only once work resumes and keeps a real decision", () => {
+  const old = {
+    ...progress,
+    execution: "replied",
+    verification: "failed",
+    verdict: "finished",
+    next: { owner: "none", kind: "none" },
+  } as const;
+  for (const state of ["starting", "working", "retrying", "queued"]) {
+    const current = adaptTaskProgress({ ...base, state, progress: old, resultState: "unfinished" });
+    expect(current.state).toBe(state);
+    expect(current.progress).toBeUndefined();
+  }
+  expect(adaptTaskProgress({ ...base, state: "done", progress: old }).progress).toEqual(old);
+  const ask = adaptTaskProgress({
+    ...base,
+    state: "waiting",
+    pending: { kind: "question", requestId: "x", questions: [] },
+    progress: old,
+  });
+  expect(needsYouKind(ask)).toBe("question");
+});

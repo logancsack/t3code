@@ -353,7 +353,7 @@ function BriefLine(props: {
   // its line, whose own full stop goes before a "·".
   const verificationTag =
     state === "failed"
-      ? { label: "Verification failed", tone: "text-destructive-foreground" }
+      ? { label: "Result unconfirmed", tone: "text-muted-foreground" }
       : state === "reported"
         ? { label: "Reported, not checked", tone: "text-muted-foreground" }
         : state === "done" && props.verified

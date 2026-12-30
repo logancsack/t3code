@@ -161,9 +161,28 @@ export function threadCardOf(
       body: null,
       action: "show",
     };
+  if (c.progress?.recheck === "running" && c.progress.execution === "working") {
+    return {
+      tone: "quiet",
+      dot: "working",
+      status: c.progress.label,
+      body: c.progress.detail,
+      action: null,
+    };
+  }
+  if (c.progress?.verification === "failed" && (c.state === "done" || c.state === "scheduled")) {
+    const mismatch = c.progress.issue === "mismatch";
+    return {
+      tone: mismatch ? "problem" : "quiet",
+      dot: mismatch ? "problem" : "quiet",
+      status: c.progress.issue || c.progress.recheck ? c.progress.label : "Result unconfirmed",
+      body: c.progress.detail,
+      action: null,
+    };
+  }
   if (
     c.progress &&
-    (!["working", "starting", "queued"].includes(c.state) ||
+    (!["working", "starting", "queued", "retrying"].includes(c.state) ||
       (c.state === "working" &&
         c.progress.execution === "failed" &&
         c.progress.next.owner === "aldo"))

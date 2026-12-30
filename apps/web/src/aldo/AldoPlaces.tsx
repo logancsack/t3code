@@ -20,7 +20,7 @@ import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { isElectron } from "../env";
 import { useEscapeToGoBack } from "./useEscapeToGoBack";
 import { AldoHandedToYou } from "./AldoHandedToYou";
-import { AldoSharedFiles } from "./AldoLibrary";
+import { AldoLibraryIntro, AldoSharedFiles } from "./AldoLibrary";
 import { RoutinesSection } from "./AldoRoutines";
 import { refreshAldoHome, useAldoHomeRead } from "./homeFeed";
 
@@ -74,10 +74,8 @@ export function AldoPlacePage(props: {
 /** /library: everything the user's agents shared by link. */
 export function AldoLibraryPage() {
   return (
-    <AldoPlacePage
-      title="Library"
-      about="Pages and files your agents shared by link, newest first, with any you pin above them. A public link opens for anyone who has it; one only you can open asks for your Aldo sign-in. Stop sharing turns its link off at once."
-    >
+    <AldoPlacePage title="Library">
+      <AldoLibraryIntro />
       {/* The list's rows are inset for settings; here they line up with the page. */}
       <div className="-mx-3 flex flex-col gap-2 sm:-mx-4">
         <AldoHandedToYou />

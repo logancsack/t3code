@@ -707,6 +707,7 @@ function SettingsPageRoot({
       <div
         className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
         data-settings-page-scroll
+        data-aldo-settings={isAldoCloud || undefined}
       >
         <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
           {isAldoCloud ? <AldoSettingsPageHeader pathname={pathname} /> : null}

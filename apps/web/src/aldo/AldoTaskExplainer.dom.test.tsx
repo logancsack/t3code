@@ -26,9 +26,7 @@ afterEach(() => {
 
 it("shows the first-visit explainer once per account and stays hidden after dismissal", async () => {
   await act(async () => root.render(<AldoTaskExplainer />));
-  expect(container.textContent).toContain(
-    "This task has its own files and history. Updates come back to your chat.",
-  );
+  expect(container.textContent).toContain("Files stay here. Updates also appear in Chat.");
 
   const dismiss = container.querySelector<HTMLButtonElement>(
     'button[aria-label="Dismiss task explainer"]',

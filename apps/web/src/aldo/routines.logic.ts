@@ -118,6 +118,24 @@ export function routineRequest(form: RoutineForm):
   };
 }
 
+/** Keep the full server description for compound schedules, webhook conditions and unknown formats. */
+export function routineScheduleLabel(
+  { schedule, when, timeZone }: Pick<AldoRoutine, "schedule" | "when" | "timeZone">,
+  hour12: boolean,
+): string {
+  if (schedule?.at?.length !== 1 || schedule.every === "hours") return when;
+  const time = schedule.at[0];
+  const suffix = ` at ${time} (${timeZone})`;
+  if (!time || !when.endsWith(suffix)) return when;
+  const hours = Number(time.slice(0, 2));
+  const minutes = time.endsWith(":00") ? "" : time.slice(2);
+  const clock = hour12 ? `${hours % 12 || 12}${minutes} ${hours < 12 ? "AM" : "PM"}` : time;
+  const city =
+    timeZone.includes("/") && !timeZone.startsWith("Etc/") ? timeZone.split("/").at(-1) : null;
+  const zone = city ? `${city.replaceAll("_", " ")} time` : timeZone;
+  return `${when.slice(0, -suffix.length)} · ${clock} ${zone}`;
+}
+
 /** A routine's state in a few words: paused, its next run, or that only its webhook runs it. */
 export function routineStatus(
   routine: Pick<AldoRoutine, "enabled" | "nextRunAt" | "schedule" | "webhook">,

@@ -284,25 +284,28 @@ it.each(["email", "event", "start", "confirm"] as const)(
   },
 );
 
-it.each(["Send", "Discard"])("keeps an approval's %s receipt where its card was", async (label) => {
-  message("Prepare the update", 1);
-  message("Another thought", 4);
-  await act(async () => root.render(<Page home={home({ approvals: [approval()] })} />));
-  const card = container.querySelector('[data-aldo-decision="aldo:draft-1"]')!;
-  const button = [...card.querySelectorAll("button")].find(
-    (b) => (b.querySelector("[data-aldo-choice-label]") ?? b).textContent === label,
-  )!;
-  await act(async () => button.click());
-  expect(backend.decide).toHaveBeenCalledWith(
-    expect.objectContaining({ key: "aldo:draft-1" }),
-    { kind: "aldo", decision: label === "Send" ? "approve" : "discard" },
-    { quiet: true },
-  );
-  before(
-    container.querySelector('[data-aldo-receipt="aldo:draft-1"]')!,
-    textElement("Another thought"),
-  );
-});
+it.each(["Send email", "Discard"])(
+  "keeps an approval's %s receipt where its card was",
+  async (label) => {
+    message("Prepare the update", 1);
+    message("Another thought", 4);
+    await act(async () => root.render(<Page home={home({ approvals: [approval()] })} />));
+    const card = container.querySelector('[data-aldo-decision="aldo:draft-1"]')!;
+    const button = [...card.querySelectorAll("button")].find(
+      (b) => (b.querySelector("[data-aldo-choice-label]") ?? b).textContent === label,
+    )!;
+    await act(async () => button.click());
+    expect(backend.decide).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "aldo:draft-1" }),
+      { kind: "aldo", decision: label === "Send email" ? "approve" : "discard" },
+      { quiet: true },
+    );
+    before(
+      container.querySelector('[data-aldo-receipt="aldo:draft-1"]')!,
+      textElement("Another thought"),
+    );
+  },
+);
 
 it("answers a question in scrollback and leaves its receipt before later messages", async () => {
   message("Check the launch", 1);

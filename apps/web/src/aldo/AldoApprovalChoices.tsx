@@ -1,5 +1,4 @@
 import { LoaderCircleIcon } from "lucide-react";
-import { useId } from "react";
 import { cn } from "~/lib/utils";
 import type { ApprovalChoice } from "./approvals.logic";
 import { FOCUS } from "./surface";
@@ -31,7 +30,6 @@ export function DecisionChoices(props: {
   readonly ariaLabel?: string;
   readonly onChoose: (choice: DecisionChoiceItem, index: number) => void;
 }) {
-  const id = useId();
   return (
     <div role="group" aria-label={props.ariaLabel ?? "Your answer"} className="flex flex-col gap-2">
       {props.choices.map((choice, index) => {
@@ -44,17 +42,11 @@ export function DecisionChoices(props: {
             {...(choice.dataChoice !== undefined ? { "data-aldo-choice": choice.dataChoice } : {})}
             disabled={props.disabled || props.busy !== null}
             aria-busy={props.busy === index || undefined}
-            aria-labelledby={`${id}-${index}-label`}
-            {...(hasSubline ? { "aria-describedby": `${id}-${index}-detail` } : {})}
             className={cn(CHOICE_ROW, choice.primary ? CHOICE_PRIMARY : CHOICE_SECONDARY)}
             onClick={() => props.onChoose(choice, index)}
           >
             <span className="flex w-full min-w-0 items-start justify-between gap-2 font-semibold text-[15px] leading-5">
-              <span
-                id={`${id}-${index}-label`}
-                data-aldo-choice-label=""
-                className="min-w-0 break-words"
-              >
+              <span data-aldo-choice-label="" className="min-w-0 break-words">
                 {choice.label}
               </span>
               {props.busy === index ? (
@@ -63,7 +55,6 @@ export function DecisionChoices(props: {
             </span>
             {hasSubline ? (
               <span
-                id={`${id}-${index}-detail`}
                 className={cn(
                   "flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13px] leading-[18px]",
                   choice.primary ? "text-background/80" : "text-muted-foreground",

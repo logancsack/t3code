@@ -116,6 +116,7 @@ import {
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
 import { isAldoCloud } from "../../aldo/api";
+import { ALDO_TASK_COPY } from "../../aldo/taskCopy";
 import { useAldoThreadAwaitsApproval } from "../../aldo/AldoApprovals";
 import { aldoThreadInKeptRepo, displayedThreadBranch } from "../../aldo/directory";
 import { unlistedModelLabel } from "../../aldo/modelNames";
@@ -155,7 +156,8 @@ export type SidebarProviderEntry = Pick<
 function compactSidebarTimeLabel(timestamp: string, nowMs: number, resolve: MessageResolver) {
   const parts = formatRelativeTime(timestamp, nowMs, resolve);
   if (parts === null) return "";
-  return parts.suffix === null ? resolve(msg("now", { $context: "relative time" })) : parts.value;
+  if (parts.suffix !== null) return parts.value;
+  return isAldoCloud ? ALDO_TASK_COPY.justNow : resolve(msg("now", { $context: "relative time" }));
 }
 
 // Subscribes to the minute tick itself, so only the label re-renders each
@@ -1105,13 +1107,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
         "min-w-0 flex-1 text-start text-sm transition-opacity motion-reduce:transition-none",
-        shouldRecede ? "font-normal" : "font-medium",
+        isAldoCloud ? "font-semibold" : shouldRecede ? "font-normal" : "font-medium",
         isRegeneratingTitle
           ? "relative truncate text-muted-foreground"
           : variant !== "slim"
             ? cn(
                 "truncate",
-                shouldRecede
+                shouldRecede && !isAldoCloud
                   ? "text-foreground/75 group-hover/sidebar-row:text-foreground group-focus-visible/sidebar-row:text-foreground"
                   : status === "failed" && !isUnread && !isWoke
                     ? "text-foreground/95"
@@ -1577,7 +1579,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               tabIndex={0}
               data-sidebar-row={threadKey}
               data-sidebar-parent={props.navigationParent}
-              aria-label={accessibility.label}
+              aria-label={isAldoCloud ? undefined : accessibility.label}
               aria-current={accessibility.current}
               data-testid="sidebar-row-card"
               aria-busy={isRegeneratingTitle || undefined}
@@ -1605,7 +1607,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {pinIndicator}
               {props.projectDisplayName ? (
                 <span
-                  className={cn("min-w-0 flex-1 truncate font-normal text-secondary-label text-xs")}
+                  className={cn(
+                    "min-w-0 flex-1 truncate font-normal text-xs",
+                    isAldoCloud ? "text-sidebar-foreground/75" : "text-secondary-label",
+                  )}
                 >
                   {props.projectDisplayName}
                 </span>

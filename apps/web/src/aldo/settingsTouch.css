@@ -1,5 +1,63 @@
-/* Settings on a phone: every button, tab, picker and field at least 44 px tall, and each switch
-   reachable through a 44 px area around it. Desktop keeps the fork's sizes. */
+[data-aldo-settings] {
+  --settings-action: var(--primary);
+
+  & :is(h1, h2, h3) {
+    letter-spacing: -0.025em;
+    font-weight: 640;
+  }
+
+  & :is(p.text-muted-foreground, .text-xs) {
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  --settings-muted: color-mix(
+    in oklab,
+    var(--contrast-muted-foreground) 75%,
+    var(--contrast-foreground)
+  );
+
+  & > * {
+    --contrast-muted-foreground: var(--settings-muted);
+    --contrast-placeholder: var(--settings-muted);
+  }
+
+  & [data-slot="settings-group"] > [data-slot="settings-row"] + [data-slot="settings-row"] {
+    border-top-color: var(--contrast-border);
+  }
+
+  &
+    :is(
+      [data-settings-scroll-target],
+      [data-slot="connection-tile"],
+      #aldo-account,
+      [id^="aldo-account-"]
+    )
+    [data-variant="outline"],
+  & #aldo-contrast h3 {
+    color: var(--settings-action);
+    font-weight: 600;
+  }
+}
+
+.dark [data-aldo-settings] {
+  --settings-action: var(--info-foreground);
+}
+
+@media (min-width: 768px) {
+  [data-aldo-settings]
+    :is(
+      [data-slot="input-control"],
+      [data-slot="button"],
+      [data-slot="select-trigger"],
+      [data-slot="toggle"]
+    ):not([data-variant="link"]) {
+    min-height: 2.125rem;
+  }
+}
+
+/* Every phone control has a 44 px target, including the area around each switch. */
 @media (max-width: 767px) {
   [data-settings-page-scroll]
     :is(
